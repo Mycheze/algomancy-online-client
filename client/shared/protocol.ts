@@ -65,7 +65,7 @@ export type ClientMsg =
   | { t: 'action'; action: Action; at?: number }
   | ({ t: 'building' } & Building)
   | { t: 'fullcontrol'; on: boolean }
-  | { t: 'passall'; on: true; mode: 'all' | 'stack'; phase: Phase; items: readonly EntityId[]; opts: readonly string[] }
+  | { t: 'passall'; on: true; mode: 'all' | 'stack'; phase: Phase; round?: 0 | 1 | 2; items: readonly EntityId[]; opts: readonly string[] }
   | { t: 'passall'; on: false }
   | { t: 'autopass'; pref: boolean; yields: EntityId[] }
   | { t: 'reporthold'; on: boolean }

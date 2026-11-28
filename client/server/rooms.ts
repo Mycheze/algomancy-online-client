@@ -739,6 +739,8 @@ export function clockRunning(room: Room): [boolean, boolean] {
 export interface PassAllArm {
   mode: PassMode;
   armedPhase: Phase;
+  /** CR D2.2d: the battle of the turn it was armed in; absent from an older client */
+  armedRound?: 0 | 1 | 2;
   armedItems: EntityId[];
   armedOpts: string[];
 }
@@ -759,6 +761,7 @@ export function sanitizePassAll(raw: Record<string, unknown>): PassAllArm | null
   return {
     mode: raw['mode'] === 'stack' ? 'stack' : 'all',
     armedPhase: (typeof raw['phase'] === 'string' ? raw['phase'].slice(0, 32) : 'battle') as Phase,
+    ...(raw['round'] === 0 || raw['round'] === 1 || raw['round'] === 2 ? { armedRound: raw['round'] } : {}),
     armedItems: ids.filter((n): n is number => Number.isInteger(n)).slice(0, 256),
     armedOpts: opts.filter((k): k is string => typeof k === 'string').slice(0, 512).map(k => k.slice(0, 256)),
   };
@@ -818,7 +821,7 @@ function settlePassAll(room: Room, now: number): void {
     if (room.passAll[seat] && room.clockStart !== null && matchRunning(room)) {
       const legal = legalInRoom(room, seat);
       const release = passAllRelease(s0, seat, legal, {
-        armed: true, mode: arm!.mode, armedPhase: arm!.armedPhase,
+        armed: true, mode: arm!.mode, armedPhase: arm!.armedPhase, armedRound: arm!.armedRound,
         armedStack: arm!.armedItems.length, armedSig: [],
         armedItems: arm!.armedItems, armedOpts: arm!.armedOpts,
         // the two inputs that are not the arm, and that passAllRelease never reads

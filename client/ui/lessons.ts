@@ -198,7 +198,7 @@ export const CLIENT_TIPS: readonly Lesson[] = [
     when: c => inBattle(c) && canDo(c, 'passPriority') && c.state.stack.length > 0,
     pages: [{
       title: 'More than one pass at a time',
-      body: '**Pass through stack** passes until everything now on the stack has resolved, and **Pass all** hands over priority until the next phase. Either one stops with the ⏩ on the toolbar. Tired of being asked about one of your own unit\'s triggers? Right-click the unit and choose **Auto-yield**. Under **⋯**, **auto-pass** passes for you whenever passing is all you could do.',
+      body: '**Pass through stack** passes until everything now on the stack has resolved, and **Pass all** hands over priority until this battle ends. Either one stops with the ⏩ on the toolbar. Tired of being asked about one of your own unit\'s triggers? Right-click the unit and choose **Auto-yield**. Under **⋯**, **auto-pass** passes for you whenever passing is all you could do.',
       highlight: ['[data-btn="passstack"]', '[data-btn="passall"]', '[data-btn="settingsmenu"]'],
     }],
   },

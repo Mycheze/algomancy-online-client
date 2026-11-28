@@ -198,6 +198,38 @@ test('[123] pass all ends at the phase it was armed in, and the phase is read of
     '"until the next phase" is the arm s own answer, not a phase name in the client');
 });
 
+test('BL-84 #436: pass all clicked in the first battle ends when the counterattack begins', () => {
+  const { h, D } = battleWindow(23007);
+  const s = h.state;
+  assert.equal(s.battleRound, 1, 'the fixture window is in the first battle of the turn');
+  const all = armFor(s, legalActions(s, D), 'all');
+  assert.equal(all.armedRound, 1, 'the arm records which battle it was made in');
+
+  // the same phase, the next battle: "Done with things in the first battle, let's go to the second"
+  const second = structuredClone(s);
+  second.battleRound = 2;
+  second.battle = { ...second.battle!, round: 2 };
+  for (const mode of ['all', 'stack'] as const) {
+    assert.equal(passAllRelease(second, D, legalActions(second, D), { ...all, mode }), 'phase',
+      `${mode}: the battle it was clicked in is over`);
+  }
+  assert.equal(passAllRelease(s, D, legalActions(s, D), all), null,
+    'positive control: the same arm still passes in its own battle');
+
+  // armed in the second battle, it runs to the end of the phase as before
+  const late = armFor(second, legalActions(second, D), 'all');
+  assert.equal(passAllRelease(second, D, legalActions(second, D), late), null,
+    'pass all clicked in the counterattack keeps passing through it');
+  const gone = structuredClone(second);
+  gone.phase = 'regroup';
+  gone.battleRound = 0;
+  assert.equal(passAllRelease(gone, D, legalActions(gone, D), late), 'phase');
+
+  // an arm that names no battle (an older client) is bounded by the phase alone
+  const { armedRound: _r, ...unscoped } = all;
+  assert.equal(passAllRelease(second, D, legalActions(second, D), unscoped), null);
+});
+
 test('[123] pass all still stops on the one pass that would erase castable spell tokens #123 CT-116', () => {
   const { h, D } = battleWindow(23005);
   // the GETD shape: ammunition held through the whole battle, standing in the
@@ -385,7 +417,7 @@ test('[123] each pass button arms a chip that names its own promise, and one sto
     'arming a standing pass IS the pass for this window');
   assert.match(armed, /passing through the stack/,
     'the chip says which promise is running, because #123 is a player unable to predict it');
-  assert.doesNotMatch(armed, /passing until the next phase/);
+  assert.doesNotMatch(armed, /passing until this battle ends/);
 
   const stopped = ui.click({ btn: 'passallstop' });
   assert.doesNotMatch(stopped, /passing through the stack/,
@@ -393,7 +425,7 @@ test('[123] each pass button arms a chip that names its own promise, and one sto
 
   show(s, D);
   const all = ui.click({ btn: 'passall' });
-  assert.match(all, /passing until the next phase/,
+  assert.match(all, /passing until this battle ends/,
     'the other button makes the other promise, and says so');
   assert.doesNotMatch(all, /passing through the stack/);
   ui.click({ btn: 'passallstop' });
@@ -474,6 +506,32 @@ test('[123] an option that was on offer at the arm is not news several windows l
   ui.sent();
 });
 
+test('BL-84 #436: the board stops passing all and hands priority back when the second battle starts', () => {
+  const { h, D } = battleWindow(23015);
+  const s = structuredClone(h.state);
+  show(s, D);
+  ui.sent();
+  assert.match(ui.click({ btn: 'passall' }), /passing until this battle ends/);
+  ui.sent();
+
+  const same = structuredClone(s);
+  same.actionCount += 1;
+  assert.match(arrive(same, D), /passing until this battle ends/, 'still the first battle: still passing');
+  ui.tick();
+  assert.deepEqual(ui.actions(), [{ type: 'passPriority', seat: D }], 'and it passes there');
+
+  const second = structuredClone(same);
+  second.battleRound = 2;
+  second.battle = { ...second.battle!, round: 2 };
+  second.actionCount += 1;
+  const back = arrive(second, D);
+  assert.doesNotMatch(back, /passing until this battle ends/, 'the counterattack is a new battle');
+  ui.tick();
+  assert.deepEqual(ui.actions().filter(a => a.type === 'passPriority'), [],
+    'and nothing is passed in it on the player s behalf');
+  assert.match(back, /data-btn="pass"/, 'the window is the player s again');
+});
+
 test('[123] pass all keeps passing through a window pass through stack would hand back', () => {
   const { h, D } = battleWindow(23013);
   const s = structuredClone(h.state);
@@ -489,7 +547,7 @@ test('[123] pass all keeps passing through a window pass through stack would han
   after.stack = [];
   after.actionCount += 1;
   const back = arrive(after, D);
-  assert.match(back, /passing until the next phase/,
+  assert.match(back, /passing until this battle ends/,
     'an empty stack is not the next phase');
   ui.tick();
   assert.deepEqual(ui.actions(), [{ type: 'passPriority', seat: D }],
@@ -499,7 +557,7 @@ test('[123] pass all keeps passing through a window pass through stack would han
   const nextPhase = structuredClone(after);
   nextPhase.phase = 'deploy';
   nextPhase.actionCount += 1;
-  assert.doesNotMatch(arrive(nextPhase, D), /passing until the next phase/,
+  assert.doesNotMatch(arrive(nextPhase, D), /passing until this battle ends/,
     'the phase turned over, which is the whole of what the button promised');
   ui.sent();
 });

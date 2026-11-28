@@ -1374,11 +1374,15 @@
     "key": "annexd.auto-pass.pass-buttons.all",
     "parent": "annexd.auto-pass.pass-buttons",
     "order": 4,
-    "text": "Pass all passes for the player until the phase it was clicked in ends. A new stack item or a new option does not hand priority back.",
+    "text": "Pass all passes for the player until the battle round it was clicked in ends: clicked in the first battle round, it stops when the second battle round begins, and the player gets priority there. A new stack item or a new option does not hand priority back.",
     "examples": [
       {
         "text": "The opponent casting a spell does not stop Pass all.",
         "test": "230-pass-modes.test.ts::[123] pass all does not hand priority back for a new item or a new option"
+      },
+      {
+        "text": "A player clicks Pass all while their opponent attacks. When the counterattack begins, they have priority again.",
+        "test": "230-pass-modes.test.ts::BL-84 #436: pass all clicked in the first battle ends when the counterattack begins"
       }
     ],
     "see": [],
@@ -1388,14 +1392,14 @@
       "ours": [],
       "owner": [
         {
-          "quote": "* **Pass all** (`'all'`) — scoped to the PHASE it was armed in",
-          "adopted": "2026-08-29",
-          "from": "register@72de434"
+          "quote": "\"Pass All\" should reset once the next battle step is entered.",
+          "adopted": "2026-11-28",
+          "from": "report #436"
         },
         {
-          "quote": "(`AutoPassArm.armedPhase`). The two \"something changed\" clauses are not asked",
-          "adopted": "2026-08-29",
-          "from": "register@72de434"
+          "quote": "I should use it to be able to say \"Done with things in the first battle, let's go to the second\"",
+          "adopted": "2026-11-28",
+          "from": "report #436"
         }
       ],
       "engine": [],

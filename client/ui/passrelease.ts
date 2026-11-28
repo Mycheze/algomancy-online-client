@@ -130,7 +130,8 @@ export function castableTokens(legal: readonly Action[]): number {
  *   'stack'  scoped to the items that were on the stack when it was armed
  *            (`armedItems`). Every "something changed" clause is live, and the
  *            promise ENDS when that scope has resolved — 'done'.
- *   'all'    scoped to the PHASE it was armed in (`armedPhase`). The change
+ *   'all'    scoped to the PHASE it was armed in (`armedPhase`), and within
+ *            the battle phase to the battle (`armedRound`). The change
  *            clauses are not asked at all: the player has said they do not want
  *            priority again until the phase turns over, and a chip that hands it
  *            back on a change is the other button.
@@ -153,6 +154,12 @@ export interface AutoPassArm {
    * 'battle', which is the only phase the chip has ever been armable in.
    */
   armedPhase?: Phase;
+  /**
+   * CR D2.2d — the battle the chip was armed in (`GameState.battleRound`): the
+   * attack and the counterattack are one phase, and Pass all ends with the one
+   * it was clicked in. Absent means the phase alone bounds it.
+   */
+  armedRound?: GameState['battleRound'];
   /**
    * ⚠ LEGACY ARM, kept only so an arm built without the two snapshots below
    * still answers. Stack height at the last window the chip looked at; growth
@@ -267,9 +274,9 @@ export function tokensAtRisk(s: GameState, seat: Seat, legal: readonly Action[])
  * passing?" is a value a test can read rather than a chain of `else if`s inside
  * a bigger decision:
  *
- *   'phase'   the phase the chip was armed in is over. This is 'all''s whole
- *             promise ("no priority until the next phase") and 'stack''s outer
- *             bound, and it is a deliberate release in both.
+ *   'phase'   the phase — or the battle of the turn — the chip was armed in
+ *             is over. This is 'all''s whole promise ("done with this battle")
+ *             and 'stack''s outer bound, and it is a deliberate release in both.
  *   'stack'   something NEW is on the stack that was not in the armed scope.
  *             Deliberate: it is exactly the thing "gives priority if something
  *             changes" is about.
@@ -358,6 +365,7 @@ export function passAllRelease(
   // the promise's own outer terminus, asked first in both modes because a phase
   // that has turned over is not a judgement about a window (CR D2.2d)
   if (s.phase !== (arm.armedPhase ?? 'battle')) return 'phase';
+  if (arm.armedRound !== undefined && s.battleRound !== arm.armedRound) return 'phase';
   // CR D2.2: every clause below is about the window in front of the player
   if (!inPassWindow(s, seat, legal)) return null;
   if (mode === 'stack') {

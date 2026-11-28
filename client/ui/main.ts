@@ -672,7 +672,9 @@ class NetBackend implements Backend {
    * sweepPassAll). A no-op when the server already has exactly this; a join
    * forgets it on both sides, so `joined` resets the memory.
    */
-  passAll(arm: { mode: PassMode; phase: Phase; items: readonly EntityId[]; opts: readonly string[] } | null): void {
+  passAll(arm: {
+    mode: PassMode; phase: Phase; round: GameState['battleRound']; items: readonly EntityId[]; opts: readonly string[];
+  } | null): void {
     const msg: ClientMsg = arm ? { t: 'passall', on: true, ...arm } : { t: 'passall', on: false };
     const payload = JSON.stringify(msg);
     const same = arm ? payload === this.sentPassAll : this.sentPassAll === '';
@@ -1235,6 +1237,8 @@ interface UiState {
   /** CR D2.2: the phase the chip was armed in — "until the next phase", derived
    * from the arm rather than written down as `'battle'` */
   autopassPhase: Phase;
+  /** CR D2.2d: the battle of the turn the chip was armed in — Pass all ends with it */
+  autopassRound: GameState['battleRound'];
   /**
    * [59] actionCount an AUTOMATIC pass has already been scheduled for.
    *
@@ -1373,7 +1377,7 @@ const freshUi = (): UiState => ({
   numberCount: 0, numberFor: -1,
   decSearch: '', decSearchFor: -1, decSearchAll: false, orderAutoFor: -1,
   draftPack: null, draftHand: [], draftFor: '', passMode: null, autopassStack: 0,
-  autopassSig: [], autopassItems: [], autopassOpts: [], autopassPhase: 'battle',
+  autopassSig: [], autopassItems: [], autopassOpts: [], autopassPhase: 'battle', autopassRound: 0,
   autoAt: -1, sentFor: -1, cancelling: false, cancelAt: -1,
   rampTo: null, rampAt: -1, rampDone: 0,
   prefillFor: '', confirmDone: null, confirmPass: null, confirmTarget: null, boardPick: null,
@@ -5930,11 +5934,11 @@ const AUTO_PASS_WHO: Record<'passall' | 'pref' | 'yield' | 'haste', string> = {
  */
 const PASS_MODE_CHIP: Record<PassMode, string> = {
   stack: 'passing through the stack',
-  all: 'passing until the next phase',
+  all: 'passing until this battle ends',
 };
 const PASS_MODE_WHY: Record<PassMode, string> = {
   stack: 'passing on the effects that were on the stack — priority comes back when they have resolved, or if anything changes.',
-  all: 'you gave up priority until the next phase. Stop it in the bar above to take this window back.',
+  all: 'you gave up priority until this battle ends. Stop it in the bar above to take this window back.',
 };
 /** the sentence for the promise actually armed, or the generic one if it has
  * already dropped by the time this paints */
@@ -6772,7 +6776,7 @@ function phaseBarHtml(err: string): string {
       <button class="primary" data-btn="pass">${mainBtnLabel(s.priority!, 'space')}</button>
       ${holdPriorityButton()}
       ${NET && !fullControlOn() && s.stack.length ? `<button data-btn="passstack" title="pass until the stack has resolved or something changes">Pass through stack</button>` : ''}
-      ${NET && !fullControlOn() ? `<button data-btn="passall" title="give up priority until the next phase">Pass all</button>` : ''}${err}</div>`;
+      ${NET && !fullControlOn() ? `<button data-btn="passall" title="give up priority until this battle ends">Pass all</button>` : ''}${err}</div>`;
   }
   if (s.phase === 'deploy') {
     if (ui.modding) return moddingBarHtml(err);
@@ -9105,7 +9109,7 @@ function planAutoPass(): AutoPassPlan {
     armed: ui.passMode !== null, mode: ui.passMode ?? 'stack',
     armedStack: ui.autopassStack, armedSig: ui.autopassSig,
     armedItems: ui.autopassItems, armedOpts: ui.autopassOpts,
-    armedPhase: ui.autopassPhase,
+    armedPhase: ui.autopassPhase, armedRound: ui.autopassRound,
     prefOn, yieldIds,
   });
   // CR D2.2: the snapshot is NOT re-taken here. The earlier version re-took it at every window
@@ -9401,7 +9405,8 @@ let autoPassTimer: ReturnType<typeof setTimeout> | null = null;
  * sends only a change. */
 function syncPassAll(): void {
   NET?.passAll(ui.passMode === null ? null : {
-    mode: ui.passMode, phase: ui.autopassPhase, items: ui.autopassItems, opts: ui.autopassOpts,
+    mode: ui.passMode, phase: ui.autopassPhase, round: ui.autopassRound,
+    items: ui.autopassItems, opts: ui.autopassOpts,
   });
 }
 function cancelAutoPass(): void {
@@ -10480,6 +10485,7 @@ function armPass(mode: PassMode): void {
   ui.autopassItems = snap.armedItems;
   ui.autopassOpts = snap.armedOpts;
   ui.autopassPhase = snap.armedPhase;
+  ui.autopassRound = snap.armedRound;
   // the server hears the arm BEFORE the pass that follows it, so the clock is
   // already stopped for the window that pass opens
   syncPassAll();

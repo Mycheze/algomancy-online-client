@@ -61,7 +61,7 @@ export type { PassAllRelease } from './passrelease.ts';
  */
 export function armSnapshot(s: GameState, legal: readonly Action[]): {
   armedStack: number; armedSig: string[]; armedItems: EntityId[]; armedOpts: string[];
-  armedPhase: Phase;
+  armedPhase: Phase; armedRound: GameState['battleRound'];
 } {
   return {
     armedStack: s.stack.length,
@@ -69,6 +69,7 @@ export function armSnapshot(s: GameState, legal: readonly Action[]): {
     armedItems: s.stack.map(it => it.id),
     armedOpts: optionKeys(s, legal),
     armedPhase: s.phase,
+    armedRound: s.battleRound,
   };
 }
 

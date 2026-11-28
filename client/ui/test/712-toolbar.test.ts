@@ -170,7 +170,7 @@ test('§6 the pass-through stop is on the toolbar, lit, and stops it', () => {
   const bar = strip(ui.click({ btn: 'passall' }));
   const stop = /<button class="passallchip" data-btn="passallstop"\s+title="([^"]+)">⏩<span class="tbsub">stop<\/span><\/button>/.exec(bar);
   assert.ok(stop, 'Pass all armed: the stop is on the toolbar, an icon with "stop" under it');
-  assert.match(stop[1]!, /passing until the next phase.*Click to stop\./, 'its title says what is armed and how it ends');
+  assert.match(stop[1]!, /passing until this battle ends.*Click to stop\./, 'its title says what is armed and how it ends');
   assert.doesNotMatch(strip(ui.tap({ btn: 'passallstop' })), /data-btn="passallstop"/, 'a tap stops it');
 });
 

@@ -4,7 +4,7 @@
   "effective": "2026-10-10",
   "engineCommit": "76d01fa"
  },
- "generated_from": "sha256:914166d6beccd231",
+ "generated_from": "sha256:2b2fd9be994bcd63",
  "rules": [
   {
    "num": "100.1",
@@ -38418,10 +38418,11 @@
    "sectionTitle": "Priority and Auto-Pass",
    "chapterTitle": "Annex D — Digital Play Conventions",
    "parent": "D2.2",
-   "text": "Pass all passes for the player until the phase it was clicked in ends. A new stack item or a new option does not hand priority back.",
+   "text": "Pass all passes for the player until the battle round it was clicked in ends: clicked in the first battle round, it stops when the second battle round begins, and the player gets priority there. A new stack item or a new option does not hand priority back.",
    "see": [],
    "examples": [
-    "The opponent casting a spell does not stop Pass all."
+    "The opponent casting a spell does not stop Pass all.",
+    "A player clicks Pass all while their opponent attacks. When the counterattack begins, they have priority again."
    ],
    "basis": "owner",
    "scope": "digital",
@@ -38429,7 +38430,7 @@
    "discrepancies": [],
    "openQuestion": false,
    "untested": false,
-   "verdict": "confirmed"
+   "verdict": "stale"
   },
   {
    "num": "D2.2e",
