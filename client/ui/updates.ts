@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-11-28', kind: 'fix', text: 'In a draft, the elements badge on the game toolbar now puts an odd element centred under the pair above it, so three elements make a triangle instead of a square with a gap.' },
   { date: '2026-11-28', kind: 'fix', text: 'A "you may … If you do" trigger on the stack now keeps its "If you do": a Mindspore Fiend with no target reads "If you do, draw a card" instead of promising the draw, and Shoreline Specter\'s life loss reads the same way.' },
   { date: '2026-11-27', kind: 'change', text: 'Watching a replay or a challenge run played before a card changed now says which card changed, since the replay shows today\'s version of it.' },
   { date: '2026-11-26', kind: 'fix', text: 'If you opened a cube event\'s link before logging in, the event page now catches up once you log in, so you land in your draft or your deck builder when it starts without reloading.' },

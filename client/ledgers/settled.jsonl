@@ -1781,3 +1781,5 @@
 {"id":"#436","on":"2026-11-28","as":"ticket","to":["BL-84"],"note":"The owner, in room BARZ: Pass all should end when the next battle starts. Real: it is scoped to the whole battle phase, which holds both the attack and the counterattack, so it passes through the second battle too. BL-84 scopes it to the battle it was clicked in."}
 {"id":"CT-577","on":"2026-11-28","as":"done"}
 {"id":"#435","on":"2026-11-28","as":"fixed","to":["CT-577"]}
+{"id":"BL-83","on":"2026-11-28","as":"done"}
+{"id":"#434","on":"2026-11-28","as":"fixed","to":["BL-83"]}

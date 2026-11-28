@@ -31,10 +31,10 @@
 @keyframes tboffline { 50% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 55%, transparent); } }
 @media (prefers-reduced-motion: reduce) { #app.board.v2 > .toolbar > .tbstat:has(.presence.off) { animation: none; } }
 #app.board.v2 > .toolbar .tbcount { position: absolute; bottom: 1px; right: 2px; font-size: 9px; color: var(--dim); }
-/* the game's chips: the draft's elements two to a row, ⚙ custom, 1× single card */
+/* the game's chips: the draft's elements two to a row, an odd last one centred under the pair, ⚙ custom, 1× single card */
 #app.board.v2 > .toolbar > .tbgame { flex: 0 0 auto; min-height: 30px; padding: 3px 0; gap: 2px; }
-#app.board.v2 > .toolbar .tbels { display: grid; grid-template-columns: repeat(2, 16px); gap: 2px; justify-content: center; }
-#app.board.v2 > .toolbar .tbels .elicon { width: 16px; height: 16px; }
+#app.board.v2 > .toolbar .tbels { display: flex; flex-wrap: wrap; width: 34px; gap: 2px; justify-content: center; }
+#app.board.v2 > .toolbar .tbels .elicon { flex: none; width: 16px; height: 16px; margin: 0; }
 #app.board.v2 > .toolbar .tbglyph { font-size: 13px; }
 /* the pass-through stop: the only way out of a standing pass, so it is lit */
 #app.board.v2 > .toolbar > .passallchip { border-color: var(--glow); color: var(--glow); font-size: 16px; }

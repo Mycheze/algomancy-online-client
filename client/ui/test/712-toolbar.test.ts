@@ -187,6 +187,18 @@ test('§6 the game\'s chips: a badge whose window names them', () => {
   ui.tap({ tip: 'game' });
 });
 
+test('§6 BL-83, #434: the elements badge is two icons to a row, an odd last one centred under the pair', () => {
+  const box = /^#app\.board\.v2 > \.toolbar \.tbels \{([^}]*)\}/m.exec(CSS)?.[1] ?? '';
+  const icon = /^#app\.board\.v2 > \.toolbar \.tbels \.elicon \{([^}]*)\}/m.exec(CSS)?.[1] ?? '';
+  const px = (rule: string, prop: string) => Number(new RegExp(`(?:^|;)\\s*${prop}:\\s*(\\d+)px`).exec(rule)?.[1]);
+  assert.match(box, /display: flex;/, 'a row, not a two-column grid that leaves an odd icon in the left cell');
+  assert.match(box, /flex-wrap: wrap;/);
+  assert.match(box, /justify-content: center;/, 'the wrapped odd icon sits in the middle');
+  assert.match(icon, /margin: 0;/, 'the global .elicon margin would push the second icon onto its own row');
+  assert.match(icon, /flex: none;/);
+  assert.equal(px(box, 'width'), 2 * px(icon, 'width') + px(box, 'gap'), 'exactly two icons and their gap fit a row');
+});
+
 test('§7 the stylesheet: one 50px column at every width, and what was keyed to the old rail follows it', () => {
   assert.match(CSS, /^#app\.board\.v2 \{ grid-template-columns: minmax\(0, 1fr\) 50px; \}/m);
   for (const m of CSS.matchAll(/^\s*(?:@media[^{]*\{\s*)?#app\.board\.v2 \{ grid-template-columns: ([^;]+);/gm)) {
