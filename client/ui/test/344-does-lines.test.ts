@@ -241,6 +241,36 @@ test('§2d Bripp, as the owner saw it: the recycle and the draw are a "may"', ()
   assert.equal(DOES['graft:Bripp'], DOES['spell:Bripp']);
 });
 
+/**
+ * §2e — "IF YOU DO" STAYS. A sentence whose slot names nothing is dropped, so a
+ * line that splits the print's "X. If you do, Y" into "X. Y" promises Y when X
+ * was declined. Every multi-sentence line of a card that prints "If you do"
+ * keeps the condition ("if so" is §2d's register for the same words).
+ */
+test('§2e a printed "If you do" keeps its condition in a line of two sentences #435 CT-577', () => {
+  const oracle = JSON.parse(readFileSync(ORACLE_JSON, 'utf8')) as Record<string, { text?: string }[]>;
+  const prints = (name: string): boolean => (oracle[name] ?? []).some(r => /\bif you do\b/i.test(r.text ?? ''));
+  const bad: string[] = [];
+  let seen = 0;
+  for (const key of POOL.keys()) {
+    const tpl = DOES[key] ?? '';
+    if (!prints(key.slice(key.indexOf(':') + 1).split('#')[0]!) || tpl.split(/(?<=\.)\s+/).length < 2) continue;
+    seen++;
+    if (!/\b(?:[Ii]f you do|if so)\b/.test(tpl)) bad.push(`${key}: the print says "If you do" — keep it: "${tpl}"`);
+  }
+  assert.ok(seen >= 8, `only ${seen} lines of "If you do" cards found — the oracle match has drifted`);
+  assert.deepEqual(bad, []);
+});
+
+test('§2e Mindspore Fiend declined, as the owner saw it: "If you do, draw a card" #435 CT-577', () => {
+  const none = { target: () => null, count: 0, controllerOf: () => null };
+  assert.equal(renderTemplate(DOES['ability:Mindspore Fiend#0']!, ctx(none)), 'If you do, draw a card');
+  assert.equal(renderTemplate(DOES['graft:Mindspore Fiend']!, ctx(none)), 'If you do, draw a card');
+  assert.equal(renderTemplate(DOES['augment:Shoreline Specter#0']!, ctx(none)), 'If you do, each opponent loses 2 life');
+  assert.equal(renderTemplate(DOES['ability:Mindspore Fiend#0']!, ctx({ target: () => 'Bubb', count: 1 })),
+    "Give Rashi's opponent control of Bubb. If you do, draw a card");
+});
+
 /** ordinary names, the length a real table has */
 const NAMES = ['Skybreaker', 'Chombot', 'Bubb', 'Graxxlid', 'Twin Flame'];
 const sample = (tpl: string, mode: unknown): string | null => renderTemplate(tpl, {
