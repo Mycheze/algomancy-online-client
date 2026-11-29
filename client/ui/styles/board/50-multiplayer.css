@@ -74,12 +74,6 @@ html.touch .mparrow { min-width: 36px; height: 30px; }
 .mplobbyseat.open { color: var(--color-text-muted); font-style: italic; }
 .mptag { font-size: var(--text-11); padding: 1px 6px; border-radius: var(--radius-pill); border: 1px solid var(--color-border); color: var(--color-text-muted); }
 .mplobbyseat.ready { color: var(--color-text); }
-.mpready { margin-left: var(--space-4); font-size: var(--text-12); color: var(--color-text-muted); }
-.mplobbyseat.ready .mpready { color: var(--glow); font-weight: 700; }
-.mplobbybar { display: flex; gap: var(--space-4); align-items: center; margin-top: var(--space-5); }
-.mpname-in { display: flex; gap: var(--space-3); align-items: center; margin-top: var(--space-4); flex-wrap: wrap; }
-.mpname-in input { min-width: 0; width: 14rem; max-width: 100%; }
-.mplobbyerr { color: var(--color-danger); }
 
 /* the top half split between every opponent (main.ts splitTop) */
 .mpsplit { display: flex; gap: 6px; min-width: 0; min-height: 0; }
@@ -89,7 +83,6 @@ html.touch .mparrow { min-width: 36px; height: 30px; }
   border-left: 2px solid color-mix(in srgb, var(--seat) 70%, transparent);
   background: color-mix(in srgb, var(--seat) 8%, transparent); border-radius: 6px; }
 .mpcol > .linfo, .mpcol > .lplay { flex: 1 1 auto; min-width: 0; min-height: 0; }
-.mpdeck { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); align-items: flex-start; }
 /* a third of the width each: the resources are public and must stay in view, so the
    bin and cache give way first (their thumbnails shrink, their counts stay) */
 .mpsplitinfo .lin { gap: 8px; }

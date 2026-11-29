@@ -6,7 +6,7 @@ import * as acct from './account.ts';
 import { showToast } from './components/index.ts';
 import { chooseDeck, type ChosenDeck } from './util.ts';
 import { deckPickerView, wireDeckPicker } from './pages/deckpicker.ts';
-import { frameChromeView } from './pages/frame.ts';
+import { frameChromeView, keepArt } from './pages/frame.ts';
 import { roomHtml, type RoomDeck, type RoomView, type RoomWire } from './pages/room.ts';
 import { roomFriendsBody } from './inbox.ts';
 import type { ClientMsg } from '../shared/protocol.ts';
@@ -37,14 +37,14 @@ export function roomView(w: RoomWire, error: string): RoomView {
 }
 
 export function paintRoom(app: HTMLElement, w: RoomWire, error: string, send: (m: ClientMsg) => void, rerender: () => void): void {
-  app.innerHTML = roomHtml(roomView(w, error));
+  keepArt(app, () => { app.innerHTML = roomHtml(roomView(w, error)); });
   if (w.settings.mode === 'constructed') wireDeckPicker(rerender);
   wireSeatDrag(app, w, send);
   // signed out, your name is typed on your own seat: Enter or leaving the box sends it
   const box = app.querySelector<HTMLInputElement>('#tname');
   box?.addEventListener('change', () => {
     const name = box.value.trim();
-    if (!name) return;
+    if (!name) { showToast('Type a name', { tone: 'danger' }); box.value = w.asked ?? ''; return; }
     try { localStorage.setItem('algoName', name); } catch { /* private window */ }
     send({ t: 'table', op: 'name', name });
   });

@@ -9580,7 +9580,7 @@ function renderWaiting(): void {
     // another player readying repaints the room: what you were typing stays
     const box = document.getElementById('tname') as HTMLInputElement | null;
     const typing = box && document.activeElement === box ? { v: box.value, at: box.selectionStart } : null;
-    keepArt($app, () => paintRoom($app, lobby, uiError, m => NET?.sendMsg(m), renderWaiting));
+    paintRoom($app, lobby, uiError, m => NET?.sendMsg(m), renderWaiting);
     const again = document.getElementById('tname') as HTMLInputElement | null;
     if (typing && again) { again.value = typing.v; again.focus(); again.setSelectionRange(typing.at, typing.at); }
     return;
