@@ -76,9 +76,9 @@ executes them. When it lands, `digital-scope` is rewritten and those records gai
   player then attacks, in that direction, the nearest living opponent past their teammates
   (Rulebook 2023 p.5). They do not enter the teammate's region. **(Q 15)**
 - **Same target.** Two players may both attack the same opponent, in FFA or teams (discord-513).
-- **Initiative** is passed to the next living player clockwise at the end of every turn (Manual
-  p.26). In teams, alternating seats make that alternate teams; once eliminations break the
-  alternation, see **(Q 14)**.
+- **Initiative** is passed at the end of every turn to the next living player clockwise (Manual
+  p.26); in teams, to the next living player clockwise **on the other team**, so the teams always
+  alternate (`formats.teams.initiative.alternates`; owner, Q 14).
 - **Starting life** 30 each; no change for player count (Manual p.6).
 
 ## 4. The turn at a glance
@@ -267,9 +267,10 @@ Teams rules that differ from FFA:
 - Cards the eliminated player owns but another player controls stay with their controller
   **(Q 17)**.
 - The ring closes: the eliminated player's neighbours become neighbours (Manual p.19).
-- If the eliminated player held the initiative, it passes on as at end of turn **(Q 14)**.
-- **Their pack** is removed from the game (discord-618, a 2025 designer answer), not recycled as the
-  2023 Rulebook and the current CR say **(Q 1)**.
+- If the eliminated player held the initiative, and two or more sides are still in the game, it
+  passes at once to the next player in initiative order, as it would at end of turn (owner, Q 14).
+- **Their pack** is recycled, as the 2023 Rulebook and the current CR say (`zones.pack.eliminated`;
+  owner, Q 1). The designer's 2025 answer (discord-618) has it removed from the game instead.
 - **Winning.** FFA: the last living player wins. Teams: a team wins when every opponent is
   eliminated (Manual p.6). The game ends the moment that is true, even mid-battle.
 - **Simultaneous eliminations.** If every remaining player (FFA) or every remaining player of
@@ -324,8 +325,9 @@ These are the client's choices where the table has nothing to say. None changes 
 
 - **What each seat sees.** Hands, packs and deck are hidden from everyone else, as now. Casual hidden
   segments hide each player's plays from opponents until the barrier. FFA intents are hidden until
-  every player has locked. Teammates see each other's board plays at once and, by default, each
-  other's hands **(Q 10)**. Spectators see what a non-player sees.
+  every player has locked. Teammates see each other's board plays at once, and each other's hands
+  (owner, Q 10): a teammate's hand is not drawn open on the board (there is no room); their hand
+  pile shows its cards face up to you and opens on click like a bin or cache. Spectators see what a non-player sees.
 - **Waiting is visible.** Every step shows who is still acting ("Waiting on Ana, Bo"), and in a
   parallel round, which regions are still resolving.
 - **Clocks.** A table of four cannot be held up by one player. A per-player turn clock (a bank of
@@ -343,7 +345,7 @@ Each has a recommendation. Nothing here is settled until answered.
 
 | # | question | options | recommend |
 |---|---|---|---|
-| 1 | An eliminated player's current pack | removed from game (designer 2025-08, discord-618) · recycled (Rulebook 2023, current CR `zones.pack.eliminated`) | **removed**: it is the later, designer's word and needs no deck shuffle |
+| 1 | An eliminated player's current pack | removed from game (designer 2025-08, discord-618) · recycled (Rulebook 2023, current CR `zones.pack.eliminated`) | **Settled, owner 2026-11-29: recycled.** "Recycled is fine" |
 | 2 | Pack refresh cycle after an elimination | N+1 with N = starting players · N = living players, counting from the last refresh | **living**, so every remaining player still sees their first pack twice |
 | 3 | FFA down to 2 players | switch to 1v1 rules next turn (designer "officially") · stay FFA (designer: also valid) | **switch, next turn**, no room option |
 | 4 | Everyone left reaches 0 at once (3+ players) | highest life wins, equal highest draw · all draw | **highest wins, equal highest draw**, as 1v1 |
@@ -351,12 +353,12 @@ Each has a recommendation. Nothing here is settled until answered.
 | 6 | Two attackers in one region: who sets formation first | both at once, hidden · clockwise from IP, open | **both at once, hidden**, mirrors intents |
 | 7 | Defender vs two attacking formations | two separate blocking formations (designer) · one combined (designer: also valid) | **separate** |
 | 8 | Two teammates attacking the same enemy | one formation each · one combined team formation | **one each**: each controls their own units |
-| 9 | Parallel rounds in Competitive | off (strict order) · on | **off**: it reorders regions (§7.3) |
-| 10 | Teammates see each other's hands | yes · no | **yes**: at a table they can show and talk; online they cannot otherwise |
+| 9 | Parallel rounds in Competitive | off (strict order) · on | **Settled, owner 2026-11-29: off.** "that's literally the definition of competitive rules set" |
+| 10 | Teammates see each other's hands | yes · no | **Settled, owner 2026-11-29: yes**, shown face up and opened on click like a bin/cache, "We'll mostly be space limited" |
 | 11 | Team priority pass | team passes when every present teammate has passed · any one teammate passes for the team | **every present teammate** |
 | 12 | Casual teams deployment | all at once (house rule extended) · IT then NIT | **all at once** |
 | 13 | Competitive one-at-a-time steps | each step around the ring in turn · each player takes resource+haste back to back | **each step around the ring** |
-| 14 | Initiative after eliminations in teams | next living player clockwise (may give one team two turns) · next living player of the other team | **other team**: "the teams trade the initiative every turn" (`formats.teams.initiative.alternates`) |
+| 14 | Initiative after eliminations in teams | next living player clockwise · next living player of the other team | **Settled, owner 2026-11-29**: at end of turn it goes to the next *team* clockwise. If the initiative player dies, it goes to the next player in initiative order, as long as 2+ teams remain and no one has won |
 | 15 | Attacking through allies (teams) | allowed (Rulebook 2023) · not (Manual silent) | **allowed**, else a player can be left with no one to attack |
 | 16 | The Mighty Doot with two opponents present | count the opponent with the most life · the least · controller chooses on each change | **most life** ("an opponent" is satisfied by any; read as the best one) |
 | 17 | Cards the eliminated player owns but does not control | stay with the controller · leave with the owner | **stay**: the designer said their *units* are erased, i.e. what they control |
