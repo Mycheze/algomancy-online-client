@@ -3755,7 +3755,7 @@ function tokenToggleMode(t: Entity): 'ride' | 'send' | null {
   const s = h.state, b = s.battle;
   if (!b || s.decision) return null;
   if (!bothSeats() && t.controller !== NET!.seat) return null;
-  if (b.step === 'declare' && t.controller === b.attacker) {
+  if (declaringNow(t.controller)) {
     // CR D1.3: the region a formation leaves from was written out here as well as
     // in ui/battle.ts twice over; it is `attackFrom` now, in one place
     if (t.region === attackFrom(s) && (!b.attackerPool || b.attackerPool.includes(t.id))) return 'ride';
@@ -4535,7 +4535,7 @@ function lboardHtml(topSeat: Seat, botSeat: Seat, others: Seat[] = []): string {
   // strip stays over their In Play, where it stood a moment before in
   // deployment. The defender's blocks need no exception: they pick from
   // their own region, which is the focus then.
-  const pickingFromMine = !!b && s.phase === 'battle' && b.step === 'declare' && b.attacker === botSeat
+  const pickingFromMine = !!b && declaringNow(botSeat)
     && !counterPool(s, botSeat);
   const seenFloat = (r: RegionParts): string => {
     if (!r.seenStrip) return '';
@@ -6757,15 +6757,19 @@ function phaseBarHtml(err: string): string {
       // and every sent spell token rides along — a counterattack has no "Don't
       // attack", and Attack! waits until all of them are in (the engine refuses
       // anything less: CR 610.4b, CR 610.3)
-      const unplaced = pool ? counterUnplaced(s, b.attacker, ui.columns, ui.spellTokens) : [];
-      const what = pool
+      const me = atkSeat();
+      const unplaced = pool ? counterUnplaced(s, me, ui.columns, ui.spellTokens) : [];
+      const what = pool && b.attackers
+        ? `Form up the ${pool.length} unit${pool.length === 1 ? '' : 's'} you brought`
+          + (unplaced.length ? ` <span class="remind">all must attack — ${unplaced.length} to place</span>` : '')
+        : pool
         ? `Build your counterattack (${pool.length} sent)`
           + (unplaced.length ? ` <span class="remind">all must attack — ${unplaced.length} to place</span>` : '')
         : 'build your attack';
       const shapes = pool ? counterShapes(pool).map(sh =>
         `<button data-btn="countershape" data-shape="${sh.key}" title="${esc(sh.title)}">${esc(sh.label)}</button>`).join('') : '';
       const canAttack = ui.columns.some(c => c.length) && !unplaced.length;
-      return `<div class="promptbar"><span class="who">${esc(s.players[b.attacker]!.name)}:</span> ${barMsg(what)}
+      return `<div class="promptbar"><span class="who">${esc(s.players[me]!.name)}:</span> ${barMsg(what)}
         <button data-btn="attackall" title="one unit per column — adjust before confirming">${txtIcon('battle', '[battle]')} Attack with everything</button>${shapes}
         <button class="primary" data-btn="confirmattack" ${canAttack ? '' : 'disabled'}${unplaced.length ? ' title="place every sent unit first"' : ''}>Attack! <span class="kh">(enter)</span></button>
         ${pool ? '' : '<button data-btn="skipattack">Don\'t attack</button>'}
@@ -8031,7 +8035,7 @@ function buildTucksHand(): boolean {
   if (!touchSeen() || typeof innerHeight !== 'number' || innerHeight >= 820 || !NET) return false;
   const s = h.state, b = s.phase === 'battle' ? s.battle : null;
   if (!b || s.decision) return false;
-  return (b.step === 'declare' && b.attacker === NET.seat) || (b.step === 'blocks' && b.defender === NET.seat);
+  return declaringNow(NET.seat) || (b.step === 'blocks' && b.defender === NET.seat);
 }
 
 function bottomPanelHtml(): string {
@@ -9017,7 +9021,7 @@ function dragUnitPlan(id: EntityId): DragPlan | null {
   if (!b || !u) return null;
   if (!bothSeats() && u.controller !== NET!.seat) return null;
   if (decisionFreezes(u.controller)) return null;
-  const declare = b.step === 'declare' && b.attacker === u.controller;
+  const declare = declaringNow(u.controller);
   if (!declare && !(b.step === 'blocks' && b.defender === u.controller)) return null;
   // an attack closes its emptied columns up as it is built — except a
   // counterattack (CT-192), whose columns are all drawn up front and stay put
@@ -10630,9 +10634,18 @@ function passClick(mode: 'pass' | PassMode): void {
 function atkSeat(): Seat {
   const b = h.state.battle!;
   if (!b.attackers) return b.attacker;
+  // a player only ever declares their own formation, never another attacker's
+  if (NET && !bothSeats()) return NET.seat;
   const open = b.attackers.filter(x => !b.declared?.includes(x));
-  if (NET && open.includes(NET.seat)) return NET.seat;
   return open[0] ?? b.attacker;
+}
+
+/** CR 903.4: is `seat` building an attacking formation now? In a shared region
+ *  every attacker is, until theirs is declared. */
+function declaringNow(seat: Seat): boolean {
+  const b = h.state.phase === 'battle' ? h.state.battle : null;
+  if (!b || b.step !== 'declare') return false;
+  return b.attackers ? b.attackers.includes(seat) && !b.declared?.includes(seat) : b.attacker === seat;
 }
 
 /** [69] send the attack that has been built, riders and all */
@@ -10670,7 +10683,7 @@ function dropLandedAttack(): void {
 function addOwedRiders(): void {
   const b = h.state.battle;
   if (!b) return;
-  for (const id of ridableTokens(h.state, b.attacker)) if (!ui.spellTokens.includes(id)) ui.spellTokens.push(id);
+  for (const id of ridableTokens(h.state, atkSeat())) if (!ui.spellTokens.includes(id)) ui.spellTokens.push(id);
 }
 
 /** [67] send the block declaration that has been built, riders and all */

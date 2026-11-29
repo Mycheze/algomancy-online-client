@@ -556,6 +556,11 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
 - **The log came out of order.** The move that closed a hidden step (the last "done") was held from
   the other seats until the *next* step closed, so "End of turn" and the next turn's header turned up
   in the middle of the next turn. The closing move is the barrier and now reaches everyone at once.
+- **The second attacker in a shared region could not attack.** Their Attack! stayed disabled (the
+  bar counted the first attacker's units as theirs to place), dragging their own units was refused,
+  and a click could build a formation for another seat. Every declare check now asks one question,
+  "is this seat forming up now?" (`ui/main.ts declaringNow`), and a player only ever declares their
+  own formation. Found by playing battles through the buttons, not by injected moves.
 - **Asked to declare attacks with nothing to send.** A seat with no unit at home is locked for
   (engine `forcedAction`, CR 905.2).
 - **Constructed ready-up room had no deck picker.** A guest who joined by link could not bring a
@@ -581,7 +586,8 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
 - **The 2-player handoff** still deals the ordinary duel, both players in the right seats.
 - **A fifth joiner** is told the room is full; a joiner after the start is told it began without them.
 - **Whole games**: 3 players draft Casual, 3 constructed Casual, 4 draft Casual, 3 draft
-  Competitive, each to a winner with attacks into shared regions and eliminations. Fuzzer: 160
+  Competitive, and 3 and 4 draft Casual with every battle move made through the board's own
+  buttons and the players ganging up so two attackers share a region, each to a winner with attacks into shared regions and eliminations. Fuzzer: 160
   games at 3 and 4 seats (shared and draft), every one to game over, no refused move.
 
 **Still not built:** spectating a table; rematch at a table; 3+ games are not recorded, so they do

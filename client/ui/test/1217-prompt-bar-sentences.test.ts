@@ -101,7 +101,7 @@ test('the block bar says what to do in plain words, as one sentence', () => {
 test('the attack bar wraps its sentence, all-must-attack note included', () => {
   // the attack bar's `what` carries a .remind span — the same split, once wrapped
   const src = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
-  assert.match(src, /<span class="who">\$\{esc\(s\.players\[b\.attacker\]!\.name\)\}:<\/span> \$\{barMsg\(what\)\}/);
+  assert.match(src, /<span class="who">\$\{esc\(s\.players\[me\]!\.name\)\}:<\/span> \$\{barMsg\(what\)\}/);
 });
 
 test('no prompt bar sentence built from a decision prompt sits loose in the bar', () => {
