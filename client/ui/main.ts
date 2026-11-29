@@ -9549,6 +9549,7 @@ function renderWaiting(): void {
   $app.classList.remove('board');
   const lobby = NET!.waiting;
   if (tbl.isTableLobby(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.tableLobbyHtml(lobby); }); return; }
+  if (tbl.isPregame(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.pregameHtml(lobby, uiError); }); return; }
   paintWaiting($app, NET!, uiError, renderWaiting);
 }
 
@@ -10400,8 +10401,9 @@ function confirmActivation(): void {
 /** spec 27: the multiplayer board's own buttons; true when this took the click */
 function tableButton(btn: HTMLElement): boolean {
   const b = btn.dataset['btn'];
-  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tsend', 'tdrop', 'tlock', 'tfill'].includes(b)) return false;
-  if (b === 'tfill') { NET?.sendMsg({ t: 'table', op: 'fill' }); return true; }
+  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tsend', 'tdrop', 'tlock', 'tready', 'tstart'].includes(b)) return false;
+  if (b === 'tready') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'ready', on: btn.dataset['on'] === '1' }); return true; }
+  if (b === 'tstart') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'start' }); return true; }
   if (!NET || !h.state) return true;
   const me = NET.seat;
   if (b === 'tfocus') { tbl.pickFocus(Number(btn.dataset['p'])); render(); return true; }

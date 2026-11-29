@@ -60,6 +60,9 @@ export type ClientMsg =
   | { t: 'concedeMatch' }
   /** a multiplayer table's host: fill the empty seats with bots and deal */
   | { t: 'table'; op: 'fill' }
+  /** spec 27: the ready-up room — mark yourself ready, or (the host) start the game */
+  | { t: 'table'; op: 'ready'; on: boolean }
+  | { t: 'table'; op: 'start' }
   | { t: 'rematch'; want: boolean }
   | { t: 'dispute'; note: string }
   | { t: 'lobby'; method?: string }

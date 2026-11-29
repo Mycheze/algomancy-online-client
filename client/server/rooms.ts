@@ -1683,6 +1683,12 @@ export function roomExistsOrReserved(code: string): boolean {
  * fine. The client shows it verbatim on the connecting screen. A value, so a test can read it
  * without a socket; decks, seats and modes are refused later, with the room.
  */
+/** spec 27: a reserved code's settings, without using the reservation up */
+export function peekReservation(code: string): { els?: Element[] } | undefined {
+  const r = reserved.get(code);
+  return r ? { ...(r.els ? { els: [...r.els] } : {}) } : undefined;
+}
+
 export function joinRefusal(code: string): string | null {
   if (!code) return 'a room code is required';
   if (!roomExistsOrReserved(code)) {

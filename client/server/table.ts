@@ -17,7 +17,7 @@
 import type { WebSocket } from 'ws';
 import { apply, createTable, forcedAction, IllegalAction, legalActions } from '../engine/src/apply.ts';
 import { hiddenSegment } from '../engine/src/engine.ts';
-import type { Action, EngineEvent, Element, GameMode, GameState, Seat } from '../engine/src/types.ts';
+import type { Action, CardName, EngineEvent, Element, GameMode, GameState, Seat } from '../engine/src/types.ts';
 import { redactEvent, viewFor, visibleToSeat } from './view.ts';
 import { seatMsg } from './seatmsg.ts';
 
@@ -37,6 +37,10 @@ export interface TableSeat {
   held: EngineEvent[];
   /** this socket has had its 'joined' for the dealt game; later pushes are 'update' */
   greeted?: boolean;
+  /** constructed: the deck this seat plays */
+  deck?: CardName[] | null;
+  /** where this seat's log stood when the current hidden step opened (undo rebuilds from it) */
+  segLogMark?: number;
 }
 
 export interface Table {
@@ -53,6 +57,8 @@ export interface Table {
   /** the board as the current hidden step opened (spec §5: Casual hides plays until the barrier) */
   snapshot: GameState | null;
   segKey: string | null;
+  /** every action taken inside the current hidden step, in order — what an undo replays */
+  segActions?: Action[];
   lastActionAt: number;
   created: number;
 }
@@ -95,15 +101,22 @@ function botSeat(i: number): TableSeat {
 }
 
 /** sit `ws` down (a new seat, or the seat this account already holds) and start when full */
-export function joinTable(t: Table, ws: WebSocket, name: string, user: string | null): number {
+export function joinTable(t: Table, ws: WebSocket, name: string, user: string | null, deck: CardName[] | null = null,
+  wantSeat: number | null = null): number {
+  // a reload comes back before its old connection has closed: that seat is still theirs
+  const free = (s: TableSeat): boolean => !s.socket || s.socket.readyState !== 1 || s.socket === ws;
   let seat = user ? t.seats.findIndex(s => !s.bot && s.user === user) : -1;
-  if (seat === -1) seat = t.seats.findIndex(s => !s.bot && !s.socket && !s.user && s.name === name);
+  if (seat === -1 && wantSeat !== null) {
+    const w = t.seats[wantSeat];
+    if (w && !w.bot && !w.user && !user && free(w)) seat = wantSeat;
+  }
+  if (seat === -1) seat = t.seats.findIndex(s => !s.bot && !s.user && s.name === name && free(s));
   if (seat === -1) {
     if (t.state) throw new IllegalAction('that table has already started');
     if (t.seats.length >= t.size) throw new IllegalAction('that table is full');
     // humans sit before the bots, so the host is seat 0
     const humans = t.seats.filter(s => !s.bot).length;
-    t.seats.splice(humans, 0, { name, user, socket: null, bot: false, fullControl: false, log: [], held: [] });
+    t.seats.splice(humans, 0, { name, user, socket: null, bot: false, fullControl: false, log: [], held: [], deck });
     seat = humans;
   }
   const s = t.seats[seat]!;
@@ -127,7 +140,8 @@ export function startWithBots(t: Table): void {
 function start(t: Table): void {
   // bySocket keys are re-pointed: inserting humans before bots shifted seat numbers
   t.seats.forEach((s, i) => { if (s.socket) bySocket.set(s.socket, { table: t, seat: i }); });
-  const r = createTable(t.seed, t.seats.map(s => s.name), t.mode, t.els, undefined, undefined,
+  const decks = t.mode === 'constructed' ? t.seats.map(s => s.deck ?? []) : undefined;
+  const r = createTable(t.seed, t.seats.map(s => s.name), t.mode, t.els, decks, undefined,
     t.sequential ? { sequential: true } : undefined);
   t.state = r.state;
   deliver(t, r.events, null);
@@ -166,7 +180,48 @@ function land(t: Table, action: Action): void {
   t.state = r.state;
   t.actions.push(action);
   t.lastActionAt = Date.now();
+  const before = t.segKey;
   deliver(t, r.events, action.seat);
+  if (t.segKey !== null && t.segKey === before) (t.segActions ??= []).push(action);
+}
+
+/**
+ * Take back `ws`'s own last move in the hidden step that is open (planning,
+ * haste, deployment), as a two-player room allows. The step is replayed from
+ * the board it opened on, without that move; everyone's view of it is rebuilt
+ * from the replay, so nothing of the move is left behind. Refused once the step
+ * has closed, or if the moves after it no longer stand without it.
+ */
+export function tableUndo(ws: WebSocket): void {
+  const at = bySocket.get(ws);
+  if (!at) throw new IllegalAction('join a table first');
+  const t = at.table;
+  if (!t.state || t.segKey === null || !t.snapshot) throw new IllegalAction('there is nothing to take back now');
+  const acts = t.segActions ?? [];
+  const i = acts.map(a => a.seat).lastIndexOf(at.seat);
+  if (i === -1) throw new IllegalAction('you have not moved in this step yet');
+  const keep = acts.filter((_, k) => k !== i);
+  let state = structuredClone(t.snapshot);
+  const byActor: { actor: number; events: EngineEvent[] }[] = [];
+  try {
+    for (const a of keep) { const r = apply(state, a); state = r.state; byActor.push({ actor: a.seat, events: r.events }); }
+  } catch {
+    throw new IllegalAction('that move cannot be taken back: what came after it depends on it');
+  }
+  if (segOf(state) !== t.segKey) throw new IllegalAction('there is nothing to take back now');
+  const undone = acts[i]!;
+  t.actions.splice(t.actions.lastIndexOf(undone), 1);
+  t.state = state;
+  t.segActions = keep;
+  t.seats.forEach((ts, seat) => {
+    ts.log.length = Math.min(ts.log.length, ts.segLogMark ?? ts.log.length);
+    ts.held = [];
+    for (const { actor, events } of byActor) {
+      if (actor === seat) ts.log.push(...linesFor(events, t, seat)); else ts.held.push(...events);
+    }
+  });
+  t.seats[at.seat]!.log.push('You took back your last move.');
+  settle(t);
 }
 
 /**
@@ -267,12 +322,17 @@ function deliver(t: Table, events: EngineEvent[], actor: number | null): void {
     for (const ts of t.seats) { ts.log.push(...linesFor(ts.held, t, t.seats.indexOf(ts))); ts.held = []; }
     t.snapshot = null;
   }
-  if (opened) t.snapshot = structuredClone(s);
+  if (opened) {
+    t.snapshot = structuredClone(s);
+    t.segActions = [];
+  }
+  if (closed && !opened) t.segActions = [];
   t.segKey = key;
   t.seats.forEach((ts, seat) => {
     const mine = key !== null && actor !== null && actor !== seat ? [] : events;
     if (key !== null && actor !== null && actor !== seat) ts.held.push(...events);
     ts.log.push(...linesFor(mine, t, seat));
+    if (opened) ts.segLogMark = ts.log.length;
   });
 }
 

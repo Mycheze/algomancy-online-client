@@ -46,7 +46,7 @@ import {
   deferrableRefusal, dropRoom, getRoom,
   allRooms, expireOnTime,
   joinRefusal, joinableRoom, legalInRoom, openSegment, renameSeat, sanitizeClock,
-  reserveRoomCode, resolveLobby, roomElementCount, roomLobby, type RoomCustom,
+  peekReservation, reserveRoomCode, resolveLobby, roomElementCount, roomLobby, type RoomCustom,
   FORGET_AFTER_MS, restoreRooms, roomWaiting, segmentKey, setFullControl, setLobbyMethod, setLobbySubmission,
   setRoomDeck, singleCards, takesJoinDeck,
   setSeatUser, settleClock, takeDeferred, undoForSeat, unheldFor, unlockLobby,
@@ -114,8 +114,12 @@ import { cubeMatchEnded, reconcileCubes, setCubeHooks, sweepCubes } from './cube
 import { cubeCodeTaken, getCube, loadCubes } from './cube-store.ts';
 import { emit, since as eventsSince, BOOT_ID } from './hooks.ts';
 import {
+  canStart, closePregame, getPregame, hostOf, joinPregame, openPregame, pregameOf, pregameStarted, pregameView,
+  setReady as setPregameReady, leavePregame, type Pregame,
+} from './pregame.ts';
+import {
   createTableRecord, getTable, joinTable, setFullControl as setTableFullControl, setTableHooks, startWithBots,
-  tableAction, tableOfSocket, tableSocketClosed,
+  tableAction, tableOfSocket, tableSocketClosed, tableUndo,
 } from './table.ts';
 import { CODE_ALPHABET } from './link.ts';
 import { deckForPlay, savedDeckNow } from './collection.ts';
@@ -1423,6 +1427,41 @@ const CODE_MISS_WINDOW_MS = 10 * 60_000;
 const CODE_MISS_REFUSAL = 'too many unknown room codes from this address — wait a few minutes and try again';
 const conns = new WeakMap<WebSocket, Conn>();
 
+/** spec 27: every player in a ready-up room sees who is there and who is ready */
+function pushPregame(pg: Pregame): void {
+  const here = pg.players.filter(p => p.ws);
+  const names = here.map(p => p.name);
+  for (const p of here) {
+    send(p.ws!, { t: 'joined', room: pg.code, seat: here.indexOf(p), boot: BOOT_ID, build: servedBuild(),
+      waiting: pregameView(pg, p.ws!), peers: names.map(() => true), names } as unknown as ServerMsg);
+  }
+}
+
+/**
+ * The host starts a ready-up room. Two players: the room they would always
+ * have had — each player's own join is replayed, in the order they came, so
+ * the two-player path is the one it always was. Three or four: a table.
+ */
+function startPregame(pg: Pregame, by: WebSocket): void {
+  if (hostOf(pg)?.ws !== by) throw new IllegalAction('only the host can start the game');
+  const blocked = canStart(pg);
+  if (blocked) throw new IllegalAction(blocked);
+  const players = closePregame(pg);
+  console.log(`[pregame] ${pg.code}: starting with ${players.length} players`);
+  if (players.length === 2) {
+    players.forEach((p, seat) => {
+      const join = JSON.parse(p.raw) as Record<string, unknown>;
+      p.ws!.emit('message', Buffer.from(JSON.stringify({ ...join, seat })));
+    });
+    return;
+  }
+  const table = createTableRecord({
+    code: pg.code, seed: randomInt(2 ** 31), size: players.length, bots: 0, mode: pg.mode,
+    sequential: pg.competitive, ...(pg.els ? { els: pg.els } : {}),
+  });
+  for (const p of players) joinTable(table, p.ws!, p.name, p.user, p.deck);
+}
+
 /**
  * Spec 27: a multiplayer table answers on the room protocol. A `join` to a
  * table's code, or one that creates a table, sits at the table; a socket at a
@@ -1430,31 +1469,68 @@ const conns = new WeakMap<WebSocket, Conn>();
  */
 function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { t: string }): boolean {
   const at = tableOfSocket(ws);
+  const waiting = pregameOf(ws);
   if (msg.t === 'join') {
-    const m = msg as { room?: unknown; name?: unknown; token?: unknown; mode?: unknown; table?: unknown; rules?: unknown };
+    const m = msg as { room?: unknown; name?: unknown; token?: unknown; mode?: unknown; table?: unknown; rules?: unknown;
+      seat?: unknown; cc?: unknown; single?: unknown; deck?: unknown; deckId?: unknown };
     const code = (typeof m.room === 'string' ? m.room : '').toUpperCase().trim();
     const make = !code && m.table && typeof m.table === 'object' ? m.table as { size?: unknown; bots?: unknown } : null;
     const existing = code ? getTable(code) : undefined;
-    if (!existing && !make) return false;
-    if (conns.has(ws)) { send(ws, { t: 'error', msg: 'you are already in a game on this connection' }); return true; }
     const who = accountForToken(typeof m.token === 'string' ? m.token : undefined);
     const name = who?.username ?? (typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 24) : 'Player');
+    // spec 27: the ready-up room in front of a casual room — its own code, or a fresh one being opened
+    const pg = code ? getPregame(code) : undefined;
+    const mode = m.mode === 'draft' ? 'draft' as const : m.mode === 'constructed' ? 'constructed' as const : null;
+    const opens = !pg && !!code && !!mode && !m.cc && m.single === undefined && !pregameStarted(code)
+      && !getRoom(code) && !existing && peekReservation(code) !== undefined;
+    if (pg || opens) {
+      if (conns.has(ws)) { send(ws, { t: 'error', msg: 'you are already in a game on this connection' }); return true; }
+      let deck: CardName[] | null = null;
+      if (mode === 'constructed' || pg?.mode === 'constructed') {
+        const saved = typeof m.deckId === 'string' ? savedDeckNow(who?.id ?? null, m.deckId) : null;
+        if (saved?.ok) deck = saved.cards;
+        else if (Array.isArray(m.deck)) { const c = checkDeck(m.deck as CardName[]); if (c.ok) deck = c.cards; }
+      }
+      const room = pg ?? openPregame(code, mode!, m.rules === 'competitive', peekReservation(code)?.els);
+      try { joinPregame(room, ws, name, who?.id ?? null, JSON.stringify(msg), deck); }
+      catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not join that room' }); return true; }
+      pushPregame(room);
+      return true;
+    }
+    if (!existing && !make) return false;
+    if (conns.has(ws)) { send(ws, { t: 'error', msg: 'you are already in a game on this connection' }); return true; }
     let table = existing;
     if (!table) {
-      const mode = m.mode === 'draft' ? 'draft' as const : 'shared' as const;
+      const tmode = m.mode === 'draft' ? 'draft' as const : 'shared' as const;
       table = createTableRecord({
         code: freshRoomCode(), seed: randomInt(2 ** 31), size: Number(make!.size) || 4,
-        bots: Number(make!.bots) || 0, mode, sequential: m.rules === 'competitive',
+        bots: Number(make!.bots) || 0, mode: tmode, sequential: m.rules === 'competitive',
       });
-      console.log(`[table] ${table.code}: ${table.size} seats, ${mode}, created by ${name}`);
+      console.log(`[table] ${table.code}: ${table.size} seats, ${tmode}, created by ${name} (test link)`);
     }
-    try { joinTable(table, ws, name, who?.id ?? null); }
+    const want = typeof m.seat === 'number' ? m.seat : null;
+    try { joinTable(table, ws, name, who?.id ?? null, null, want); }
     catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not join that table' }); }
     return true;
+  }
+  if (waiting) {
+    if (msg.t === 'table') {
+      const op = (msg as { op?: unknown }).op;
+      try {
+        if (op === 'ready') { setPregameReady(ws, (msg as { on?: unknown }).on === true); pushPregame(waiting); }
+        else if (op === 'start') startPregame(waiting, ws);
+      } catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not do that' }); }
+    }
+    return true;   // nothing else is said in a ready-up room
   }
   if (!at) return false;
   if (msg.t === 'table') { if (at.seat === at.table.host) startWithBots(at.table); return true; }
   if (msg.t === 'fullcontrol') { setTableFullControl(ws, (msg as { on?: unknown }).on === true); return true; }
+  if (msg.t === 'undo') {
+    try { tableUndo(ws); }
+    catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not take that back' }); }
+    return true;
+  }
   if (msg.t === 'action') {
     try { tableAction(ws, (msg as { action?: unknown }).action as Action); }
     catch (err) {
@@ -3595,6 +3671,8 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     tableSocketClosed(ws);
+    const pgLeft = leavePregame(ws);
+    if (pgLeft) pushPregame(pgLeft);
     // BL-29: a watcher leaving is not a seat leaving — no clock settles, no
     // presence changes, and the seats are told only so the audience count on
     // their screen stops being wrong.

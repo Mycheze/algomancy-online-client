@@ -269,6 +269,48 @@ export function tableLobbyHtml(w: TableLobby): string {
     <p class="mplobbysub">${w.mode === 'draft' ? 'Live draft' : 'Shared deck'} · ${w.competitive ? 'Competitive' : 'Casual'} rules</p>
     <p>Table code <b class="mpcode">${esc(w.code)}</b> — share <a href="${esc(link)}">${esc(link)}</a></p>
     <ol class="mplobbyseats">${rows}</ol>
-    ${w.host ? '<button class="btn primary" data-btn="tfill">Fill the open seats with bots and start</button>' : '<p class="mplobbysub">Waiting for the host to start.</p>'}
+    <p class="mplobbysub">Waiting for every seat to fill.</p>
+  </div>`;
+}
+
+// ── the ready-up room (server/pregame.ts) ─────────────────────────────────
+
+export interface PregameView {
+  pregame: true; code: string; mode: string; competitive: boolean; max: number;
+  players: { name: string; ready: boolean; you: boolean; deck?: boolean }[];
+  host: boolean; blocked: string | null;
+}
+
+export function isPregame(w: unknown): w is PregameView {
+  return !!w && typeof w === 'object' && (w as { pregame?: unknown }).pregame === true;
+}
+
+/** spec 27: the room before it starts — two players make a duel, three or four a free-for-all */
+export function pregameHtml(w: PregameView, err = ''): string {
+  const link = `${location.origin}/?room=${encodeURIComponent(w.code)}`;
+  const me = w.players.find(p => p.you);
+  const n = w.players.length;
+  const kind = n <= 2 ? 'a duel' : `a ${n}-player free-for-all`;
+  const rows = Array.from({ length: w.max }, (_, i) => {
+    const p = w.players[i];
+    if (!p) return `<li class="mplobbyseat open">open seat</li>`;
+    const deck = p.deck === false ? ' <span class="mptag">no deck yet</span>' : '';
+    return `<li class="mplobbyseat${p.ready ? ' ready' : ''}">${esc(p.name)}${p.you ? ' <span class="mptag">you</span>' : ''}${i === 0 ? ' <span class="mptag">host</span>' : ''}${deck}
+      <span class="mpready">${p.ready ? 'ready ✓' : 'not ready'}</span></li>`;
+  }).join('');
+  const readyBtn = me
+    ? `<button class="btn${me.ready ? '' : ' primary'}" data-btn="tready" data-on="${me.ready ? '0' : '1'}">${me.ready ? 'Not ready' : 'Ready'}</button>`
+    : '';
+  const start = w.host
+    ? `<button class="btn primary" data-btn="tstart"${w.blocked ? ' disabled' : ''} title="${esc(w.blocked ?? '')}">Start ${kind}</button>`
+    : `<span class="mplobbysub">${w.blocked ? esc(w.blocked[0]!.toUpperCase() + w.blocked.slice(1)) + '.' : 'Waiting for the host to start.'}</span>`;
+  return `<div class="mplobby">
+    <h2>Room ${esc(w.code)}</h2>
+    <p class="mplobbysub">${w.mode === 'constructed' ? 'Constructed' : 'Live draft'} · ${w.competitive ? 'Competitive' : 'Casual'} rules ·
+      two players make a duel, three or four a free-for-all</p>
+    <p>Share <a href="${esc(link)}">${esc(link)}</a> or the code <b class="mpcode">${esc(w.code)}</b></p>
+    <ol class="mplobbyseats">${rows}</ol>
+    <div class="mplobbybar">${readyBtn}${start}</div>
+    ${err ? `<p class="mplobbyerr">${esc(err)}</p>` : ''}
   </div>`;
 }
