@@ -489,7 +489,7 @@ class NetBackend implements Backend {
     const card = sc.chosen();
     this.sendMsg({
       t: 'join', room: this.tableReq ? '' : this.room, seat: this.wantSeat, name,
-      ...(this.tableReq ? { table: this.tableReq } : {}),
+      ...(this.tableReq ? { table: this.tableReq } : { pregame: true }),
       ...(pick ? { pick: true } : {}),
       // accounts: the session token binds this seat to an account server-side,
       // which is what makes the game count toward your stats

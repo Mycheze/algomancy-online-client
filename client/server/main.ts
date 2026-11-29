@@ -785,6 +785,8 @@ async function handleRequest(req: import('node:http').IncomingMessage,
     }
     const code = freshRoomCode();
     reserveRoomCode(code, custom, fixed);
+    madeAtHome.add(code);
+    if (madeAtHome.size > 2000) madeAtHome.delete(madeAtHome.values().next().value!);
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ code }));
   }
@@ -1427,13 +1429,17 @@ const CODE_MISS_WINDOW_MS = 10 * 60_000;
 const CODE_MISS_REFUSAL = 'too many unknown room codes from this address — wait a few minutes and try again';
 const conns = new WeakMap<WebSocket, Conn>();
 
+/** spec 27: codes minted by the home page's Create room — the only rooms a ready-up room
+ * stands in front of (a rematch, a league match or an event's room is dealt as it was) */
+const madeAtHome = new Set<string>();
+
 /** spec 27: every player in a ready-up room sees who is there and who is ready */
 function pushPregame(pg: Pregame): void {
   const here = pg.players.filter(p => p.ws);
   const names = here.map(p => p.name);
   for (const p of here) {
-    send(p.ws!, { t: 'joined', room: pg.code, seat: here.indexOf(p), boot: BOOT_ID, build: servedBuild(),
-      waiting: pregameView(pg, p.ws!), peers: names.map(() => true), names } as unknown as ServerMsg);
+    send(p.ws!, seatMsg('joined', { room: pg.code, seat: here.indexOf(p), boot: BOOT_ID, build: servedBuild(),
+      waiting: pregameView(pg, p.ws!), peers: names.map(() => true) as [boolean, boolean], names: names as [string, string] }));
   }
 }
 
@@ -1472,7 +1478,7 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
   const waiting = pregameOf(ws);
   if (msg.t === 'join') {
     const m = msg as { room?: unknown; name?: unknown; token?: unknown; mode?: unknown; table?: unknown; rules?: unknown;
-      seat?: unknown; cc?: unknown; single?: unknown; deck?: unknown; deckId?: unknown };
+      seat?: unknown; cc?: unknown; single?: unknown; deck?: unknown; deckId?: unknown; pregame?: unknown };
     const code = (typeof m.room === 'string' ? m.room : '').toUpperCase().trim();
     const make = !code && m.table && typeof m.table === 'object' ? m.table as { size?: unknown; bots?: unknown } : null;
     const existing = code ? getTable(code) : undefined;
@@ -1481,7 +1487,9 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
     // spec 27: the ready-up room in front of a casual room — its own code, or a fresh one being opened
     const pg = code ? getPregame(code) : undefined;
     const mode = m.mode === 'draft' ? 'draft' as const : m.mode === 'constructed' ? 'constructed' as const : null;
-    const opens = !pg && !!code && !!mode && !m.cc && m.single === undefined && !pregameStarted(code)
+    // only a browser that asks opens one: every other client (the Discord bot's invites, the
+    // tests) keeps the direct two-player room
+    const opens = !pg && m.pregame === true && madeAtHome.has(code) && !!code && !!mode && !m.cc && m.single === undefined && !pregameStarted(code)
       && !getRoom(code) && !existing && peekReservation(code) !== undefined;
     if (pg || opens) {
       if (conns.has(ws)) { send(ws, { t: 'error', msg: 'you are already in a game on this connection' }); return true; }
@@ -1491,6 +1499,7 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
         if (saved?.ok) deck = saved.cards;
         else if (Array.isArray(m.deck)) { const c = checkDeck(m.deck as CardName[]); if (c.ok) deck = c.cards; }
       }
+      if (!pg) madeAtHome.delete(code);
       const room = pg ?? openPregame(code, mode!, m.rules === 'competitive', peekReservation(code)?.els);
       try { joinPregame(room, ws, name, who?.id ?? null, JSON.stringify(msg), deck); }
       catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not join that room' }); return true; }

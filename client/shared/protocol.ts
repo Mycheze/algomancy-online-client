@@ -35,6 +35,8 @@ export type ClientMsg =
     /** full control and the report dialog's hold, re-asserted on every join */
     on: boolean; hold?: true;
     deck?: CardName[]; deckId?: string; single?: CardName;
+    /** spec 27: the browser's join, which waits in a ready-up room before a casual room is dealt */
+    pregame?: true;
     /** a multiplayer table (server/table.ts): read only by the join that creates it */
     table?: { size: number; bots: number };
     /** a registration's sideboard beside `deck`: read, but the browser registers by `deckId` */

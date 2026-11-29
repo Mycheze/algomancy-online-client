@@ -501,10 +501,10 @@ The owner's review of the canvas changed two things, and the build follows them:
 by **moving units into the expanded regions of your neighbours** (not a separate lane box), and players
 who do not matter right now **collapse to a small info panel** that a click expands.
 
-- **Focus board.** The regions board of 1v1 is reused whole for you and ONE opponent, so every
-  interaction (formations, blocks, the stack, targeting, the inspector) works unchanged. Which
-  opponent is on top (`ui/table.ts` `tableFocus`): the region being fought in during a battle;
-  otherwise the last panel clicked, else your left neighbour.
+- **Top half.** Outside a battle the top half is split between every living opponent, one column
+  each, clockwise from your left, so you see what each has in play at once. During a battle it is
+  the region being fought in (`ui/table.ts` `tableFocus`), on the 1v1 regions board, so formations,
+  blocks, the stack, targeting and the inspector work unchanged.
 - **Seat strip.** Every other player is one line above the board, clockwise from your left: name,
   where they sit (left / across / right), initiative, life, hand, units, open resources, and one
   status (planning, deploying, locked, attacking, defending, priority, not in this battle, out).
@@ -515,10 +515,17 @@ who do not matter right now **collapse to a small info panel** that a click expa
   prompt bar; the bar names who is still deciding.
 - **Shared regions.** Both attackers' columns stand in one line, each labelled with its owner; the
   defender blocks column by column. No counterattack zone in free-for-all.
-- **Entry.** Home › Draft › Alternate modes › Free-for-all: players 3 or 4, how many bots, Casual or
-  Competitive from the Rules row. A table can also be opened from a link
-  (`/?room=new&table=4&bots=3&mode=draft`) and joined by its code like any room. `?demo=ffa` shows a
-  fixed shared-region position with no server.
+- **Entry: the ready-up room.** There is no separate mode. A room created from the home page opens
+  a ready-up room (`server/pregame.ts`); everyone who joins by code waits there, picks a deck if the
+  room is constructed, and readies. The first player in is the host and starts once everyone present
+  is ready. Two players are handed to the ordinary 1v1 room exactly as if they had joined it; three
+  or four become a table. A name already in the room gets a number. A rejoin (reload, same login or,
+  logged out, the same name whose old socket is gone) takes back its own place. Bots are not offered
+  to players; the test link (`/?room=new&table=4&bots=3&mode=draft`) still opens a table with them,
+  and `?demo=ffa` shows a fixed shared-region position with no server.
+- **Undo in hidden steps.** While a hidden step is open (planning, haste, deploy, intents) a player
+  may take back their own last move there; the table replays the step without it and the other
+  players' moves stand. Once the step closes, nothing is taken back.
 
 Not yet built from the canvas: the region-order strip, the attack-map overlay, the priority ring
 widget, parallel rounds (Casual), clocks, teams, the elimination tombstone.
