@@ -464,24 +464,36 @@ solo player and the fuzzer can play. League, ranked and the queue stay 1v1.
 
 ### 14.5 UI
 
-The interlocking two-region board (doc 18) does not stretch to four. Proposal, for the next design
-round:
+Designed on 2026-11-29 as a canvas of 14 mock screens at 1440 × 900 (private to the owner:
+https://claude.ai/artifact/Hhx4Mgcm9JcyJKLiJUL24v). What it settles:
 
-- **Your region stays where it is**, full size, at the bottom.
-- **Each opponent is a seat panel** in table position: left neighbour on the left edge, right
-  neighbour on the right, across at the top (4 players). A panel shows life, hand and deck counts,
-  resources, units in region, initiative, eliminated, "acting / done", and in battle where their
-  units went. Clicking one opens their region read-only.
-- **Battle replaces the top half with the resolving region**: defender's formation on the near side,
-  each attacker's formation on the far side, side by side and labelled. A **region-order strip**
-  shows every region this battle (pending / active / done, grouped by round under Casual), and
-  where you are present.
-- **Intents**: each of your units gets a three-way ◀ · ✕ · ▶ toggle that names the neighbour, with
-  "all left / all right / all stay" shortcuts, and a Lock button; seat panels show who has locked.
-- **Priority** in a 3-player region: a small ring of the present seats with the holder lit.
-- **Teams**: the teammate's panel is coloured as an ally and, during the IT declaration, shows their
-  live plan; the pass button reads "Pass (waiting on Bo)" until the team has passed.
-- **Recap** at a Casual barrier gets one tab per opponent.
+- **Three modes.** *Table* (planning, haste, deployment, regroup): one seat panel per opponent across
+  the top (~290 px), your region below exactly as in 1v1 (In Play, info line, action bar, hand).
+  *Intents* (FFA): your In Play splits into ◀ / stay / ▶ lanes, each under the panel it attacks;
+  across gets no lane. *Battle*: panels shrink to a 40 px seat strip plus a 40 px region-order strip,
+  and the region being fought in fills the middle as the **stage**.
+- **Panels sit where the players sit**: left neighbour top-left, across top-centre, right neighbour
+  top-right; three players get two half-width panels. A panel holds life, hand/bin/cache counts,
+  resources, units at 54 px, and one status chip (deciding, locked, done, acting now, priority,
+  passed, skipped, disconnected, out). **Open** shows the region full size as a read-only sheet.
+- **The stage is the defender's view, turned 180° for attackers and onlookers** (today's 1v1 rule),
+  one lane per attacker. As defender your left neighbour's attack is the left lane.
+- **Table compass** in the info line: seats clockwise, you ringed, initiative circled.
+- **Region-order strip**: numbered chips in resolution order, Casual rounds grouped, chips are tabs
+  while several battles are live; the attack map (shown ~3 s after the reveal) sits behind a button.
+- **Teams**: the teammate sits across; ally ring, hand face up (opens like a bin), their attack
+  plan shown live as ghosts in your lanes. Teams take a warm and a cool colour pair.
+- **Competitive**: the acting player's panel widens and shows plays live; an order track replaces
+  the waiting list.
+- **Elimination**: a tombstone where they sat for the rest of the turn, panels re-flow, the new
+  neighbour is tagged; the out player stays as a spectator; game over lists placings.
+- **Two seats paint exactly today's board.**
+- **5–6 players later**: neighbours keep full panels, everyone else becomes a seat chip.
+
+New parts: `seatPanelHtml`/`seatChipHtml`, `compassHtml`, `regionOrderHtml`, `stageHtml` (today's
+`battleHtml` grown to N lanes), `intentLanesHtml`, `priorityRingHtml`, `attackMapHtml`,
+`peekSheetHtml`, a per-seat recap; one CSS piece; `--rgn2`/`--rgn3` and the team pairs as tokens;
+new `[data-fit]` zones on the same 46 px floor.
 
 ### 14.6 Order of work
 
