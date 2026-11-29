@@ -1,0 +1,481 @@
+# 27 — Multiplayer: free-for-all and team games (3+ players)
+
+Tickets: `ledgers/open/BL-07.ts` (multiplayer) and `BL-08.ts` (large-table pacing). Their `decided`
+lines stand: owner 2026-08-25, "Start with 3 and 4. If it all works we can look into doing larger
+tables", and teams means 2v2 first.
+
+Owner's request 2026-11-29: add games of more than two players to the client, on the base game,
+with a Casual and a Competitive rules set, where Casual lets everyone take their planning, haste
+and deployment at once so a table of four plays about as fast as a table of two.
+
+This doc is the **rules spec**: what a multiplayer game is, step by step, for each setup and each
+rules set, with the source for every rule. The engine, server and UI plan is §14, and builds on it.
+Decisions the printed rules and the designer leave open are marked **(Q n)** and collected in §13
+for the owner, each with a recommendation. Nothing in §13 is settled until the owner answers.
+
+## 0. Scope
+
+| | v1 | later | not planned |
+|---|---|---|---|
+| **Setups** | 1v1 (unchanged), free-for-all 3 and 4 players, split teams 2v2 | FFA 5 to 6, teams 3v3 | joint-player teams ("two-headed giant"), archenemy |
+| **Formats** | live draft, constructed | team draft, cube draft feeding an FFA pod | |
+| **Rules sets** | Casual, Competitive | | |
+| **Seats** | humans, bots (friendlybot) to fill a table | | |
+
+Joint-player teams are "in effect a 1v1 game with more players" (Manual p.6): one shared region and
+life total, two hands. They reuse almost nothing in this doc and almost everything in 1v1, so they
+are a separate small project once seats can share a side. Archenemy has two different printed
+descriptions (Manual p.6, Rulebook 2023 p.1) and no designer ruling; it waits for the owner.
+
+## 1. Sources
+
+In order of authority, as `data/rules/README.md` ranks them:
+
+1. **Manual** pp.6 (formats, setups), 11 (elements by player count, seating), 19 (regions,
+   neighbours, elimination), 20–21 (battle, initiative, timing, region order), 27 (the turn, FFA vs
+   teams), 30–31 (priority), 36–38 (multiplayer: FFA, three in a region, multiplayer priority,
+   simultaneous turns, intent cards, team games, team battle).
+2. **Designer rulings** from the Discord export, by id in `data/corpus/algomancy_corpus.jsonl`
+   (`ruling:discord-<n>`). These settle most of what the books leave open; they are cited inline.
+3. **Rulebook 2023** pp.1, 4–6 (FFA vs team turn, attacking through allies, intent cards).
+4. **The-Rules-of-Algomancy.md** (older, used only where nothing above speaks).
+
+The comprehensive rules already transcribe the printed multiplayer rules in unit U22 (`formats.ffa.*`,
+`formats.teams.*`, `formats.intent.*`) and U01/U09/U10 (`concepts.ending.continues`,
+`turn.battle.region-order.*`, `combat.regions.*`), every one marked `untested` under
+`formats.general.digital-scope`. This doc is the bridge from those records to an engine that
+executes them. When it lands, `digital-scope` is rewritten and those records gain tests (§14.7).
+
+## 2. Vocabulary
+
+- **Seat**: a player's fixed place at the table, numbered 0..n-1 **clockwise**.
+- **Left / right**: a player's left neighbour is the next living seat clockwise; right is the next
+  counter-clockwise. (Manual p.21: regions resolve "clockwise starting to the left of the initiative
+  player".) The UI may draw this either way round; the engine only knows clockwise.
+- **Ring**: the living seats in clockwise order. An eliminated seat leaves the ring, and its two
+  neighbours become neighbours (Manual p.19).
+- **Region**: each player has one, their **home region**. During battle a player can also be
+  **present** in a region they attacked into.
+- **Present**: a player is present in a region during battle if it is their home region and someone
+  attacked it, or they sent at least one attacker into it. Once present they stay present for the
+  rest of the battle phase, even if every unit they sent is removed (Manual p.19). A player who
+  neither attacked nor was attacked is in no region during battle (ruling discord-353).
+- **IP / IT / NIT**: the initiative player; in team games the initiative team and non-initiative team
+  (the team of the initiative player has the initiative, Manual p.38).
+- **Side**: who a player fights for. In FFA every player is their own side. In teams, a team is a
+  side. "Opponent" means a player of another side; "teammate" a player of the same side.
+
+## 3. The table
+
+- **Seating.** FFA: any order (the room randomises it). Teams: alternating, ABAB or ABABAB, so every
+  player starts between two opponents (Manual p.11, p.38).
+- **Neighbours.** A player may attack only their left and right neighbours (rulings discord-608,
+  -643, -745). In a 3-player FFA both neighbours are the other two players. A farther player can
+  only be met in a region both attacked into (discord-608).
+- **Teams: attacking through allies.** After eliminations two teammates can become neighbours. A
+  player then attacks, in that direction, the nearest living opponent past their teammates
+  (Rulebook 2023 p.5). They do not enter the teammate's region. **(Q 15)**
+- **Same target.** Two players may both attack the same opponent, in FFA or teams (discord-513).
+- **Initiative** is passed to the next living player clockwise at the end of every turn (Manual
+  p.26). In teams, alternating seats make that alternate teams; once eliminations break the
+  alternation, see **(Q 14)**.
+- **Starting life** 30 each; no change for player count (Manual p.6).
+
+## 4. The turn at a glance
+
+The turn is global, as in 1v1. What changes is who acts when.
+
+| step | FFA, Casual | FFA, Competitive | Teams, Casual | Teams, Competitive |
+|---|---|---|---|---|
+| refresh, draw, draft | all at once | all at once | all at once | all at once |
+| resource step | all at once, hidden | one player at a time, clockwise from IP, open | all at once; hidden from opponents, open to teammates | IT together, then NIT together |
+| haste step | all at once, hidden | clockwise from IP | as resource step | IT, then NIT |
+| attack declaration | **intents**, all at once, hidden until all lock | intents (same) | IT declares; then NIT declares blocks + counterattacks | same as Casual |
+| battle regions | **parallel rounds** (§7.3) | one region at a time, clockwise from IP's left | parallel rounds | one region at a time |
+| regroup | global | global | global | global |
+| deployment | all at once, hidden | clockwise from IP, open | all at once; hidden from opponents | IT together, then NIT together |
+| end of turn | global | global | global | global |
+
+Where each line comes from:
+
+- FFA simultaneous phases are the printed **default**, and one-at-a-time clockwise from the IP is the
+  printed option for learners and competitive play (Manual p.36, discord-439). So Casual FFA *is*
+  printed FFA; Competitive FFA is the printed competitive variant.
+- Teams in the printed rules act IT first, then NIT, teammates "in any order they wish" (Manual
+  p.38). Competitive keeps that. Casual extends the client's existing 1v1 house rule
+  (`annexd.general.initiative-order`, `annexd.general.hidden-segment`) to every player: nobody waits
+  and nobody sees an opponent's plays until the barrier.
+- FFA attacks are always simultaneous with intents (Manual p.37). Teams battle is always
+  attack-then-counterattack (Manual p.38). Neither rules set changes those.
+- Parallel battle rounds are printed as an option "when players become comfortable" (Manual p.21,
+  discord-333) and change the order regions resolve in (§7.3), so they belong to Casual only.
+
+**Why Casual is so much faster.** The sequential steps scale with the player count; the
+simultaneous ones do not. At four players, Competitive FFA has four resource steps, four haste
+steps and four deployments back to back where Casual has one of each. Battle is the other half:
+with everyone attacking left, strict order resolves 4 regions one after another, parallel rounds
+resolve them in 2 (6 players: 6 vs 2). See §7.3.
+
+## 5. Planning, regroup, deployment
+
+Unchanged from 1v1 except for who acts when (§4) and these:
+
+- **Hidden segments** (Casual) end at a barrier when every living player is done, then each player
+  sees a recap of what everyone else did (`annexd.general.hidden-segment.barrier`). In teams,
+  teammates see each other's plays live **(Q 10)**.
+- **Competitive one-at-a-time** steps show each player's plays to everyone as they happen. A player
+  passes the step to the next player clockwise by finishing. The resource step, haste step and
+  deployment are each taken around the whole ring before the next begins **(Q 13)**.
+- **Deployment is always local.** Each player is alone in their own region in deployment (Manual
+  p.26), so "each opponent" effects there find nobody, exactly as in 1v1 today.
+- **Regroup** returns every unit home, ends formations, erases spell tokens, resets damage and
+  temporary changes, for every player at once (Manual p.26).
+
+## 6. Free-for-all battle
+
+### 6.1 Declaring attacks: intents
+
+Every living player at once gives each of their units, and each spell token they want to move,
+an intent: **left**, **right** or **stay** (Manual p.37, Rulebook 2023 p.5). Nobody sees anyone
+else's intents until every player has locked theirs; then all are revealed and every attack
+happens at once.
+
+- A spell token can only travel with units: it may take a direction only if at least one of the
+  player's units also takes it (Rulebook 2023 p.4).
+- Physical intent cards let a player group units or bluff with copies (Manual p.37). Digitally every
+  unit's choice is already hidden, so there is nothing to bluff with; the client offers per-unit
+  and "everything" shortcuts and no card objects.
+- There is no priority window before attacks in FFA and only one declaration per turn. So an
+  effect that stops a unit attacking, or makes an attacker unable to attack, does nothing to this
+  turn's attacks once they are declared; such effects can still force blocks (Tempest Wrangler
+  discord-582, Alluring discord-585). A unit an opponent steals during battle stops attacking and can
+  block, but cannot attack until next turn (Download, discord-627).
+- If a player's intents send nothing anywhere, they stay home and block if attacked.
+
+### 6.2 Regions in battle
+
+After the reveal every region that was attacked has a battle. A region with no attackers has none
+(Manual p.20). A player can be present in up to three regions (home, left, right) and is only ever
+interacting in one at a time (discord-333).
+
+### 6.3 Steps in one region (Manual p.36)
+
+1. **Attack formations.** Each attacker present sets their attacking units into formation. With two
+   attackers in one region, both set their formations at once, hidden from each other until both
+   are set **(Q 6)**.
+2. Priority window.
+3. **Blocks.** The defender sets a blocking formation against each attacking formation. Against two
+   attackers that is two separate blocking formations, and the two attacking formations are not
+   adjacent to each other (discord-396) **(Q 7)**.
+4. Priority window.
+5. **Combat damage**: every unit in formation deals combat damage at the same time. Unblocked
+   columns damage the defender. The two attackers' units never fight each other.
+6. **After combat**: the last priority window in the region before regroup.
+
+All three players in a three-player region can interact with each other and each other's units
+(Manual p.36). Symmetric effects get strong there (the Manual's own example is Maw of Damnation).
+
+### 6.4 No counterattack
+
+FFA has one declaration and no counterattack (Manual p.36). The 1v1 attack/counterattack flow
+does not exist in FFA. Units that stayed home only block.
+
+### 6.5 Down to two players
+
+When an FFA table narrows to two players the game switches to the 1v1 rules: initiative,
+attack-then-counterattack, no intents (discord-557: "Officially it switches to the 1v1 rules").
+The switch happens at the start of the next turn, never mid-battle **(Q 3)**.
+
+## 7. Region order, priority and parallel rounds
+
+### 7.1 Region order (both setups)
+
+Regions resolve one at a time, clockwise, starting with the region to the left of the IP, so the
+IP's region resolves last (Manual p.21, `turn.battle.region-order.clockwise`). Once players begin
+interacting in a region, every step of battle there finishes before they interact anywhere else.
+While a region resolves, units in every other region are treated as if they do not exist
+(`turn.battle.region-order.others-absent`, Manual p.21 example).
+
+In teams the order is per phase: all NIT regions (phase 1) clockwise from the IP, then all IT
+regions (phase 2) clockwise from the IP (Manual p.38).
+
+### 7.2 Priority in a region
+
+- **FFA.** Priority goes around the players present, clockwise, instead of back and forth. The IP
+  gets it first if present; otherwise the present player nearest the IP clockwise (Manual p.30,
+  p.36). After a player acts, the others get a chance to respond, going around again; a window
+  closes when every present player passes in succession with nothing new, then the top of the stack
+  resolves and a new round of priority starts from the IP-nearest player (Manual p.30–31).
+- **Teams.** Teammates share priority: the team receives and passes it as one, and its present
+  members act in any order (Manual p.30, p.38). The IT team goes first, then NIT. Digitally a team
+  has passed when every present teammate has passed since the last action; any action by either
+  reopens it for both **(Q 11)**.
+- The stack works as in 1v1 (Manual p.36).
+
+### 7.3 Parallel rounds (Casual only)
+
+Regions that have no present player in common can resolve at the same time (Manual p.21,
+discord-333). The client schedules them by walking the regions in the §7.1 order and putting each in
+the earliest **round** that holds no region sharing a player with it. A round's regions run side by
+side; the next round starts when all of them are done.
+
+This **reorders** regions that share a player. Example, four players, everyone attacks left, IP is
+seat 0: the strict order is regions 1, 2, 3, 0. Rounds are {1, 3} then {2, 0}, so seat 3 fights in
+its home region 3 before its attack in region 2 resolves. Life totals, eliminations and "until end of
+turn" effects can then come out differently. The printed rules allow it; it is still a different
+game from the strict order, which is why only Casual uses it. Competitive is strictly sequential.
+
+A shared deck (live draft) is one more thing two parallel regions share: if both draw from it, the
+server's arrival order decides who draws which card. The deck is hidden and shuffled, so this is
+fair, and the replay records the order.
+
+## 8. Team battle
+
+The 1v1 structure across several regions (Manual p.38):
+
+**Phase 1 (NIT regions)**
+1. The IT declares all its attacks at once, into one or more NIT regions. Teammates plan together
+   and see each other's plan; the team locks when every IT player has locked.
+2. A priority window in each NIT region that was attacked, in region order (§7.1).
+3. The NIT declares all its blocks and counterattacks at once, across all its regions. A NIT player
+   may counterattack either neighbour; counterattackers leave their region and are treated as not
+   existing until phase 1 ends (Manual p.20). The NIT may attack even if the IT did not (Manual p.20
+   note).
+4. Each NIT region finishes its battle (priority, combat damage, after combat), in region order.
+
+**Phase 2 (IT regions)**
+1. The NIT's counterattackers set their formations in the IT regions.
+2. Priority, 3. IT blocks, 4. priority, 5. combat damage, 6. after combat, region by region.
+
+Teams rules that differ from FFA:
+- A teammate cannot block for, or cast spells to defend, a teammate in that teammate's home region;
+  they are not present there. They can help in a region they both attacked into (discord-656).
+- "Each opponent" never includes a teammate; "each player" and "each other player" do, when the
+  teammate is present (e.g. Growing Plague).
+- Team draft passing to the nearest teammate (`formats.draft.team-draft.pass`) applies only to the
+  team-draft format, which is not in v1. A live draft in a team game passes clockwise as usual.
+
+## 9. Elimination and winning
+
+- A player at 0 life is eliminated when life is checked, as in 1v1
+  (`concepts.ending.elimination.immediate`): after the effect or combat damage sub-step finishes.
+- **Elimination is immediate, mid-battle too** (discord-564, -651: "players die immediately and all
+  their units get erased"). Everything they control is erased, in every region: units at home,
+  attackers elsewhere, spell tokens, resources. Attacks they declared that have not resolved do not
+  happen. A region whose defender is gone has no battle; the attackers there wait for regroup.
+  (The designer's own house rule, everyone lives until regroup, is not official) **(Q 5)**.
+- Cards the eliminated player owns but another player controls stay with their controller
+  **(Q 17)**.
+- The ring closes: the eliminated player's neighbours become neighbours (Manual p.19).
+- If the eliminated player held the initiative, it passes on as at end of turn **(Q 14)**.
+- **Their pack** is removed from the game (discord-618, a 2025 designer answer), not recycled as the
+  2023 Rulebook and the current CR say **(Q 1)**.
+- **Winning.** FFA: the last living player wins. Teams: a team wins when every opponent is
+  eliminated (Manual p.6). The game ends the moment that is true, even mid-battle.
+- **Simultaneous eliminations.** If every remaining player (FFA) or every remaining player of
+  every team reaches 0 together, the highest life total wins, as in 1v1
+  (`concepts.ending.elimination.simultaneous`); equal highest totals draw **(Q 4)**.
+- **Running out of shared deck** ends the game; the highest life total wins
+  (`concepts.ending.deck-out.shared-deck`) **(Q 20)**. In constructed, a player who must draw from
+  an empty deck and recycle pile is eliminated and the game continues.
+- **Conceding** eliminates the player; the game continues for the others
+  (`concepts.ending.concede`). A disconnected player is conceded after a grace period (§12).
+
+## 10. Drafting with more players
+
+- **Elements** for a live draft: 3 for 2–3 players, 4 for 4–6 (Manual p.11). The room picks by
+  player count; casual rooms may still customise (`formats.draft.custom.*`).
+- **Deck floor.** The current floor (`formats.draft.custom.floor`, 64 for the standard game) is per
+  table of two: 2 × (hand 6 + two packs 20 + three turns of draws 6). It scales to
+  **n × (hand + 2 × pack + 3 × draws)**: 96 at three players, 128 at four, 192 at six.
+- **Packs** pass clockwise to the next living player. After each cycle of N+1 turns every pack is
+  recycled and new ones dealt (`zones.pack.refresh`), N being the number of players. After an
+  elimination, N becomes the number of living players and the cycle counts from the last refresh
+  **(Q 2)**.
+
+## 11. Card text in multiplayer
+
+Every effect is local to its region (`combat.regions.definition.every-effect-local`), so most cards
+need nothing new: "each opponent" means each opponent present in this region. What changes is that a
+region can now hold two opponents, or a teammate. Of the 536 card rows, the ones that say
+"opponent", "each player", "other player" or "team" (about 70) fall into four groups:
+
+- **"target opponent" / "an opponent"** (Channel Through, Interdiction Rift, Divine Foresight,
+  Dreamfloat Drifter, Mindspore Fiend, Mindwarp Sporefrog, Ralph, Big Glimpse Card, Stellarspore
+  Harvester, Rebalance, Uglk): with one opponent present today the client may not ask. With two it
+  must: a target is always asked (`annexd.general.player-decides.forced-target`), and a non-target
+  "an opponent" is a choice made on resolution.
+- **"each opponent" / "each player" / "each other player"**: works as written once "opponent" means
+  "present player of another side". About 45 cards.
+- **The Mighty Doot**: "for every 3 life *an* opponent has more than you" is a static ability with no
+  moment to choose **(Q 16)**.
+- **The Silent**: "each spell their *team* has previously played in this battle". In FFA and 1v1 a
+  team is one player (`formats.teams.team-text`). In teams it counts both teammates' spells.
+
+And three rulings already given for FFA (§6.1): Tempest Wrangler and Alluring cannot stop declared
+attacks; a stolen attacker stops attacking (Download). Temporal Rift's interaction with team
+counterattacks is still open in Discord (raq-1353986897902567424) **(Q 18)**.
+
+No card refers to left, right, neighbours or the initiative.
+
+## 12. Digital conventions (proposed Annex D additions)
+
+These are the client's choices where the table has nothing to say. None changes what is legal.
+
+- **What each seat sees.** Hands, packs and deck are hidden from everyone else, as now. Casual hidden
+  segments hide each player's plays from opponents until the barrier. FFA intents are hidden until
+  every player has locked. Teammates see each other's board plays at once and, by default, each
+  other's hands **(Q 10)**. Spectators see what a non-player sees.
+- **Waiting is visible.** Every step shows who is still acting ("Waiting on Ana, Bo"), and in a
+  parallel round, which regions are still resolving.
+- **Clocks.** A table of four cannot be held up by one player. A per-player turn clock (a bank of
+  time plus a per-decision increment) is proposed for multiplayer rooms; a player whose bank runs out
+  passes, then after a second strike in the same game is conceded. **(Q 19)**
+- **Disconnects.** A disconnected player's decisions wait for a grace period (proposed 90 s), then
+  are auto-passed / auto-locked with their current plan; after the grace period expires a second
+  time, the player is conceded and the game goes on.
+- **Region focus.** A player present in several regions is shown the one resolving now; the others
+  are visible but marked as not existing for this battle.
+
+## 13. Questions for the owner
+
+Each has a recommendation. Nothing here is settled until answered.
+
+| # | question | options | recommend |
+|---|---|---|---|
+| 1 | An eliminated player's current pack | removed from game (designer 2025-08, discord-618) · recycled (Rulebook 2023, current CR `zones.pack.eliminated`) | **removed**: it is the later, designer's word and needs no deck shuffle |
+| 2 | Pack refresh cycle after an elimination | N+1 with N = starting players · N = living players, counting from the last refresh | **living**, so every remaining player still sees their first pack twice |
+| 3 | FFA down to 2 players | switch to 1v1 rules next turn (designer "officially") · stay FFA (designer: also valid) | **switch, next turn**, no room option |
+| 4 | Everyone left reaches 0 at once (3+ players) | highest life wins, equal highest draw · all draw | **highest wins, equal highest draw**, as 1v1 |
+| 5 | Elimination timing | immediate (official) · live until regroup (designer's house rule) | **immediate** |
+| 6 | Two attackers in one region: who sets formation first | both at once, hidden · clockwise from IP, open | **both at once, hidden**, mirrors intents |
+| 7 | Defender vs two attacking formations | two separate blocking formations (designer) · one combined (designer: also valid) | **separate** |
+| 8 | Two teammates attacking the same enemy | one formation each · one combined team formation | **one each**: each controls their own units |
+| 9 | Parallel rounds in Competitive | off (strict order) · on | **off**: it reorders regions (§7.3) |
+| 10 | Teammates see each other's hands | yes · no | **yes**: at a table they can show and talk; online they cannot otherwise |
+| 11 | Team priority pass | team passes when every present teammate has passed · any one teammate passes for the team | **every present teammate** |
+| 12 | Casual teams deployment | all at once (house rule extended) · IT then NIT | **all at once** |
+| 13 | Competitive one-at-a-time steps | each step around the ring in turn · each player takes resource+haste back to back | **each step around the ring** |
+| 14 | Initiative after eliminations in teams | next living player clockwise (may give one team two turns) · next living player of the other team | **other team**: "the teams trade the initiative every turn" (`formats.teams.initiative.alternates`) |
+| 15 | Attacking through allies (teams) | allowed (Rulebook 2023) · not (Manual silent) | **allowed**, else a player can be left with no one to attack |
+| 16 | The Mighty Doot with two opponents present | count the opponent with the most life · the least · controller chooses on each change | **most life** ("an opponent" is satisfied by any; read as the best one) |
+| 17 | Cards the eliminated player owns but does not control | stay with the controller · leave with the owner | **stay**: the designer said their *units* are erased, i.e. what they control |
+| 18 | Temporal Rift in teams | follow the 1v1 ruling region by region · wait for the designer | **region by region**, flag if the designer rules otherwise |
+| 19 | Turn clocks in multiplayer rooms | on by default · off by default · host chooses | **host chooses, on by default** |
+| 20 | Shared deck runs out, tied highest life | draw among the tied · initiative player loses if among them (1v1) | **draw among the tied** |
+
+## 14. Implementation plan
+
+From a survey of the tree on 2026-11-29. Line numbers drift; the names are the anchor.
+
+### 14.1 Where two players are assumed today
+
+Less than it looks. Most per-seat state is already arrays (`players`, `regions`, `planningDone`,
+`hasteDone`, `deployDone`, ...), entities carry `region`, `Region.presentSeats` exists, card code
+reaches opponents through region-local `seatsHere()` helpers, `packCycle(turn, players)` already
+takes a count, and Casual's hidden simultaneous segments (`hiddenSegment`, `deploySnapshot`,
+`viewFor(state, seat, frozenOpp)`) are exactly the N-player Casual pattern working at N = 2. What is
+two-player:
+
+| where | what | size |
+|---|---|---|
+| `engine.ts` `other(seat) = 1 - seat`, `.nit` | ~76 `other(` calls outside tests, 14 `.nit` | mechanical, but each call needs a meaning: *the* opponent, *next* seat, or *each* opponent |
+| `apply.ts` `createGame(names: [string,string])`, `regions: [0,1].map` | creation | small |
+| `engine.ts` `seatsHere()` = `[initiative, nit].filter(...)` | priority order in a region | small, load-bearing |
+| `engine.ts` `openPriority` / `passPriority` (`passes < 2`, `other(item.controller)`) | priority is back-and-forth | medium |
+| `BattleState` (one `region`, one `attacker`, one `defender`, `battleRound: 0\|1\|2`) | one battle at a time, rounds hard-wired | **the big one** |
+| `engine.ts` `checkLifeTotals` (`const [a,b] = down`), deck-out, concede | game ends at first loss | medium |
+| `server/rooms.ts` `Room`: ~15 two-tuples, `seatSlot(): 0\|1` | seats | mechanical, large |
+| `server/view.ts` `viewFor`: one `opp`, one frozen snapshot | redaction | medium, security-critical |
+| `server/queue.ts` `pairUp` | matchmaking forms pairs | leave alone (§14.4) |
+| `ui/main.ts` `topSeat`/`botSeat`, `ui/layout.ts` two interlocking L regions | board | **the other big one** |
+
+### 14.2 Engine
+
+- **`engine/src/table.ts`** (new, pure): `setup` (`'1v1' | 'ffa' | 'teams'` + team of each seat),
+  `ring(state)`, `leftOf`, `rightOf`, `sideOf`, `opponentsOf(seat)`, `teammatesOf(seat)`,
+  `actingOrder(state)` (ring from the IP, or IT then NIT), `nextInitiative(state)`. Every rule in
+  §3 and §9 about who is next lives here and nowhere else.
+- **`other()` asserts two players.** Keep the function, make it throw when the game has more than two
+  living seats, then convert call sites one by one. The fuzzer at 3 and 4 seats finds every one
+  missed. 1v1 code paths (the counterattack, FFA-down-to-two) keep calling it legitimately.
+- **Elimination.** `PlayerState.eliminated`, `winner: Seat | null` widened to a result (winning seats or
+  draw). `checkLifeTotals` collects everyone at 0, eliminates them (erase what they control, close the
+  ring, drop their pack, pass the initiative if they held it), and ends the game only when one side
+  is left.
+- **Battle as a queue of region battles.** `BattleState` becomes a list of `RegionBattle { region,
+  defender, attackers: Seat[], formations per attacker, blocks per formation, step, priority }` plus
+  the battle-level step (`intents` for FFA; `itDeclare` / `nitDeclare` for teams and 1v1). The 1v1
+  flow is the teams flow with one seat per side: round 1 is "NIT regions", round 2 "IT regions".
+  First cut runs one `RegionBattle` at a time in §7.1 order; parallel rounds (§7.3) come later
+  because they turn `priority` from one global value into one per active region.
+- **Intents** (FFA): a hidden commit step on the existing hidden-segment machinery; the reveal moves
+  every attacker at once and sets `presentSeats`.
+- **Priority ring**: `passes` becomes "seats (or sides) that passed since the last action"; next =
+  next present seat clockwise; a team side passes when all its present members have.
+- **Sequential (Competitive) steps** iterate `actingOrder()` instead of `[initiative, other]`.
+- **Cards**: the region-local helpers already do the right thing. Fix the three leftovers the survey
+  found (`cards/helpers.ts` `[seat, 1 - seat]`, one `other(`/`.nit` in `batch-hybrids-ld-a.ts`, the
+  flagged case in `batch-fire-a.ts`), add the opponent chooser for the ~11 "target opponent / an
+  opponent" cards (§11), Doot per Q 16, The Silent per team.
+- **Draft**: pass over the ring, the deck floor from §10, elements by count.
+
+### 14.3 Server
+
+- `Room` tuples become arrays sized by seat count; `seatSlot` returns any seat. Mostly mechanical,
+  but rooms.ts is long and the clock, rematch and auto-pass logic all sit in those tuples.
+- `viewFor` hides every other seat's hand, keeps a frozen snapshot per other seat for hidden segments,
+  hides intents until reveal, and shows teammates per Q 10. The redaction tests get 3- and 4-seat
+  cases: this is where a leak would be.
+- Eliminated players stay connected as spectators of their own game.
+- Disconnect / clock handling per §12.
+
+### 14.4 Lobby
+
+Multiplayer starts as **host-made tables**, not matchmaking: the host picks setup (FFA / 2v2), seats
+(3 or 4), format (live draft / constructed), rules set (Casual / Competitive) and clocks; players join
+by link or code; bots (a legal-move `BotPolicy` from `ui/bot.ts`, server-side) fill empty seats so a
+solo player and the fuzzer can play. League, ranked and the queue stay 1v1.
+
+### 14.5 UI
+
+The interlocking two-region board (doc 18) does not stretch to four. Proposal, for the next design
+round:
+
+- **Your region stays where it is**, full size, at the bottom.
+- **Each opponent is a seat panel** in table position: left neighbour on the left edge, right
+  neighbour on the right, across at the top (4 players). A panel shows life, hand and deck counts,
+  resources, units in region, initiative, eliminated, "acting / done", and in battle where their
+  units went. Clicking one opens their region read-only.
+- **Battle replaces the top half with the resolving region**: defender's formation on the near side,
+  each attacker's formation on the far side, side by side and labelled. A **region-order strip**
+  shows every region this battle (pending / active / done, grouped by round under Casual), and
+  where you are present.
+- **Intents**: each of your units gets a three-way ◀ · ✕ · ▶ toggle that names the neighbour, with
+  "all left / all right / all stay" shortcuts, and a Lock button; seat panels show who has locked.
+- **Priority** in a 3-player region: a small ring of the present seats with the holder lit.
+- **Teams**: the teammate's panel is coloured as an ally and, during the IT declaration, shows their
+  live plan; the pass button reads "Pass (waiting on Bo)" until the team has passed.
+- **Recap** at a Casual barrier gets one tab per opponent.
+
+### 14.6 Order of work
+
+Each step lands green on `npm --prefix client run check`, 1v1 unchanged.
+
+1. **Answers to §13** and this doc settled. *(now)*
+2. **Seat-count generalisation, no behaviour change**: `table.ts`, N-seat `createGame`, `seatsHere`
+   in ring order, `other()` asserting. All 1v1 tests stay green.
+3. **Elimination, ring, initiative, win/draw** for N seats; Competitive one-at-a-time over the ring;
+   N-player draft. A 3-seat game can be played to the end with nobody ever attacking.
+4. **FFA battle**: intents, region queue (sequential), multi-attacker regions, priority ring, FFA
+   down to two. Fuzzer clean at 3 and 4 seats (BL-07's bar).
+5. **Server**: N-seat rooms, redaction, tables lobby, server-side bots.
+6. **UI**: seat panels, battle region view, intents, order strip. Then playable on staging.
+7. **Teams 2v2**: sides, team priority, phase 1 / phase 2 across regions, teammate visibility.
+8. **Pacing (BL-08)**: instrument a 4-seat game first, then parallel rounds for Casual and clocks.
+9. **CR**: rewrite `formats.general.digital-scope`, record the owner's answers in the records they
+   settle (`sources.owner`), the §12 conventions as Annex D records, and tests for the U22 records
+   that are no longer untestable.
+
+Steps 2 and 3 are most of the engine risk and touch the most files; 4 and 6 are most of the new
+code. Every step after 2 can be shown on staging as it lands.
