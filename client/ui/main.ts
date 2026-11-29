@@ -216,6 +216,7 @@ import { paintQueue } from './pages/queue.ts';
 import { frameChromeView, keepArt, setChromeSource } from './pages/frame.ts';
 import { revealHtml } from './pages/lobby.ts';
 import { postGameHtml, postGameView } from './pages/postgame.ts';
+import { handleRoomButton as roomButton, isRoom, paintRoom, roomClickedAway } from './room.ts';
 const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
 
 /** chess-clock snapshot the server attaches to every state broadcast (#6);
@@ -9564,7 +9565,7 @@ function renderWaiting(): void {
   $app.classList.remove('board');
   const lobby = NET!.waiting;
   if (tbl.isTableLobby(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.tableLobbyHtml(lobby); }); return; }
-  if (tbl.isPregame(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.pregameHtml(lobby, uiError); }); return; }
+  if (isRoom(lobby)) { keepArt($app, () => paintRoom($app, lobby, uiError, m => NET?.sendMsg(m), renderWaiting)); return; }
   paintWaiting($app, NET!, uiError, renderWaiting);
 }
 
@@ -10475,7 +10476,7 @@ document.addEventListener('click', e => {
   // under the pointer — so clicking into the card search or the deck-link box
   // lost focus the moment it was given (owner, 2026-09-18). The draft lobby's
   // own controls are all buttons and are handled above.
-  if (NET?.waiting) return;
+  if (NET?.waiting) { if (roomClickedAway()) renderWaiting(); return; }
   const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
   if (!t) {
     // A click INSIDE a dialog that hit nothing clickable is not a board click:
@@ -11240,6 +11241,9 @@ function matchActions(): mt.MatchActions {
 
 function handleButton(btn: HTMLElement, e: MouseEvent): void {
   if (tableButton(btn)) return;
+  // spec 27: the ready-up room's own buttons
+  const room = NET?.waiting;
+  if (isRoom(room) && roomButton(btn, room, m => NET?.sendMsg(m))) { uiError = ''; renderWaiting(); return; }
   // Pages with no other way in (owner, 2026-10-04: an installed web app has no
   // address bar, so every page must be reachable by a button). The profile
   // offers both; the home header offers the league while one is visible.

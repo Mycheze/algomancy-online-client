@@ -186,6 +186,8 @@ const SUITE: { file: string; covers: string }[] = [
     covers: 'the favourite element you CHOOSE (POST /api/me/favorite): shown by /api/me, /api/player and the board, an unknown element clears it back to the one played most, signed out is refused; and an unclaimed guest is off the no-mode /api/players board until claimed' },
   { file: 'test-invites.ts',
     covers: 'game invites between friends (/api/inbox, /api/invite): an inbox poll marks you online; a stranger, a room you are not in and signed out are refused; an invite carries the room, the other seat and its mode; it hides while the sender is away and after a decline (the sender sees "declined"), and is gone once the friend sits down; a dealt game reads as "playing"; friend requests are in the bell' },
+  { file: 'test-ready-room.ts',
+    covers: 'spec 27 the ready-up room over the wire: a browser join to a code the home page minted opens it, the creator hosts and sets the element method, a guest cannot; a friend is invited into it, sits down and the invite goes; two players start a room dealt at once with the host\'s elements and no second lobby; three start a three-seat game' },
   { file: 'test-badge.ts',
     covers: 'BL-17 first slice: POST /api/admin/badge is 404 without the tester token; with it an owner/judge mark is set on a named account, shown by /api/player and /api/me, and cleared; a report filed with a session carries `by` = the account and its mark as a SNAPSHOT (a later revoke does not rewrite the row), a signed-out or wrong-bearer report carries by: null, and a `by` typed into the body is ignored' },
   { file: 'test-league.ts',

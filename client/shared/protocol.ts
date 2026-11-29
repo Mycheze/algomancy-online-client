@@ -65,6 +65,16 @@ export type ClientMsg =
   /** spec 27: the ready-up room — mark yourself ready, or (the host) start the game */
   | { t: 'table'; op: 'ready'; on: boolean }
   | { t: 'table'; op: 'start' }
+  /** the host sets the room (everyone readies again) */
+  | { t: 'table'; op: 'set'; key: 'mode' | 'rules' | 'clock' | 'method' | 'bestOf'; value: string | number | null }
+  | { t: 'table'; op: 'hostels'; els: string[] }
+  /** a player's own part: one element, or their top three in order */
+  | { t: 'table'; op: 'choose'; choice: { pick?: string; top?: string[] } }
+  | { t: 'table'; op: 'deck'; deckId?: string; deck?: string[]; name?: string }
+  /** the host's seat tools; `seat` and `to` count the players here, in seat order */
+  | { t: 'table'; op: 'remove' | 'makehost'; seat: number }
+  | { t: 'table'; op: 'move'; seat: number; to: number }
+  | { t: 'table'; op: 'shuffle' }
   | { t: 'rematch'; want: boolean }
   | { t: 'dispute'; note: string }
   | { t: 'lobby'; method?: string }

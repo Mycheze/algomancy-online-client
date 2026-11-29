@@ -46,7 +46,7 @@ import {
   deferrableRefusal, dropRoom, getRoom,
   allRooms, expireOnTime,
   joinRefusal, joinableRoom, legalInRoom, openSegment, renameSeat, sanitizeClock,
-  peekReservation, reserveRoomCode, resolveLobby, roomElementCount, roomLobby, type RoomCustom,
+  peekReservation, reserveRoomCode, resolveLobby, settleReservation, roomElementCount, roomLobby, type RoomCustom,
   FORGET_AFTER_MS, restoreRooms, roomWaiting, segmentKey, setFullControl, setLobbyMethod, setLobbySubmission,
   setRoomDeck, singleCards, takesJoinDeck,
   setSeatUser, settleClock, takeDeferred, undoForSeat, unheldFor, unlockLobby,
@@ -79,7 +79,7 @@ import { METHOD_LABELS, methodBlurbs, TRIO_METHODS, type TrioHistoryRow } from '
 import { checkCustomRules, fixedElements, rulesSummary, sanitizeCustomRules, type CustomRules } from '../ui/customrules.ts';
 import { accountRoutes } from './api-accounts.ts';
 import { inboxRoutes } from './api-inbox.ts';
-import { seenRecently, type InviteRoom } from './inbox.ts';
+import { arrivedAt, seenRecently, type InviteRoom } from './inbox.ts';
 import { addrOf, directLoopback, limitReached, rateLimited, tokenOf, readBody } from './api-util.ts';
 import { deckRoutes } from './api-decks.ts';
 import { adminRoutes } from './api-admin.ts';
@@ -114,9 +114,11 @@ import { cubeMatchEnded, reconcileCubes, setCubeHooks, sweepCubes } from './cube
 import { cubeCodeTaken, getCube, loadCubes } from './cube-store.ts';
 import { emit, since as eventsSince, BOOT_ID } from './hooks.ts';
 import {
-  canStart, closePregame, getPregame, hostOf, joinPregame, openPregame, pregameOf, pregameStarted, pregameView,
+  canStart, capacity, closePregame, elementsFor, getPregame, hostOf, hostSeatOp, joinPregame, openPregame, pregameOf,
+  pregameStarted, pregameView, setChoice, setDeck as setPregameDeck, setHostElements, setSetting,
   setReady as setPregameReady, leavePregame, type Pregame,
 } from './pregame.ts';
+import { resolveElements } from './elements.ts';
 import {
   createTableRecord, getTable, joinTable, setFullControl as setTableFullControl, setTableHooks, startWithBots,
   tableAction, tableOfSocket, tableSocketClosed, tableUndo,
@@ -128,7 +130,7 @@ import { accountById, accountByName, accountForToken, friendshipWith, gameHistor
 import { loadLeague } from './league-store.ts';
 import { StoreLoadError } from './store-file.ts';
 // #190: the trio picker's history, draft rows only — a pure function so a test can hold it
-import { trioHistoryRows } from './accounts.ts';
+import { favoriteOf, trioHistoryRows } from './accounts.ts';
 import { ratedMode, ratingMove, type RatedMode, type RatingMove, type RatingStanding } from './rating.ts';
 import {
   acceptOffer, closeOffer, dequeue, enqueue, entryFor, expiredOffers, makeOffer, offerFor,
@@ -306,6 +308,20 @@ function inviteRoom(room: Room): InviteRoom {
     // — is not free, and neither is any seat of a decided game
     free: s => !room.users[s] && !room.sockets[s] && !gameDecided(room),
     here: s => !!room.sockets[s],
+  };
+}
+
+/** spec 27: a ready-up room as an invite sees it — the sender is "seat 0",
+ * and any friend not yet at the table may take "seat 1" while there is room */
+function invitePregame(pg: Pregame): InviteRoom {
+  const here = (id: string): boolean => pg.players.some(p => p.user === id && p.ws);
+  return {
+    code: pg.code,
+    mode: pg.settings.mode,
+    label: pg.settings.mode === 'draft' ? 'a live draft' : 'a constructed game',
+    seatOf: id => (here(id) ? (hostOf(pg)?.user === id ? 0 : 1) : null),
+    free: () => pg.players.filter(p => p.ws).length < capacity(pg),
+    here: s => (s === 0 ? !!hostOf(pg) : true),
   };
 }
 
@@ -668,7 +684,7 @@ async function handleRequest(req: import('node:http').IncomingMessage,
   if (await inboxRoutes(req, res, path, url, {
     online: isOnline,
     playing: playingNow,
-    lookup: code => { const room = getRoom(code); return room ? inviteRoom(room) : null; },
+    lookup: code => { const room = getRoom(code); if (room) return inviteRoom(room); const pg = getPregame(code); return pg ? invitePregame(pg) : null; },
   })) return;
   // …and the saved deck collection everything under /api/decks
   if (await deckRoutes(req, res, path)) return;
@@ -1433,7 +1449,7 @@ const conns = new WeakMap<WebSocket, Conn>();
  * stands in front of (a rematch, a league match or an event's room is dealt as it was) */
 const madeAtHome = new Set<string>();
 
-/** spec 27: every player in a ready-up room sees who is there and who is ready */
+/** spec 27: every player in a ready-up room sees the room as it stands */
 function pushPregame(pg: Pregame): void {
   const here = pg.players.filter(p => p.ws);
   const names = here.map(p => p.name);
@@ -1444,28 +1460,63 @@ function pushPregame(pg: Pregame): void {
 }
 
 /**
- * The host starts a ready-up room. Two players: the room they would always
- * have had — each player's own join is replayed, in the order they came, so
- * the two-player path is the one it always was. Three or four: a table.
+ * The host starts a ready-up room. The elements are settled here, once, from
+ * the method the host chose. Two players: the room they would always have had,
+ * each player's own join replayed into it carrying the room's settings, and
+ * dealt at once. Three or four: a table.
  */
 function startPregame(pg: Pregame, by: WebSocket): void {
   if (hostOf(pg)?.ws !== by) throw new IllegalAction('only the host can start the game');
   const blocked = canStart(pg);
   if (blocked) throw new IllegalAction(blocked);
+  const s = pg.settings;
+  const here = pg.players.filter(p => p.ws);
+  const draft = s.mode === 'draft';
+  const els = draft ? resolveElements({
+    method: s.method, choices: here.map(p => p.choice), hostEls: s.hostEls, count: elementsFor(pg, here.length),
+    history: trioHistoryRows(gameHistory(), here.map(p => p.user), here.map(p => p.name)), rng: randomInt(2 ** 31),
+  }) : undefined;
+  if (here.length === 2 && !settleReservation(pg.code, els)) {
+    throw new IllegalAction('this room has expired — make a new one');
+  }
   const players = closePregame(pg);
-  console.log(`[pregame] ${pg.code}: starting with ${players.length} players`);
+  console.log(`[pregame] ${pg.code}: starting with ${players.length} players${els ? ` on ${els.join('+')}` : ''}`);
   if (players.length === 2) {
+    const match = !draft && (s.bestOf === 3 || s.rules === 'competitive');
     players.forEach((p, seat) => {
       const join = JSON.parse(p.raw) as Record<string, unknown>;
-      p.ws!.emit('message', Buffer.from(JSON.stringify({ ...join, seat })));
+      const deck = draft ? {} : { deck: p.deck, ...(p.deckId ? { deckId: p.deckId } : {}), ...(seat === 0 ? {} : { pick: true }) };
+      const settings = seat === 0 ? {
+        mode: s.mode, clock: s.clock ?? 0,
+        ...(draft && s.rules === 'competitive' ? { rules: 'competitive' } : {}),
+        ...(match ? { cc: { bestOf: s.bestOf, casual: s.rules === 'casual' } } : {}),
+      } : {};
+      delete join['pregame']; delete join['cc']; delete join['single'];
+      p.ws!.emit('message', Buffer.from(JSON.stringify({ ...join, ...settings, ...deck, seat })));
     });
     return;
   }
   const table = createTableRecord({
-    code: pg.code, seed: randomInt(2 ** 31), size: players.length, bots: 0, mode: pg.mode,
-    sequential: pg.competitive, ...(pg.els ? { els: pg.els } : {}),
+    code: pg.code, seed: randomInt(2 ** 31), size: players.length, bots: 0, mode: s.mode,
+    sequential: s.rules === 'competitive', ...(els ? { els } : {}),
   });
   for (const p of players) joinTable(table, p.ws!, p.name, p.user, p.deck);
+}
+
+/** a deck a player brings into a ready-up room: a saved one re-read from the account, or a list checked here */
+function pregameDeck(userId: string | null, m: { deckId?: unknown; deck?: unknown; name?: unknown }):
+  { cards: CardName[]; id: string | null; name: string | null } | string {
+  const name = typeof m.name === 'string' ? m.name.slice(0, 60) : null;
+  if (typeof m.deckId === 'string') {
+    const saved = savedDeckNow(userId, m.deckId);
+    if (saved?.ok) return { cards: saved.cards, id: m.deckId, name: saved.name ?? name };
+    if (saved) return `your deck “${saved.name}” is not playable as it is now: ${saved.error}`;
+  }
+  if (Array.isArray(m.deck)) {
+    const c = checkDeck(m.deck as CardName[]);
+    return c.ok ? { cards: c.cards, id: null, name } : `that deck is not playable: ${c.error}`;
+  }
+  return 'pick a deck';
 }
 
 /**
@@ -1493,15 +1544,19 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
       && !getRoom(code) && !existing && peekReservation(code) !== undefined;
     if (pg || opens) {
       if (conns.has(ws)) { send(ws, { t: 'error', msg: 'you are already in a game on this connection' }); return true; }
-      let deck: CardName[] | null = null;
-      if (mode === 'constructed' || pg?.mode === 'constructed') {
-        const saved = typeof m.deckId === 'string' ? savedDeckNow(who?.id ?? null, m.deckId) : null;
-        if (saved?.ok) deck = saved.cards;
-        else if (Array.isArray(m.deck)) { const c = checkDeck(m.deck as CardName[]); if (c.ok) deck = c.cards; }
-      }
+      const brought = m.deckId !== undefined || m.deck !== undefined ? pregameDeck(who?.id ?? null, m) : null;
+      const deck = brought && typeof brought !== 'string' ? brought : null;
       if (!pg) madeAtHome.delete(code);
-      const room = pg ?? openPregame(code, mode!, m.rules === 'competitive', peekReservation(code)?.els);
-      try { joinPregame(room, ws, name, who?.id ?? null, JSON.stringify(msg), deck); }
+      const peek = peekReservation(code);
+      const room = pg ?? openPregame(code, {
+        mode: mode!, competitive: m.rules === 'competitive', clock: sanitizeClock((m as { clock?: unknown }).clock),
+        ...(peek?.els ? { els: peek.els } : {}),
+        ...(peek?.customCount !== undefined ? { custom: true, customCount: peek.customCount } : {}),
+      });
+      try {
+        joinPregame(room, ws, name, who?.id ?? null, who ? favoriteOf(who) : null, JSON.stringify(msg), deck);
+        if (who) arrivedAt(who.id, room.code);
+      }
       catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not join that room' }); return true; }
       pushPregame(room);
       return true;
@@ -1524,10 +1579,23 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
   }
   if (waiting) {
     if (msg.t === 'table') {
-      const op = (msg as { op?: unknown }).op;
+      const m = msg as { op?: unknown; on?: unknown; key?: unknown; value?: unknown; els?: unknown; choice?: unknown;
+        seat?: unknown; to?: unknown; deckId?: unknown; deck?: unknown; name?: unknown };
       try {
-        if (op === 'ready') { setPregameReady(ws, (msg as { on?: unknown }).on === true); pushPregame(waiting); }
-        else if (op === 'start') startPregame(waiting, ws);
+        if (m.op === 'start') { startPregame(waiting, ws); return true; }
+        if (m.op === 'ready') setPregameReady(ws, m.on === true);
+        else if (m.op === 'set') setSetting(ws, m.key, m.value);
+        else if (m.op === 'hostels') setHostElements(ws, m.els);
+        else if (m.op === 'choose') setChoice(ws, m.choice);
+        else if (m.op === 'deck') {
+          const d = pregameDeck(waiting.players.find(p => p.ws === ws)?.user ?? null, m);
+          if (typeof d === 'string') throw new IllegalAction(d);
+          setPregameDeck(ws, d);
+        } else if (m.op === 'remove' || m.op === 'makehost' || m.op === 'shuffle' || m.op === 'move') {
+          const { removed } = hostSeatOp(ws, m.op, m.seat, m.to);
+          if (removed?.ws) send(removed.ws, { t: 'kicked', msg: 'the host removed you from this room' });
+        } else return true;
+        pushPregame(waiting);
       } catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not do that' }); }
     }
     return true;   // nothing else is said in a ready-up room
