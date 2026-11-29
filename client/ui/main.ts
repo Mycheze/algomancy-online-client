@@ -10640,6 +10640,14 @@ function atkSeat(): Seat {
   return open[0] ?? b.attacker;
 }
 
+/** CR D1.3a: the plan being built holds only units this declaration can take — a unit
+ *  left in it from an earlier battle (or since lost) is dropped before it is sent or added to */
+function pruneFormation(): void {
+  const ok = new Set(formationCandidates(h.state, atkSeat()));
+  ui.columns = ui.columns.map(c => (c ? c.filter(id => ok.has(id)) : c));
+  ui.backOnly = ui.backOnly.filter(id => ok.has(id));
+}
+
 /** CR 903.4: is `seat` building an attacking formation now? In a shared region
  *  every attacker is, until theirs is declared. */
 function declaringNow(seat: Seat): boolean {
@@ -10652,6 +10660,7 @@ function declaringNow(seat: Seat): boolean {
 function declareBuiltAttack(): void {
   const s = h.state;
   if (!s.battle || s.battle.step !== 'declare') return;   // the window moved
+  pruneFormation();
   const cols = ui.columns.filter(c => c.length);
   act({ type: 'declareAttack', seat: atkSeat(), columns: cols, spellTokens: ui.spellTokens.slice() });
   // CT-554 / report #375: sending is not landing. act() only puts the intent
@@ -10911,6 +10920,7 @@ const BOARD_BTNS: Record<string, BtnHandler> = {
     // the click use — ui/battle.ts formationCandidates. This used to re-derive
     // the region and the pool here and forgot {Alluring} while doing it, so
     // one click could build an attack the engine refuses whole.
+    pruneFormation();
     const placed = new Set(ui.columns.flat());
     for (const id of formationCandidates(h.state, atkSeat())) {
       if (placed.has(id)) continue;

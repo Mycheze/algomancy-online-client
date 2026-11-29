@@ -561,6 +561,10 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
   and a click could build a formation for another seat. Every declare check now asks one question,
   "is this seat forming up now?" (`ui/main.ts declaringNow`), and a player only ever declares their
   own formation. Found by playing battles through the buttons, not by injected moves.
+- **A formation left over from an earlier battle.** On staging, late in a game that had come down
+  to two players, an Attack! carried a unit that was not the attacker's and was refused. The cause
+  was not pinned down; the declaration now drops anything the engine would not take from this
+  formation before it is sent or added to (`ui/main.ts pruneFormation`).
 - **Asked to declare attacks with nothing to send.** A seat with no unit at home is locked for
   (engine `forcedAction`, CR 905.2).
 - **Constructed ready-up room had no deck picker.** A guest who joined by link could not bring a
