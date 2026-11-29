@@ -692,7 +692,7 @@ export function boardMenuEntries(s: GameState, mySeat: Seat | null,
   // zones in the right click menu". `opts.reveals` is how many this seat has
   // been shown (ui/reveallog.ts); with none there is nothing to open.
   if (opts.reveals) items.push({ kind: 'reveals', confirm: false, label: `👁 Past reveals (${opts.reveals})` });
-  for (const p of [0, 1] as Seat[]) {
+  for (const p of s.players.map(x => x.seat)) {
     const pl = s.players[p]!;
     // the same count the dialog shows: real cards only (tokens uncounted)
     const n = erasedPileView(pl.erased).cards.length;

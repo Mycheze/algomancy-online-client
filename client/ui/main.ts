@@ -6680,7 +6680,7 @@ function phaseBarHtml(err: string): string {
   // online, where this bar is only ever reached with no decision at all.
   // board round 8: the button says what it does (ui/nextstep.ts passLabel)
   const doneRow = (done: boolean[], btn: string): string =>
-    ([0, 1] as Seat[]).map(p => (done[p] || (!bothSeats() && p !== NET!.seat) || decisionFreezes(p))
+    s.players.filter(x => !x.out).map(x => x.seat).map(p => (done[p] || (!bothSeats() && p !== NET!.seat) || decisionFreezes(p))
       ? `<span style="color:var(--dim)">${esc(s.players[p]!.name)} ${done[p] ? 'ready ✓' : '…'}</span>`
       : `<button data-btn="${btn}" data-p="${p}" title="hotkey: enter">${esc(s.players[p]!.name)}: ${mainBtnLabel(p, 'enter')}</button>`).join(' ');
   if (s.phase === 'planning' && s.hasteDone) {
