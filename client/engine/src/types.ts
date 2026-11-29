@@ -207,6 +207,11 @@ export interface PlayerState {
   /** CR 102.4 / CT-233: the foreign-owned cards in this player's hand and bin
    * (see ForeignCard). Additive and optional; read through E.zoneOwner. */
   foreign?: ForeignCard[];
+  /** CR 104.3 (multiplayer): the player is out of the game. Their seat stays in
+   * `players` so seat numbers never move; everything else skips it. Absent = in. */
+  out?: boolean;
+  /** their placing, 1 = winner, set as they go out (and for the winner at game over) */
+  place?: number;
 }
 
 /**
@@ -695,9 +700,22 @@ export const BATTLE_STEPS = [
 export const DAMAGE_SUBSTEPS = ['Swift', 'normal', 'Sluggish'] as const;
 export type DamageSubStep = (typeof DAMAGE_SUBSTEPS)[number];
 
+/** an FFA attack plan: for each unit or spell token sent, the seat it attacks */
+export interface IntentPlan { sends: { id: EntityId; to: Seat }[]; /** in another seat's view: locked, contents hidden */ hidden?: true }
+
 export interface BattleState {
   /** round 1: IT attacks into NIT's region; round 2: NIT (counter)attacks IT's region */
   round: 1 | 2;
+  /** multiplayer (CR 903.5): every seat attacking in this region, in clockwise
+   * order from the initiative player; absent in 1v1, where `attacker` is the one */
+  attackers?: Seat[];
+  /** multiplayer: who owns each attacking column, parallel to `columns`. One
+   * attacker's columns are one formation, never adjacent to another's (CR 903.5a) */
+  colOwner?: Seat[];
+  /** multiplayer: attackers who have set their formation in the declare step */
+  declared?: Seat[];
+  /** multiplayer: formations set but not yet shown, until every attacker has set theirs (spec Q6) */
+  pendingCols?: Record<number, EntityId[][]>;
   attacker: Seat;
   defender: Seat;
   region: number;
@@ -1803,7 +1821,7 @@ export type Suspension =
 
 export type EventType =
   | 'phase' | 'turn' | 'draw' | 'draft' | 'recycle' | 'resourceActivated'
-  | 'spawned' | 'died' | 'despawned' | 'erased'
+  | 'spawned' | 'died' | 'despawned' | 'erased' | 'eliminated' | 'intentsRevealed'
   | 'spellPlayed' | 'stackPushed' | 'resolved' | 'negated' | 'fizzled'
   // CR 108.1a: "when a CARD is played". `spellPlayed` is the NARROW event and keeps
   // its exact meaning (spell / spell unit / spell token); `cardPlayed` is the
@@ -2099,6 +2117,9 @@ type ActionBody =
       position: number;
     }
   | { type: 'declareAttack'; seat: Seat; columns: EntityId[][]; spellTokens?: EntityId[] }
+  /** CR 905.2 (free-for-all): this seat's attacks, committed hidden; `sends` lists
+   * each unit or spell token that attacks and the neighbour it attacks */
+  | { type: 'declareIntents'; seat: Seat; sends: { id: EntityId; to: Seat }[] }
   | {
       type: 'declareBlocks'; seat: Seat; blocks: Record<number, EntityId[]>;
       /** counterattackers sent out with the block declaration (1v1 battle rule) */
@@ -2278,6 +2299,18 @@ export interface GameState {
    */
   stampSeg?: { key: string; base: number; t0: number; hi: number; int: Seat };
   mode: GameMode;
+  /** multiplayer setup (spec 27): 'ffa' at three or more seats. Absent = a
+   * two-player game, which runs exactly as it always has. */
+  setup?: 'ffa';
+  /** CR 905.2 (FFA intents): each living seat's committed attack plan for this
+   * turn's battle, null while still deciding. Present only during the intents
+   * step. The server hides every other seat's plan until all have locked. */
+  intents?: (IntentPlan | null)[] | null;
+  /** CR 505.4a (multiplayer): the region battles still to fight this battle phase,
+   * in resolution order (clockwise from the initiative player's left). */
+  battleQueue?: number[];
+  /** the order seats went out, first out first (multiplayer placings) */
+  outOrder?: Seat[];
   /** the elements in this game (draft: the trio) — what a draft deals and what the
    * resource menus lead with. NOT a limit on resources: any of the seven may be
    * recycled or exchanged into (BL-44, `offElements` in apply.ts); the menus keep

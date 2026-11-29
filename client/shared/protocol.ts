@@ -35,6 +35,8 @@ export type ClientMsg =
     /** full control and the report dialog's hold, re-asserted on every join */
     on: boolean; hold?: true;
     deck?: CardName[]; deckId?: string; single?: CardName;
+    /** a multiplayer table (server/table.ts): read only by the join that creates it */
+    table?: { size: number; bots: number };
     /** a registration's sideboard beside `deck`: read, but the browser registers by `deckId` */
     side?: CardName[];
   }
@@ -56,6 +58,8 @@ export type ClientMsg =
   | { t: 'cc'; op: 'ready'; ready: boolean; initiative?: number }
   | { t: 'cc'; op: 'pause' | 'unpause' | 'resume' }
   | { t: 'concedeMatch' }
+  /** a multiplayer table's host: fill the empty seats with bots and deal */
+  | { t: 'table'; op: 'fill' }
   | { t: 'rematch'; want: boolean }
   | { t: 'dispute'; note: string }
   | { t: 'lobby'; method?: string }
@@ -79,7 +83,7 @@ export type ClientMsg =
 const CLIENT_TAGS: Record<ClientMsg['t'], true> = {
   watch: true, join: true, queue: true, cube: true, collab: true, cc: true, concedeMatch: true, rematch: true,
   dispute: true, lobby: true, action: true, building: true, fullcontrol: true, passall: true,
-  autopass: true, reporthold: true, playbackdone: true, undo: true, amend: true,
+  autopass: true, reporthold: true, playbackdone: true, undo: true, amend: true, table: true,
 };
 
 type KeysOf<M> = M extends unknown ? Exclude<keyof M, 't'> : never;

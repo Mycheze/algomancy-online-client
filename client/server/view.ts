@@ -200,7 +200,9 @@ export function viewFor(state: GameState, seat: Seat, frozenOpp?: GameState | nu
   if (frozenOpp) {
     // CT-334: the count as if the opponent had not moved since the step opened
     v.actionCount = Math.max(0, state.actionCount - Math.max(0, oppHidden));
-    const o = other(seat);
+    let oppAddedAll = 0;
+    // every other seat is frozen as the segment began (in 1v1, the one opponent)
+    for (const o of state.players.map(p => p.seat).filter(x => x !== seat)) {
     // a name is cosmetic and never hidden — and renameSeat() writes it
     // OUTSIDE the action log, so the snapshot (turn 1's is taken at room
     // creation, before anyone has typed one) can hold a stale placeholder.
@@ -232,13 +234,15 @@ export function viewFor(state: GameState, seat: Seat, frozenOpp?: GameState | nu
     // test still green, because they all measured the deck.
     if (v.decks && frozenOpp.decks?.[o]) v.decks[o] = [...frozenOpp.decks[o]];
     if (v.recycled && frozenOpp.recycled?.[o]) v.recycled[o] = [...frozenOpp.recycled[o]];
+    oppAddedAll += Math.max(0, frozenOpp.players[o]!.hand.length - liveOppHand);
+    }
     // The shared pile is both players' at once and cannot just be frozen (your
     // OWN recycles must still show up in it). In the RESOURCE step the
     // arithmetic is exact instead: the only way a hand shrinks there is past
     // the mark (a draft merge conserves hand size, and nothing draws), so
     // subtract the opponent's own contribution back out.
     if (frozenOpp.phase === 'planning' && !frozenOpp.hasteDone) {
-      const oppAdded = Math.max(0, frozenOpp.players[o]!.hand.length - liveOppHand);
+      const oppAdded = oppAddedAll;
       if (oppAdded && v.sharedRecycled) {
         v.sharedRecycled = v.sharedRecycled.slice(0, Math.max(0, v.sharedRecycled.length - oppAdded));
       }
@@ -336,6 +340,14 @@ export function viewFor(state: GameState, seat: Seat, frozenOpp?: GameState | nu
   // CT-242: a graft waiting on its host's "when I become targeted" trigger is a
   // card out of its applier's hand and not yet on the board — a deployment (or
   // haste-step) mod, so it is that seat's business only, like their stack half.
+  // CR 905.2: another seat's intents are hidden until all have locked; that they locked is not
+  if (v.intents) v.intents = v.intents.map((p, s) => (s === seat || !p ? p : { sends: [], hidden: true }));
+  // spec Q6: a formation set in a shared region stays hidden until every attacker has set theirs
+  if (v.battle?.pendingCols) {
+    const mine = v.battle.pendingCols[seat];
+    v.battle.pendingCols = mine ? { [seat]: mine } : {};
+  }
+
   if (v.pendingMods) {
     const mine = v.pendingMods.filter(g => g.seat === seat);
     if (mine.length) v.pendingMods = mine; else delete v.pendingMods;
@@ -367,9 +379,8 @@ export function viewFor(state: GameState, seat: Seat, frozenOpp?: GameState | nu
   v.seed = 0;
   v.rngState = 0;
 
-  const opp = other(seat);
   for (const p of v.players) {
-    if (p.seat === opp) {
+    if (p.seat !== seat) {
       // opponent hand -> card backs (count preserved for layout)
       p.hand = p.hand.map(() => HIDDEN_CARD);
       // CR 102.4 / CT-233: a foreign-owned HAND entry names a card and its slot,

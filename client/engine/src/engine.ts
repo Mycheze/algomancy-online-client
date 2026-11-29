@@ -733,7 +733,31 @@ export class E {
   entity(id: EntityId): Entity | undefined { return this.s.entities[id]; }
   card(name: CardName): CardDef { return getCard(name); }
   get initiative(): Seat { return this.s.initiative; }
-  get nit(): Seat { return other(this.s.initiative); }
+  /** the non-initiative player of a two-player battle: the next living seat */
+  get nit(): Seat { return this.ring()[1] ?? other(this.s.initiative); }
+  /** CR 900.4b: the living seats, clockwise, starting at `from` (the initiative
+   * player by default). In a two-player game this is [initiative, nit]. */
+  ring(from: Seat = this.s.initiative): Seat[] {
+    const n = this.s.players.length;
+    const out: Seat[] = [];
+    for (let i = 0; i < n; i++) {
+      const seat = ((from + i) % n) as Seat;
+      if (!this.s.players[seat]!.out) out.push(seat);
+    }
+    return out;
+  }
+  /** the seats still in the game */
+  living(): Seat[] { return this.s.players.filter(p => !p.out).map(p => p.seat); }
+  /** CR 903.1: free-for-all rules are in force — three or more players left */
+  get ffa(): boolean { return this.s.setup === 'ffa' && this.living().length > 2; }
+  /** CR 900.4b: a player's left neighbour is the next living seat clockwise */
+  leftOf(seat: Seat): Seat { return this.ring(seat).filter(s => s !== seat)[0] ?? seat; }
+  /** and their right neighbour the next living seat counter-clockwise */
+  rightOf(seat: Seat): Seat { const r = this.ring(seat).filter(s => s !== seat); return r[r.length - 1] ?? seat; }
+  /** the one other living player, in a game down to two */
+  otherLiving(seat: Seat): Seat { return this.living().find(s => s !== seat) ?? other(seat); }
+  /** a fresh per-seat done list: seats that are out count as done */
+  doneFlags(): boolean[] { return this.s.players.map(p => !!p.out); }
   homeRegion(seat: Seat): number { return this.s.regions.findIndex(r => r.owner === seat); }
 
   unitsOf(seat: Seat, region?: number): Entity[] {
@@ -3369,13 +3393,15 @@ export class E {
     // life total does, and `checkLifeTotals` judges both together. The draw has
     // drawn what was there; the effect goes on.
     if (this.lifeBatchDepth > 0) { this.deckedInBatch.add(seat); return; }
+    if (this.living().length > 2) { this.deckOutMulti([seat]); return; }
     let loser: Seat = seat;
     const shared = this.s.mode !== 'constructed';
     if (shared) {
-      const [a, b] = this.s.players as [PlayerState, PlayerState];
+      const [a, b] = this.living().map(x => this.player(x)) as [PlayerState, PlayerState];
       loser = a.life < b.life ? a.seat : b.life < a.life ? b.seat : this.initiative;
     }
-    const winner = other(loser);
+    const winner = this.otherLiving(loser);
+    this.placeFinal(winner, loser);
     this.s.winner = winner;
     this.s.phase = 'gameover';
     this.s.resolving = null;   // nothing is resolving any more — the game is over
@@ -3907,7 +3933,7 @@ export class E {
     // dies" … "But rot isn't simultaneous". So the initiative seat's rot lands
     // and is checked before the other seat's.
     const run = (): void => {
-      for (const seat of [this.initiative, this.nit]) {
+      for (const seat of this.ring()) {
         const n = this.rot(seat);
         if (n <= 0) continue;
         if (this.replaceRotDamage(seat, n)) continue;
@@ -3922,7 +3948,7 @@ export class E {
     // CR 708.4a: two rot replacements of one seat's may each be the one that
     // applies, so the step is a seam the player can be asked from. Only where
     // that can happen — every other rot step runs exactly as it always did.
-    const mayAsk = [this.initiative, this.nit].some(seat =>
+    const mayAsk = this.ring().some(seat =>
       this.rot(seat) > 0 && this.rotDonors(seat).length >= 2);
     if (mayAsk) this.orderSeamRun('rot', 'rot', run);
     else run();
@@ -5485,8 +5511,9 @@ export class E {
     const decked = [...this.deckedInBatch];
     this.deckedInBatch.clear();
     if (decked.length) { this.judgeDeckOutWithLife(decked); return; }
-    const down = this.s.players.filter(p => p.life <= 0);
+    const down = this.s.players.filter(p => !p.out && p.life <= 0);
     if (!down.length) return;
+    if (this.living().length > 2) { this.knockOut(down.map(p => p.seat), 'life'); return; }
     let loser: Seat;
     if (down.length === 1) loser = down[0]!.seat;
     else {
@@ -5494,7 +5521,8 @@ export class E {
       if (a.life === b.life) this.endInDraw(`*** Both players fell to 0 or less on the same total (${a.life}) — the game is a draw. ***`, {});
       loser = a.life < b.life ? a.seat : b.seat;
     }
-    const winner = other(loser);
+    const winner = this.otherLiving(loser);
+    this.placeFinal(winner, loser);
     this.s.winner = winner;
     this.s.phase = 'gameover';
     this.s.resolving = null;   // nothing is resolving any more — the game is over
@@ -5542,11 +5570,12 @@ export class E {
    * Outside an effect (the card step) `deckedOut` still ends the game at once.
    */
   private judgeDeckOutWithLife(decked: Seat[]): void {
-    const [a, b] = this.s.players as [PlayerState, PlayerState];
+    if (this.living().length > 2) { this.deckOutMulti(decked); return; }
+    const [a, b] = this.living().map(seat => this.player(seat)) as [PlayerState, PlayerState];
     const byLife = (): Seat => (a.life < b.life ? a.seat : b.life < a.life ? b.seat : this.initiative);
     const shared = this.s.mode !== 'constructed';
     const losers = new Set<Seat>(shared ? [] : decked);
-    if (!shared) for (const p of this.s.players) if (p.life <= 0) losers.add(p.seat);
+    if (!shared) for (const p of this.s.players) if (!p.out && p.life <= 0) losers.add(p.seat);
     // CR 104.1b: both lost at once on the same total at 0 or less is a draw.
     if ((shared || losers.size > 1) && a.life === b.life && a.life <= 0) {
       this.endInDraw(shared
@@ -5555,7 +5584,8 @@ export class E {
       { deckedOut: decked[0]! });
     }
     const loser: Seat = shared || losers.size > 1 ? byLife() : [...losers][0]!;
-    const winner = other(loser);
+    const winner = this.otherLiving(loser);
+    this.placeFinal(winner, loser);
     this.s.winner = winner;
     this.s.phase = 'gameover';
     this.s.resolving = null;   // nothing is resolving any more — the game is over
@@ -5579,13 +5609,120 @@ export class E {
    * loseLife's ending exactly (winner, phase, event, GameEnded) so nothing
    * downstream has to tell the two apart. */
   concede(seat: Seat): void {
-    if (this.s.phase === 'gameover') return;
+    if (this.s.phase === 'gameover' || this.player(seat).out) return;
+    if (this.living().length > 2) { this.knockOut([seat], 'conceded'); return; }
+    // the other player still in (seat numbers past 1 exist at a table of more)
+    const other = (x: Seat): Seat => this.otherLiving(x);
+    this.placeFinal(other(seat), seat);
     this.s.winner = other(seat);
     this.s.phase = 'gameover';
     this.s.resolving = null;   // nothing is resolving any more
     this.ev('gameOver', `*** ${this.pname(other(seat))} wins — ${this.pname(seat)} conceded. ***`,
       { winner: other(seat), conceded: seat });
     throw new GameEnded();
+  }
+
+  /** multiplayer placings once a two-player end is reached: the loser is 2nd, the winner 1st */
+  private placeFinal(winner: Seat, loser: Seat): void {
+    if (!this.s.setup) return;
+    this.player(loser).place = 2;
+    this.player(loser).out = true;
+    this.player(winner).place = 1;
+    (this.s.outOrder ??= []).push(loser);
+  }
+
+  /** CR 104.5b (multiplayer): the shared deck ran out, or players drew from empty decks */
+  private deckOutMulti(decked: Seat[]): void {
+    if (this.s.mode === 'constructed') {
+      const gone = new Set<Seat>(decked.filter(x => !this.player(x).out));
+      for (const p of this.s.players) if (!p.out && p.life <= 0) gone.add(p.seat);
+      this.knockOut([...gone], 'deck');
+      return;
+    }
+    // CR 104.5b: a shared deck that runs out ends the game; the highest life wins,
+    // and players tied for the highest draw
+    const alive = this.living().map(x => this.player(x));
+    const top = Math.max(...alive.map(p => p.life));
+    const best = alive.filter(p => p.life === top);
+    this.endMulti(best.length === 1 ? best[0]!.seat : null,
+      `*** The deck has run out — the game ends. ${best.length === 1
+        ? `${best[0]!.name} wins on the highest life total (${top}).`
+        : `${best.map(p => p.name).join(' and ')} are tied on ${top}: the game is a draw.`} ***`, { deckedOut: decked[0]! });
+  }
+
+  /** end a multiplayer game: placings for everyone still in, by life */
+  private endMulti(winner: Seat | null, msg: string, data: Record<string, unknown>): never {
+    const alive = this.living().map(x => this.player(x)).sort((a, z) => z.life - a.life);
+    let place = 1;
+    for (const p of alive) {
+      p.place = p.seat === winner ? 1 : Math.max(++place, 2);
+      if (p.seat !== winner) p.out = true;
+    }
+    if (winner !== null) this.player(winner).place = 1;
+    this.s.winner = winner;
+    this.s.phase = 'gameover';
+    this.s.resolving = null;
+    this.ev('gameOver', msg, { winner, ...data, ...(winner === null ? { draw: true } : {}) });
+    throw new GameEnded();
+  }
+
+  /**
+   * CR 104.3, 104.3a (multiplayer): `seats` are out. Everything they control is
+   * erased, in every region, with nothing to hear it (designer: "players die
+   * immediately and all their units get erased"); their spells and triggers
+   * are gone; their pack is recycled (owner, spec Q1); the ring closes. The
+   * game ends when one player is left, or none (CR 104.1b: the highest life of
+   * those who fell together wins; tied highest draw).
+   */
+  knockOut(seats: Seat[], why: 'life' | 'deck' | 'conceded'): void {
+    seats = seats.filter(x => !this.player(x).out);
+    if (!seats.length) return;
+    const left = this.living().filter(x => !seats.includes(x));
+    if (left.length === 0) {
+      const fell = seats.map(x => this.player(x));
+      const top = Math.max(...fell.map(p => p.life));
+      const best = fell.filter(p => p.life === top);
+      this.endMulti(best.length === 1 ? best[0]!.seat : null, best.length === 1
+        ? `*** Everyone left fell together — ${best[0]!.name} wins on the highest life total (${top}). ***`
+        : `*** Everyone left fell together, ${best.map(p => p.name).join(' and ')} tied on ${top} — the game is a draw. ***`, {});
+    }
+    // lowest life goes out first, so it places lowest
+    const order = [...seats].sort((a, z) => this.player(a).life - this.player(z).life);
+    for (const seat of order) {
+      const p = this.player(seat);
+      p.place = this.living().length;
+      p.out = true;
+      (this.s.outOrder ??= []).push(seat);
+      this.ev('eliminated', why === 'conceded'
+        ? `${p.name} concedes and is out of the game.`
+        : why === 'deck' ? `${p.name} has to draw from an empty deck and is out of the game.`
+          : `${p.name} is out of the game (life ${p.life}).`, { seat, place: p.place });
+      this.vacate(seat);
+    }
+    if (left.length === 1) {
+      const w = left[0]!;
+      this.endMulti(w, `*** ${this.pname(w)} wins! ***`, {});
+    }
+  }
+
+  /** take an eliminated seat off the table (CR 104.3) */
+  private vacate(seat: Seat): void {
+    const s = this.s;
+    for (const u of Object.values(s.entities)) {
+      if (u.controller === seat && this.entity(u.id) && u.kind !== 'mod') this.quietLeavePlay(u);
+    }
+    for (const u of Object.values(s.entities)) if (u.controller === seat) delete s.entities[u.id];
+    s.stack = s.stack.filter(it => it.controller !== seat);
+    s.triggerQueue = s.triggerQueue.filter(t => t.controller !== seat);
+    for (const r of s.regions) r.presentSeats = r.presentSeats.filter(x => x !== seat);
+    // CR 409.5: their pack is recycled
+    const pack = s.packs[seat];
+    if (pack && pack.length) { for (const name of pack) this.recycleToBottom(seat, name); s.packs[seat] = []; }
+    for (const arr of [s.planningDone, s.hasteDone, s.deployDone, s.draftDone, s.bottomDone]) if (arr) arr[seat] = true;
+    if (s.intents) s.intents[seat] = { sends: [] };
+    if (s.initiative === seat) s.initiative = this.leftOf(seat);
+    if (s.deployPlayer === seat) s.deployPlayer = this.ring().find(x => !s.deployDone?.[x]) ?? null;
+    if (s.priority === seat) { s.priority = this.prioritySeats()[0] ?? null; s.passes = 0; }
   }
 
   /**
@@ -7485,7 +7622,7 @@ export class E {
     // CR 606.1f: the defending grid has one column per attacking column, empty
     // where unblocked, so two blockers with an unblocked column between them
     // are not neighbours (formationGrid)
-    const grids: EntityId[][][] = [this.formationGrid(b.attacker), this.formationGrid(b.defender)];
+    const grids: EntityId[][][] = [...this.attackingSeats().map(x => this.formationGrid(x)), this.formationGrid(b.defender)];
     for (const grid of grids) {
       for (let ci = 0; ci < grid.length; ci++) {
         const ri = grid[ci]!.indexOf(id);
@@ -7493,8 +7630,9 @@ export class E {
         const out: Entity[] = [];
         const push = (eid?: EntityId) => { const u = eid !== undefined ? this.entity(eid) : undefined; if (u) out.push(u); };
         push(grid[ci]![1 - ri]);          // vertical neighbor
-        push(grid[ci - 1]?.[ri]);         // horizontal neighbors, same row
-        push(grid[ci + 1]?.[ri]);
+        // horizontal neighbors, same row; CR 903.5a: never across two attackers' formations
+        if (this.sameLane(ci, ci - 1)) push(grid[ci - 1]?.[ri]);
+        if (this.sameLane(ci, ci + 1)) push(grid[ci + 1]?.[ri]);
         return out;
       }
     }
@@ -7622,7 +7760,7 @@ export class E {
     if (!seats.size) return;
     const ids = dead.map(d => String(d.id));
     // initiative order, so the rot events are deterministic on replay
-    for (const seat of [this.initiative, this.nit]) {
+    for (const seat of this.ring()) {
       if (!seats.has(seat)) continue;
       this.ev('info', `Afflicting: ${sourceName} killed ${this.pname(seat)}'s unit(s) — they gain a rot.`,
         { seat, source: sourceName, units: ids });
@@ -8588,6 +8726,11 @@ export class E {
    */
   private rekeyColumns(to: (oldCi: number) => number | null): void {
     const b = this.s.battle!;
+    if (b.colOwner) {
+      const next: Seat[] = [];
+      b.colOwner.forEach((o, ci) => { const ni = to(ci); if (ni !== null) next[ni] = o; });
+      b.colOwner = next;
+    }
     const blocks: Record<number, EntityId[]> = {};
     for (const [k, v] of Object.entries(b.blocks)) {
       const ni = to(Number(k));
@@ -8679,9 +8822,29 @@ export class E {
    * to be written into (`formationSlots`, `adjacentSlots`) must skip it —
    * `isRealColumn` says which is which.
    */
+  /** CR 903.5: every seat attacking in this battle (one in 1v1) */
+  attackingSeats(): Seat[] {
+    const b = this.s.battle;
+    if (!b) return [];
+    return b.attackers ?? [b.attacker];
+  }
+  isAttackerSeat(seat: Seat): boolean { return this.attackingSeats().includes(seat); }
+  /** who attacks with column `ci` */
+  colAttacker(b: BattleState, ci: number): Seat { return b.colOwner?.[ci] ?? b.attacker; }
+  /** CR 903.5a: columns `a` and `b` belong to one attacker's formation (always, in 1v1) */
+  sameLane(a: number, z: number): boolean {
+    const o = this.s.battle?.colOwner;
+    if (!o || a < 0 || z < 0 || a >= o.length || z >= o.length) return true;
+    return o[a] === o[z];
+  }
+
   private formationGrid(seat: Seat): EntityId[][] {
     const b = this.s.battle;
     if (!b) return [];
+    if (b.colOwner && b.attackers?.includes(seat)) {
+      // CR 903.5a: an attacker's formation is their own columns; the others are gaps
+      return b.columns.map((col, ci) => (b.colOwner![ci] === seat ? col : []));
+    }
     if (seat === b.attacker) return b.columns;
     if (seat === b.defender) {
       const n = Math.max(b.columns.length, ...Object.keys(b.blocks).map(k => Number(k) + 1));
@@ -8695,6 +8858,7 @@ export class E {
   private isRealColumn(seat: Seat, ci: number): boolean {
     const b = this.s.battle;
     if (!b) return false;
+    if (b.colOwner && b.attackers?.includes(seat)) return b.colOwner[ci] === seat;
     return seat === b.attacker ? ci >= 0 && ci < b.columns.length : b.blocks[ci] !== undefined;
   }
 
@@ -8720,7 +8884,7 @@ export class E {
   formationSlots(seat: Seat, remembered = false): { col: EntityId[] | null; end?: 'left' | 'right'; block?: number; label: string; spot: FormationSpot }[] {
     const b = this.s.battle;
     if (!b) return [];
-    const attacker = seat === b.attacker;
+    const attacker = this.isAttackerSeat(seat);
     const grid = this.formationGrid(seat);
     const flash = this.flashBlockSlots(seat);
     // CR 602.6k, and its CR 602.6f exception: a formation nobody stands in is
@@ -8823,7 +8987,7 @@ export class E {
     // battle it stood in is still on
     const lk = this.lastKnownOf(id);
     if (lk) return lk.formationSeat !== null && lk.region === b.region ? lk.formationSeat : null;
-    for (const seat of [b.attacker, b.defender]) {
+    for (const seat of [...this.attackingSeats(), b.defender]) {
       if (this.formationGrid(seat).some(col => col.includes(id))) return seat;
     }
     return null;
@@ -8876,8 +9040,10 @@ export class E {
     const n = b.columns.length;
     const cols = [...Array.from({ length: left }, () => [] as EntityId[]), ...b.columns,
       ...Array.from({ length: right }, () => [] as EntityId[])];
+    const edge = b.colOwner ? [b.colOwner[0], b.colOwner[n - 1]] : null;
     this.rekeyColumns(oldCi => oldCi + left);
     b.columns = cols;
+    if (b.colOwner && edge) for (let ci = 0; ci < cols.length; ci++) b.colOwner[ci] ??= ci < left ? edge[0]! : edge[1]!;
     const opened = [...Array.from({ length: left }, (_, i) => i),
       ...Array.from({ length: right }, (_, i) => left + n + i)];
     b.sideCols = [...(b.sideCols ?? []), ...opened];
@@ -8896,11 +9062,17 @@ export class E {
     // CR 603.5a: opening a column on the LEFT shifts every existing column
     // right, so every block key and every column-scoped counter shifts with
     // it. One atomic re-key, same owner as the collapse.
-    const at = slot.end === 'left' ? 0 : b.columns.length;
+    let at = slot.end === 'left' ? 0 : b.columns.length;
+    const lane = b.colOwner && b.attackers?.includes(u.controller) ? u.controller : null;
+    if (lane !== null) {
+      // CR 903.5a: the end of THIS attacker's formation, not of the whole line
+      at = slot.end === 'left' ? b.colOwner!.indexOf(lane) : b.colOwner!.lastIndexOf(lane) + 1;
+    }
     const cols = b.columns.slice();
     cols.splice(at, 0, [u.id]);
     this.rekeyColumns(oldCi => (oldCi >= at ? oldCi + 1 : oldCi));
     b.columns = cols;
+    if (lane !== null) b.colOwner![at] = lane;
   }
 
   /**
@@ -8990,15 +9162,16 @@ export class E {
     }
     if (ci === -1) return [];
     // CR 603.3: only the attacking line can open a column past its end
-    const widens = seat === b.attacker && ri === 0;
+    const widens = this.isAttackerSeat(seat) && ri === 0;
     const out: { col: EntityId[] | null; end?: 'left' | 'right'; row: number; label: string }[] = [];
     const take = (c: number, r: number, label: string): void => {
       // CR 606.1f: an unblocked column of the defending grid is a gap, not a
       // slot — the same closed answer as the defending line's edge (CR 603.3b)
-      const col = this.isRealColumn(seat, c) ? grid[c] : undefined;
+      // CR 903.5a: another attacker's formation is past the edge of this one
+      const col = this.isRealColumn(seat, c) && this.sameLane(ci, c) ? grid[c] : undefined;
       if (!col) {                          // past the edge of the line (CR 603.3)
         if (!widens) return;
-        const end = c < 0 ? 'left' : 'right';
+        const end = c < ci ? 'left' : 'right';
         out.push({ col: null, end, row: 0, label: `a new column on the ${end}` });
         return;
       }
@@ -9341,7 +9514,8 @@ export class E {
     if (spec.what !== 'formation') return;
     const b = this.s.battle;
     if (!b || b.region !== region) return;
-    out.push({ formation: b.attacker }, { formation: b.defender });
+    for (const x of this.attackingSeats()) out.push({ formation: x });
+    out.push({ formation: b.defender });
   }
 
   /** CR 602.1c: every unit currently arrayed in `seat`'s formation — the attacking
@@ -9445,6 +9619,7 @@ export class E {
 
   seatsHere(region: number): Seat[] {
     const present = this.s.regions[region]?.presentSeats ?? [];
+    if (this.living().length > 2) return this.ring().filter(s => present.includes(s));   // CR 903.6
     return [this.initiative, this.nit].filter(s => present.includes(s));
   }
 
@@ -10189,7 +10364,7 @@ export class E {
     // "Rashi's formation" and "Bena's formation" are the whole choice.
     if ('formation' in t) {
       const b = this.s.battle;
-      const side = !b ? '' : t.formation === b.attacker ? ' (attacking)'
+      const side = !b ? '' : this.isAttackerSeat(t.formation) ? ' (attacking)'
         : t.formation === b.defender ? ' (blocking)' : '';
       return `${this.pname(t.formation)}'s formation${side}`;
     }
@@ -10217,7 +10392,7 @@ export class E {
     // the target is lost in the ordinary way (CR 704.6).
     if ('formation' in t) {
       const b = this.s.battle;
-      return !!b && (t.formation === b.attacker || t.formation === b.defender);
+      return !!b && (this.isAttackerSeat(t.formation) || t.formation === b.defender);
     }
     if ('bin' in t) return this.binIndexOf(t.bin) !== -1;
     // the entry may have been played, grafted or recalled out of the cache
@@ -10422,7 +10597,7 @@ export class E {
     if (this.s.holdPriority === item.controller) {
       this.s.priority = item.controller;
     } else {
-      this.s.priority = other(item.controller);
+      this.s.priority = this.nextPriority(item.controller);
       this.s.passes = 1;
       this.s.autoPassed = item.controller;
     }
@@ -14601,7 +14776,7 @@ export class E {
     const listeners = zoneTriggersFor(type);
     if (!listeners.length) return false;
     let queued = false;
-    for (const seat of [this.initiative, this.nit]) {
+    for (const seat of this.ring()) {
       for (const { card: name, abilityIndex, zone } of listeners) {
         // CR 405.7: 'leftBin' is the one event whose subject has ALREADY left the
         // zone it listens from, so presence-in-the-bin is exactly the wrong
@@ -14757,7 +14932,7 @@ export class E {
     // exactly as it did before the per-seat deployment drain.
     const mineOnly = (t: import('./types.ts').PendingTrigger) =>
       only === undefined || t.controller === only;
-    const scopeSeats: Seat[] = only === undefined ? [this.initiative, this.nit] : [only];
+    const scopeSeats: Seat[] = only === undefined ? this.ring() : [only];
     while (this.s.triggerQueue.some(mineOnly)) {
       /**
        * 0. CR 706.5, 706.3a / CT-535 (report #339, YYAE): ONE BATCH AT A TIME.
@@ -14844,11 +15019,19 @@ export class E {
       const stackMode = battleMode || this.s.phase === 'deploy';
       // CR 706.5 / CT-535: in stack mode, only the batch being put on (step 0)
       const inBatch = (t: PendingTrigger) => mineOnly(t) && !t.late;
-      const itQ = this.s.triggerQueue.filter(t => t.controller === this.initiative && inBatch(t));
-      const nitQ = this.s.triggerQueue.filter(t => t.controller === this.nit && inBatch(t));
-      const next = stackMode
-        ? (itQ.length ? itQ[itQ.length - 1]! : nitQ[nitQ.length - 1]!)
-        : (nitQ.length ? nitQ[0]! : itQ[0]!);
+      let next: PendingTrigger;
+      if (this.living().length > 2) {
+        // CR 706.5: by seat in initiative order round the table
+        const qs = this.ring().map(seat => this.s.triggerQueue.filter(t => t.controller === seat && inBatch(t)))
+          .filter(q => q.length);
+        next = stackMode ? qs[0]![qs[0]!.length - 1]! : qs[qs.length - 1]![0]!;
+      } else {
+        const itQ = this.s.triggerQueue.filter(t => t.controller === this.initiative && inBatch(t));
+        const nitQ = this.s.triggerQueue.filter(t => t.controller === this.nit && inBatch(t));
+        next = stackMode
+          ? (itQ.length ? itQ[itQ.length - 1]! : nitQ[nitQ.length - 1]!)
+          : (nitQ.length ? nitQ[0]! : itQ[0]!);
+      }
       this.s.triggerQueue.splice(this.s.triggerQueue.indexOf(next), 1);
       // CR 111.10g: the pay-to-trigger gate — ONE choke point for every trigger
       // headed to the stack (card triggers, augment-donated triggers and CR 400.5
@@ -15154,15 +15337,33 @@ export class E {
   openPriority(step: BattleState['step']): void {
     this.s.battle!.step = step;
     this.s.priority = this.initiative;   // initiative acts first in every window
+    // CR 903.6: with more players, the present player nearest the initiative player clockwise
+    if (this.ffa) this.s.priority = this.prioritySeats()[0] ?? this.initiative;
     this.s.passes = 0;
+  }
+
+  /** CR 903.6: who takes part in priority in the battle region, in the order they
+   * receive it. Two players: both, initiative first. */
+  prioritySeats(): Seat[] {
+    const b = this.s.battle;
+    if (!this.ffa || !b) return this.ring().slice(0, 2);
+    const here = this.seatsHere(b.region);
+    return here.length ? here : this.ring().slice(0, 2);
+  }
+
+  /** the seat that receives priority after `seat`: clockwise among those present */
+  nextPriority(seat: Seat): Seat {
+    const ps = this.prioritySeats();
+    const i = ps.indexOf(seat);
+    return i === -1 ? ps[0]! : ps[(i + 1) % ps.length]!;
   }
 
   passPriority(seat: Seat): void {
     this.need(this.s.decision === null, 'answer the pending decision first');
     this.need(this.s.phase === 'battle' && seat === this.s.priority, 'you do not have priority');
     this.s.passes++;
-    if (this.s.passes < 2) {
-      this.s.priority = other(seat);
+    if (this.s.passes < Math.max(2, this.prioritySeats().length)) {
+      this.s.priority = this.nextPriority(seat);
       return;
     }
     // CT-234: the window's own stack (a solo-region item is never in it)
@@ -16094,7 +16295,7 @@ export class E {
     b.columns.forEach((_col, ci) => {
       const x = this.exchangeAt(b, ci);
       if (x.atk.length && x.blk.length && this.strikes(b, 'atk', ci, x.atk, sub, x.pure)) {
-        this.electionWalk(b, `${sub}:atk:${ci}`, b.attacker, x.blk,
+        this.electionWalk(b, `${sub}:atk:${ci}`, this.colAttacker(b, ci), x.blk,
           this.dealtColPower(x.atk, x.atkAttrs, x.collapsed), x.atkAttrs, x.pure, x.collapsed,
           this.colLabel(x.atk), true);
       }
@@ -16126,11 +16327,11 @@ export class E {
         // rest of the battle (CR 602.5a), but what stands in it can change
         // before the next sub-step runs: units with lethal damage are
         // destroyed and a back unit steps forward (CR 608.3e).
-        const src = { dealer: b.attacker, key: `atk:${ci}`, label: this.colLabel(atk), resonantSrc: this.attrCarrier(atk, 'Resonant') };
+        const src = { dealer: this.colAttacker(b, ci), key: `atk:${ci}`, label: this.colLabel(atk), resonantSrc: this.attrCarrier(atk, 'Resonant') };
         let toPlayer = 0;
         if (blk.length) {
           const left = this.assignColumnDamage(L, blk, pow, atkAttrs, src, pure, collapsed,
-            this.electionWalk(b, `${sub}:atk:${ci}`, b.attacker, blk, pow, atkAttrs, pure, collapsed, src.label, false));
+            this.electionWalk(b, `${sub}:atk:${ci}`, this.colAttacker(b, ci), blk, pow, atkAttrs, pure, collapsed, src.label, false));
           if (atkAttrs.has('Piercing')) toPlayer = left;
         } else if (blockedEver) {
           // blocked stays blocked: only Piercing carries through dead blockers
@@ -16141,7 +16342,7 @@ export class E {
         }
         if (toPlayer > 0) {
           L.playerHits.push({
-            seat: b.defender, amount: toPlayer, by: b.attacker, attrs: atkAttrs, label: src.label, pure,
+            seat: b.defender, amount: toPlayer, by: this.colAttacker(b, ci), attrs: atkAttrs, label: src.label, pure,
             col: [...atk], dealers: this.dealersIn(atk, collapsed),   // CR 608.9a
           });
         }
@@ -16178,7 +16379,7 @@ export class E {
             this.electionWalk(b, `${sub}:blk:${ci}`, b.defender, atk, blkPow, blkAttrs, pure, collapsed, src.label, false));
           if (blkAttrs.has('Piercing') && left > 0) {
             L.playerHits.push({
-              seat: b.attacker, amount: left, by: b.defender, attrs: blkAttrs, label: src.label, pure,
+              seat: this.colAttacker(b, ci), amount: left, by: b.defender, attrs: blkAttrs, label: src.label, pure,
               col: [...blk], dealers: this.dealersIn(blk, collapsed),   // CR 608.9a
             });
           }
@@ -16349,7 +16550,7 @@ export class E {
       if (hit.poisonous) this.addCounters(u, -received, hit.by);   // permanent
       // CR 802.19i: the rider is the source's trigger, held to after combat (CR 608.9b)
       if (hit.resonant && hit.resonantSrc !== undefined) {
-        this.queueResonant(hit.resonantSrc, hit.resonantBy ?? b.attacker, u.controller, received, b.region);
+        this.queueResonant(hit.resonantSrc, hit.resonantBy ?? this.colAttacker(b, 0), u.controller, received, b.region);
       }
     }
     // "a +1/+1 counter for each damage prevented", after the whole
@@ -16476,7 +16677,7 @@ export class E {
      * two columns of one seat hitting the same player it is the same seat for
      * both, and `hits` is where the per-column answer lives.
      */
-    for (const seat of [this.initiative, this.nit]) {
+    for (const seat of this.ring()) {
       const hits = breakdown[seat] ?? [];
       if (!hits.length) continue;
       // `region` rides it for the same reason the combat `lifeLost` carries it
@@ -16494,7 +16695,7 @@ export class E {
     // loses (Caleb 2025-03-10, asked about two players dying "in the same
     // combat step": "the player with the highest life total wins").
     this.lifeBatch(() => {
-      for (const seat of [this.initiative, this.nit]) {
+      for (const seat of this.ring()) {
         const n = playerDmg[seat] ?? 0;
         // the `hits` on a `lifeLost` keep their post-replacement shares summing
         // to the loss it reports (CR 608.9a); `combatFaceDamage` above is where the
@@ -16522,7 +16723,7 @@ export class E {
 
   /** Thieving: a column that dealt combat damage to a player draws one card (CR 802.20) */
   private thievingDraws(L: CombatLedger): void {
-    for (const seat of [this.initiative, this.nit]) {
+    for (const seat of this.ring()) {
       for (let i = 0; i < (L.thievingDraw[seat] ?? 0); i++) {
         this.ev('info', `Thieving: ${this.pname(seat)} draws a card.`);
         this.draw(seat, 1);
@@ -16535,10 +16736,11 @@ export class E {
     this.s.turn++;
     this.s.phase = 'planning';
     this.expireNextPlayDiscount('planning');   // CR 111.10k errata: the discount lasts ONE phase
-    this.s.planningDone = this.s.players.map(() => false);
+    this.s.planningDone = this.doneFlags();
     this.s.hasteDone = null;
     this.ev('turn', `— Turn ${this.s.turn} (initiative: ${this.pname(this.initiative)}) —`, { turn: this.s.turn });
     for (const p of this.s.players) {
+      if (p.out) continue;
       for (const r of p.resources) if (r.state === 'expended') r.state = 'open';
       // a lesson deal may lift the cap (a Weekly Challenge emblem, lessondeal.ts)
       p.activationsLeft = this.s.lesson?.activations?.[p.seat] ?? ACTIVATIONS_PER_TURN;
@@ -16615,13 +16817,13 @@ export class E {
      * done before it starts — a lesson seat whose card step is its own draw */
     takes?: readonly boolean[],
   ): void {
-    const replaced = this.s.players.map(() => false);
+    const replaced = this.doneFlags();
     for (const seat of this.dealOrder()) {
       if (takes && !takes[seat]) { replaced[seat] = true; continue; }
       if (this.replaceCardStep(seat)) { replaced[seat] = true; continue; }
       this.draw(seat, 4);
     }
-    const done = this.s.players.map((p, seat) => replaced[seat] || p.hand.length === 0);
+    const done = this.s.players.map((p, seat) => replaced[seat] || p.hand.length === 0 || !!p.out);
     if (done.every(Boolean)) { this.s.bottomDone = null; return; }
     this.s.bottomDone = done;
     this.ev('phase', 'Draw phase: select 2 cards to put on the bottom of your deck.');
@@ -16636,8 +16838,7 @@ export class E {
   // ── live draft (Manual p.16-17) ─────────────────────────────────────
   /** clockwise from the initiative player — draw/pack deal order */
   dealOrder(): Seat[] {
-    const n = this.s.players.length;
-    return this.s.players.map((_, i) => ((this.s.initiative + i) % n) as Seat);
+    return this.ring();
   }
 
   /** `seat` still has to commit their hand↔pack merge this turn */
@@ -16734,7 +16935,7 @@ export class E {
       this.dealPacks();
       this.ev('draft', `Packs are recycled; everyone is dealt a fresh pack of ${this.packSize()}.`);
     }
-    const done = this.s.players.map(() => false);
+    const done = this.doneFlags();
     this.s.draftDone = done;
     // deal order, so any replacement draw comes off the deck in the same
     // clockwise order everything else at the top of a turn uses
@@ -16833,6 +17034,7 @@ export class E {
     // CR 504.5: unconditional. No seat is pre-marked done, because "done" is a
     // thing a PLAYER says, and a step that says it for them is a broadcast.
     this.s.hasteDone = this.s.players.map(() => false);
+    for (const p of this.s.players) if (p.out) this.s.hasteDone[p.seat] = true;
     this.ev('phase', 'Haste step: haste cards may be played.');
   }
 
@@ -16879,11 +17081,109 @@ export class E {
     this.expireNextPlayDiscount('battle');   // CR 111.10k errata: the discount lasts ONE phase
     this.s.battleCounters = this.s.regions.map(() => ({}));
     this.s.battleRound = 1;
-    this.startBattleRound(this.initiative);
+    if (this.ffa) this.startIntents();
+    else this.startBattleRound(this.initiative);
+  }
+
+  /**
+   * CR 905.2: the free-for-all attack declaration. Every living player commits
+   * an intent for each unit and spell token at once — left, right or stay —
+   * and nobody sees anyone else's until all have locked (the server hides
+   * them, CR D-hidden-segment). There is no priority before it.
+   */
+  startIntents(): void {
+    this.s.battle = null;
+    this.s.priority = null;
+    this.s.intents = this.s.players.map(p => (p.out ? { sends: [] } : null));
+    this.ev('phase', 'Battle: everyone declares attacks at once — hidden until all have locked.', { step: 'intents' });
+  }
+
+  /** CR 905.2: record `seat`'s intents; the last one to lock reveals them all */
+  declareIntents(seat: Seat, sends: { id: EntityId; to: Seat }[]): void {
+    const plans = this.s.intents;
+    this.need(this.s.phase === 'battle' && !!plans && plans[seat] === null, 'not your attack declaration');
+    const home = this.homeRegion(seat);
+    const targets = [this.leftOf(seat), this.rightOf(seat)];
+    const seen = new Set<EntityId>();
+    for (const { id, to } of sends) {
+      const u = this.entity(id);
+      this.need(!!u && u.controller === seat && u.region === home && !u.absent
+        && (u.kind === 'unit' || u.kind === 'spellToken'), 'that is not yours to send');
+      this.need(!seen.has(id), 'each card has one intent');
+      seen.add(id);
+      // CR 900.4b: only the two neighbours can be attacked
+      this.need(targets.includes(to) && to !== seat, 'you can attack only your left and right neighbours');
+      this.need(u!.kind !== 'unit' || !u!.allured, `Alluring: ${u!.card} was lured and cannot attack this battle`);
+    }
+    for (const { id, to } of sends) {
+      // CR 604.2c: a spell token travels only with a unit going the same way
+      if (this.entity(id)!.kind !== 'spellToken') continue;
+      this.need(sends.some(x => x.to === to && this.entity(x.id)!.kind === 'unit'),
+        'a spell token can only travel with a unit');
+    }
+    plans[seat] = { sends: sends.map(x => ({ id: x.id, to: x.to })) };
+    this.ev('info', `${this.pname(seat)} has locked their attacks.`, { seat, step: 'intents' });
+    if (plans.every(Boolean)) this.revealIntents();
+  }
+
+  /** CR 905.2: the intents turn face up and every attack happens at once */
+  private revealIntents(): void {
+    const plans = this.s.intents!;
+    this.s.intents = null;
+    for (const seat of this.ring()) {
+      const sends = plans[seat]?.sends ?? [];
+      const byTarget = new Map<Seat, number>();
+      for (const { id, to } of sends) {
+        const u = this.entity(id);
+        if (!u || u.controller !== seat) continue;
+        this.moveToRegion(u, this.homeRegion(to));
+        if (u.kind === 'unit') byTarget.set(to, (byTarget.get(to) ?? 0) + 1);
+        const present = this.s.regions[this.homeRegion(to)]!.presentSeats;
+        if (!present.includes(seat)) present.push(seat);
+      }
+      const parts = [...byTarget].map(([to, n]) => `${n} unit(s) at ${this.pname(to)}`);
+      this.ev('intentsRevealed', parts.length
+        ? `${this.pname(seat)} attacks: ${parts.join(', ')}.`
+        : `${this.pname(seat)} does not attack.`, { seat, sends: sends.map(x => ({ id: x.id, to: x.to })) });
+    }
+    // CR 505.4a: clockwise, starting with the region to the left of the initiative player
+    const queue: number[] = [];
+    for (const seat of this.ring(this.leftOf(this.initiative))) {
+      const region = this.homeRegion(seat);
+      if (this.ring().some(x => x !== seat && this.unitsOf(x, region).length)) queue.push(region);
+    }
+    this.s.battleQueue = queue;
+    if (!queue.length) this.ev('info', 'Nobody attacked — no battles this turn.');
+    if (!this.nextRegionBattle()) { this.s.battleRound = 0; this.startRegroup(); }
+  }
+
+  /** CR 505.4, 505.4a: start the next region's battle; false when none is left */
+  nextRegionBattle(): boolean {
+    this.s.battle = null;
+    this.s.priority = null;
+    const queue = this.s.battleQueue ?? [];
+    while (queue.length) {
+      const region = queue.shift()!;
+      const defender = this.s.regions[region]!.owner;
+      // CR 104.3: a region whose defender is out, or whose attackers are all gone, has no battle
+      if (this.player(defender).out) continue;
+      const attackers = this.ring().filter(x => x !== defender && this.unitsOf(x, region).length > 0);
+      if (!attackers.length) continue;
+      this.s.battleRound = 1;
+      this.s.battle = {
+        round: 1, attacker: attackers[0]!, attackers, colOwner: [], declared: [], defender, region,
+        step: 'declare', columns: [], blocks: {}, sentAttackers: [], attackerPool: null, happened: false,
+      };
+      this.ev('phase', `Battle in ${this.pname(defender)}'s region: ${attackers.map(x => this.pname(x)).join(' and ')} `
+        + `${attackers.length > 1 ? 'attack' : 'attacks'}.`, { region, round: 1 });
+      return true;
+    }
+    this.s.battleQueue = undefined;
+    return false;
   }
 
   startBattleRound(attacker: Seat): void {
-    const defender = other(attacker);
+    const defender = this.otherLiving(attacker);
     this.s.battle = {
       round: this.s.battleRound as 1 | 2, attacker, defender,
       region: this.homeRegion(defender), step: 'declare',
@@ -16903,7 +17203,10 @@ export class E {
     // it just had no attackers.
     this.s.battlesCompleted = (this.s.battlesCompleted ?? 0) + 1;
     this.refreshProphecies();
-    if (this.s.battleRound === 1) {
+    if (this.s.battleRound === 1 && b.attackers) {
+      // CR 505.4a: a free-for-all region is done; the next one, or regroup
+      if (!this.nextRegionBattle()) { this.s.battleRound = 0; this.startRegroup(); }
+    } else if (this.s.battleRound === 1) {
       // units/tokens NIT sent out during blocks now arrive in IT's region
       for (const id of b.sentAttackers) {
         const u = this.entity(id);
@@ -16996,7 +17299,7 @@ export class E {
     const doomed = Object.values(this.s.entities)
       .filter(e => e.kind === 'spellToken' && !this.spellTokenSurvivesRegroup(e))
       .sort((a, b) => a.controller - b.controller || a.id - b.id);
-    for (const seat of [0, 1] as Seat[]) {
+    for (const seat of this.s.players.map(p => p.seat)) {
       const mine = doomed.filter(e => e.controller === seat);
       if (!mine.length) continue;
       this.ev('erased',
@@ -17105,7 +17408,7 @@ export class E {
   startDeployment(): void {
     this.s.phase = 'deploy';
     this.expireNextPlayDiscount('deploy');   // CR 111.10k errata: the discount lasts ONE phase
-    this.s.deployDone = this.s.players.map(() => false);
+    this.s.deployDone = this.doneFlags();
     this.s.deployPlayer = this.initiative;
     // report #86: nobody has acted in THIS deployment yet (see types.ts)
     this.s.deployActed = this.s.players.map(() => false);
@@ -17113,8 +17416,12 @@ export class E {
     this.s.deployBinPlayGrants = [];
     this.ev('phase', this.s.sequential
       // Competitive Constructed: CR 507.3, the initiative player deploys first
-      ? `Deployment: ${this.pname(this.initiative)} deploys first, then ${this.pname(this.nit)}.`
-      : 'Deployment: both players deploy at the same time — moves are revealed when everyone is done.');
+      ? (this.living().length > 2
+        ? `Deployment: one player at a time, clockwise from ${this.pname(this.initiative)}.`
+        : `Deployment: ${this.pname(this.initiative)} deploys first, then ${this.pname(this.nit)}.`)
+      : this.living().length > 2
+        ? 'Deployment: everyone deploys at the same time — moves are revealed when everyone is done.'
+        : 'Deployment: both players deploy at the same time — moves are revealed when everyone is done.');
     this.s.deployStarting = true;   // CR 507.4: step 2 is owed
     this.rotDamage();   // CR 507.4: start of deployment, before anyone may deploy
     this.finishDeployStart();
@@ -17155,7 +17462,15 @@ export class E {
   planning(seat: Seat): boolean {
     const s = this.s;
     return s.phase === 'planning' && !s.planningDone[seat]
-      && (!s.sequential || (s.bottomDone == null && s.draftDone == null && (seat === s.initiative || !!s.planningDone[s.initiative])));
+      && (!s.sequential || (s.bottomDone == null && s.draftDone == null && this.turnCame(seat, s.planningDone)));
+  }
+
+  /** CR 903.7a: under the Competitive rules a step goes round the table one
+   * player at a time, clockwise from the initiative player: `seat` may act once
+   * every seat before it in that order is done (in 1v1: initiative, then the other) */
+  private turnCame(seat: Seat, done: readonly boolean[]): boolean {
+    for (const s of this.ring()) { if (s === seat) return true; if (!done[s]) return false; }
+    return false;
   }
 
   /** `seat` may act in the haste step right now. The house rule: any seat not
@@ -17165,7 +17480,7 @@ export class E {
   hasting(seat: Seat): boolean {
     const s = this.s;
     return s.phase === 'planning' && s.hasteDone != null && !s.hasteDone[seat]
-      && (!s.sequential || seat === s.initiative || !!s.hasteDone[s.initiative]);
+      && (!s.sequential || this.turnCame(seat, s.hasteDone));
   }
 
   endTurn(): void {
@@ -17182,6 +17497,7 @@ export class E {
     if (!this.s.turnEnding) return;
     if (this.s.decision || this.s.stack.length || this.s.triggerQueue.length) return;
     this.s.turnEnding = false;
+    // CR 508.3: `nit` is the next living player clockwise
     this.s.initiative = this.nit;
     this.startTurn();
   }

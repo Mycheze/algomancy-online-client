@@ -310,7 +310,7 @@ export class SoloServer {
       // clock, no post-game, no fixes; the queue and cube have their own sockets
       case 'watch': case 'queue': case 'cube': case 'collab': case 'cc': case 'concedeMatch': case 'rematch':
       case 'dispute': case 'lobby': case 'building': case 'passall': case 'autopass':
-      case 'reporthold': case 'playbackdone': case 'amend':
+      case 'reporthold': case 'playbackdone': case 'amend': case 'table':
         return;
       default: { const unhandled: never = m; return unhandled; }
     }

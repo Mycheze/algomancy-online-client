@@ -1,7 +1,7 @@
 /* Fuzz harness (docs/04 §1: "a fuzzer as the main QA tool").
  * Plays random legal actions and asserts engine invariants after every step.
  * Shared by fuzz.test.ts (small, in the suite) and fuzz-run.ts (big runs). */
-import { apply, createGame, legalActions, IllegalAction } from '../src/apply.ts';
+import { apply, createGame, createTable, legalActions, IllegalAction } from '../src/apply.ts';
 import { allCardNames } from '../src/cards/dsl.ts';
 import { rngNext } from '../src/rng.ts';
 import type { Action, EntityId, GameState, Seat } from '../src/types.ts';
@@ -20,19 +20,21 @@ export interface FuzzResult {
   disturbed: number;
 }
 
-export function fuzzGame(seed: number, maxActions = 3000, mode: 'shared' | 'draft' = 'shared', els?: import('../src/types.ts').Element[], deal?: import('../src/draftdeal.ts').DraftDeal): FuzzResult {
+export function fuzzGame(seed: number, maxActions = 3000, mode: 'shared' | 'draft' = 'shared', els?: import('../src/types.ts').Element[], deal?: import('../src/draftdeal.ts').DraftDeal, seats = 2): FuzzResult {
   let rng = (seed * 2654435761) >>> 0;
   const rand = () => { const [v, next] = rngNext(rng); rng = next; return v; };
   const pickFrom = <T>(arr: T[]): T => arr[Math.floor(rand() * arr.length)]!;
 
-  let { state } = createGame(seed, undefined, mode, els, undefined, deal);
+  let { state } = seats === 2
+    ? createGame(seed, undefined, mode, els, undefined, deal)
+    : createTable(seed, Array.from({ length: seats }, (_, i) => `P${i + 1}`), mode, els, undefined, deal);
   const actions: Action[] = [];
   let disturbed = 0;
 
   for (let i = 0; i < maxActions && state.phase !== 'gameover'; i++) {
     checkInvariants(state);
     const legal: { seat: Seat; a: Action }[] = [];
-    for (const seat of [0, 1]) {
+    for (const seat of state.players.map(p => p.seat)) {
       for (const a of legalActions(state, seat)) legal.push({ seat, a });
     }
     if (!legal.length) {
@@ -111,7 +113,7 @@ export function isContractException(
 /** random hand↔pack merges beyond legalActions' single-swap set */
 function maybeRandomDraft(state: GameState, rand: () => number): Action | null {
   if (state.mode !== 'draft' || state.phase !== 'planning' || !state.draftDone || state.decision) return null;
-  const seats = ([0, 1] as Seat[]).filter(s => !state.draftDone![s]);
+  const seats = state.players.map(p => p.seat).filter(s => !state.draftDone![s]);
   if (!seats.length) return null;
   const seat = seats[Math.floor(rand() * seats.length)]!;
   const pack = state.packs[seat]!;
@@ -231,7 +233,7 @@ export function checkInvariants(s: GameState): void {
     } else if (!s.decision.options.length) die('decision with no options');
   }
   if (s.suspension && !s.decision) die('suspension without decision');
-  if (s.phase === 'battle' && !s.battle) die('battle phase without battle state');
+  if (s.phase === 'battle' && !s.battle && !s.intents) die('battle phase without battle state');
   for (const item of s.stack) {
     if (item.region < 0 || item.region >= s.regions.length) die('stack item in bad region');
     // CR 723.4: a virus is aimed at EITHER a unit or a stack item, never both and

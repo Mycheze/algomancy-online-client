@@ -133,6 +133,9 @@ export function checkSingleDeck(cards: unknown): { ok: true; cards: CardName[] }
   return checkSingleCard(cards[0]);
 }
 
+/** the most seats a table may have (spec 27 §0: 3 and 4 first, up to 6 later) */
+export const MAX_SEATS = 6;
+
 export function createGame(
   seed: number,
   names: [string, string] = ['Player 1', 'Player 2'],
@@ -140,6 +143,37 @@ export function createGame(
   draftElements?: Element[],
   /** mode 'constructed': each seat's deck list (validate with checkDeck first) */
   decks?: [CardName[], CardName[]],
+  deal?: DraftDeal,
+  lessonDeal?: LessonDeal,
+  rules?: GameRules,
+): ApplyResult {
+  return buildGame(seed, names, mode, draftElements, decks, deal, lessonDeal, rules);
+}
+
+/**
+ * A table of three to six players (spec 27): free-for-all. The same deal as
+ * `createGame`, one region, hand and deck per seat; no lesson deals.
+ */
+export function createTable(
+  seed: number,
+  names: string[],
+  mode: GameMode = 'shared',
+  draftElements?: Element[],
+  decks?: CardName[][],
+  deal?: DraftDeal,
+  rules?: GameRules,
+): ApplyResult {
+  if (names.length < 3) throw new Error('a table has three or more players; use createGame for two');
+  return buildGame(seed, names, mode, draftElements, decks, deal, undefined, rules);
+}
+
+function buildGame(
+  seed: number,
+  names: string[],
+  mode: GameMode,
+  draftElements?: Element[],
+  /** mode 'constructed': each seat's deck list (validate with checkDeck first) */
+  decks?: CardName[][],
   /** BL-43, mode 'draft' only: a custom deal, already resolved. Absent — or
    * equal to the defaults with nothing excluded — is the standard game, dealt
    * by exactly the path every game before BL-43 took. Ignored in other modes. */
@@ -159,7 +193,10 @@ export function createGame(
   const draftDeal = mode === 'draft' ? sanitizeDraftDeal(deal) : undefined;
   if (lessonDeal && mode !== 'constructed') throw new Error('a lesson deal needs constructed mode');
   if (rules?.sequential !== undefined && rules.sequential !== true) throw new Error('rules.sequential is true or absent');
-  if (rules?.initiative !== undefined && rules.initiative !== 0 && rules.initiative !== 1) throw new Error('rules.initiative is a seat');
+  const seats = names.length;
+  if (seats < 2 || seats > MAX_SEATS) throw new Error(`a game has 2 to ${MAX_SEATS} players`);
+  if (seats > 2 && lessonDeal) throw new Error('a lesson is a two-player game');
+  if (rules?.initiative !== undefined && !(Number.isInteger(rules.initiative) && rules.initiative >= 0 && rules.initiative < seats)) throw new Error('rules.initiative is a seat');
   const ruled = rules?.sequential === true || rules?.initiative !== undefined;
   // report #356 (owner, 2026-11-08): Competitive is the rules SET, on Draft as
   // on Constructed — so the in-turn steps take a draft game too. A chosen
@@ -193,7 +230,8 @@ export function createGame(
   let deckElements: Element[][] | undefined;
   let singleCard = false;
   if (mode === 'constructed') {
-    if (!decks || decks.length !== 2) throw new Error('constructed mode needs a deck per player');
+    if (seats > 2) { if (!decks || decks.length !== seats) throw new Error('constructed mode needs a deck per player'); }
+    else if (!decks || decks.length !== 2) throw new Error('constructed mode needs a deck per player');
     for (const d of decks) {
       // CR D8.2: a single-card deck is the one other shape a constructed deck may take
       const check = lesson ? checkLessonDeck(d) : checkDeck(d);
@@ -202,7 +240,7 @@ export function createGame(
     // canonical names, position for position (see checkDeck): a deck stored
     // under a card's alias deals the same game, and the state only ever holds
     // the name the registry is keyed by
-    decks = decks.map(d => d.map(canonicalCardName)) as [CardName[], CardName[]];
+    decks = decks.map(d => d.map(canonicalCardName));
     // CR D8.2a: two single-card decks are a duel, and a duel skips the bottoming
     singleCard = !lesson && decks.every(d => checkSingleDeck(d).ok);
     deckElements = decks.map(d => {
@@ -227,7 +265,8 @@ export function createGame(
   const state: GameState = {
     seed, rngState, actionCount: 0, turn: 0, phase: 'planning',
     initiative: lesson?.initiative ?? (initRoll < 0.5 ? 0 : 1), winner: null, nextId: 1,
-    mode, packs: [[], []], draftDone: null, seenHand: [null, null],
+    mode, packs: names.map(() => []), draftDone: null, seenHand: names.map(() => null),
+    ...(seats > 2 ? { setup: 'ffa' as const } : {}),
     elements: mode === 'draft' ? trio : [...ALL_ELEMENTS],
     sharedDeck: deck,
     // CR D6.14b: absent outside constructed — shared plays all seven and draft has
@@ -259,15 +298,20 @@ export function createGame(
     })),
     regions: [0, 1].map(owner => ({ owner, presentSeats: [owner] })),
     entities: {}, stack: [], battle: null, battleRound: 0,
-    battleCounters: [{}, {}], priority: null, passes: 0,
-    planningDone: [false, false], hasteDone: null, deployDone: null, deployPlayer: null,
+    battleCounters: names.map(() => ({})), priority: null, passes: 0,
+    planningDone: names.map(() => false), hasteDone: null, deployDone: null, deployPlayer: null,
     // CR 803.7 forward-counting anchors for prophecy conditions (additive)
-    hasteManaSpent: [0, 0], battlesCompleted: 0, deathsSeen: [0, 0],
+    hasteManaSpent: names.map(() => 0), battlesCompleted: 0, deathsSeen: names.map(() => 0),
     triggerQueue: [], triggerOrderedSeats: [], suspension: null, decision: null,
     resolving: null,
   };
   // Competitive Constructed games 2-3: the seat the previous game's loser chose
   // (never with a lesson deal, refused above). The roll above was still drawn.
+  if (seats > 2) {
+    // CR 900.4b: one region per seat; the initiative roll spread over every seat
+    state.regions = names.map((_, owner) => ({ owner, presentSeats: [owner] }));
+    state.initiative = Math.min(seats - 1, Math.floor(initRoll * seats));
+  }
   if (rules?.initiative !== undefined) state.initiative = rules.initiative;
   const e = new E(state);
   if (mode === 'draft') {
@@ -290,9 +334,10 @@ export function createGame(
     // comes with startTurn, netting the same 6-card start. CR D8.2a: a duel's
     // turn draws a flat 2 instead, which nets the same 6. (No log line: the
     // topbar's chip says it's a duel, and 244 counts every log-only announcement.)
-    for (const seat of [0, 1]) e.draw(seat, 4, true);
+    if (seats > 2) { for (const seat of e.dealOrder()) e.draw(seat, 4, true); }
+    else for (const seat of [0, 1]) e.draw(seat, 4, true);
   } else {
-    for (const seat of [0, 1]) e.draw(seat, 5, true);
+    for (const seat of seats > 2 ? e.dealOrder() : [0, 1]) e.draw(seat, 5, true);
   }
   e.startTurn();
   return { state: e.s, events: e.events, pendingDecisions: [] };
@@ -588,6 +633,7 @@ function dispatch(e: E, action: Action): void {
     case 'augment': return doAugment(e, action.seat, action.from, action.index, action.hostId, action.hostStack);
     case 'graft': return doGraft(e, action.seat, action.from, action.index, action.hostId, action.position);
     case 'declareAttack': return doDeclareAttack(e, action.seat, action.columns, action.spellTokens ?? []);
+    case 'declareIntents': e.declareIntents(action.seat, action.sends); e.settle(); return;
     case 'declareBlocks':
       // CR 610.3: the tokens ride out with the counterattackers, so they are the
       // same list to everything downstream — `send` has always carried them,
@@ -644,7 +690,7 @@ function doDraftCommit(e: E, seat: Seat, packIndices: number[]): void {
   const meta = e.s.packMeta?.[seat];
   if (meta) meta.commits++;
   // this hand just mixed with a pack — anything the opponent SAW of it is stale
-  e.s.seenHand[other(seat)] = null;
+  e.s.seenHand.forEach((_, looker) => { if (looker !== seat) e.s.seenHand[looker] = null; });
   e.s.draftDone[seat] = true;
   e.ev('draft', `${e.pname(seat)} finishes drafting and passes their pack.`, { seat });
   if (e.s.draftDone.every(Boolean)) e.passPacks();
@@ -2511,8 +2557,65 @@ function needRidingToken(e: E, seat: Seat, id: EntityId, fromRegion: number): vo
     && t.region === fromRegion, 'not your spell token');
 }
 
+/** CR 903.4 (free-for-all): the units an attacker brought into this region */
+function formationPool(e: E, seat: Seat): EntityId[] {
+  const b = e.s.battle!;
+  return e.unitsOf(seat, b.region).map(u => u.id);
+}
+
+/**
+ * CR 903.4, Manual p.36 step 1: in a free-for-all region each attacker sets the
+ * units they brought into a formation — every one of them, as a counterattack
+ * does. With two attackers both set theirs before either is shown (spec Q6);
+ * the formations stay separate, side by side, in clockwise order.
+ */
+function doDeclareFormation(e: E, seat: Seat, columns: EntityId[][]): void {
+  const b = e.s.battle!;
+  e.need(e.s.phase === 'battle' && b.step === 'declare' && b.attackers!.includes(seat)
+    && !b.declared!.includes(seat), 'not your attack step');
+  const pool = formationPool(e, seat);
+  if (pool.length) {
+    e.need(columns.length > 0, 'set every unit you brought into a formation');
+    validFormation(e, seat, columns, b.region, pool);
+    const placed = new Set(columns.flat());
+    e.need(pool.every(id => placed.has(id)), 'every unit you brought must be in the formation');
+  } else e.need(!columns.length, 'you have no units here');
+  (b.pendingCols ??= {})[seat] = columns.map(c => c.slice());
+  b.declared!.push(seat);
+  if (b.declared!.length < b.attackers!.length) {
+    e.ev('info', `${e.pname(seat)} has set their formation.`, { seat, region: b.region });
+    return;
+  }
+  b.columns = [];
+  b.colOwner = [];
+  for (const x of b.attackers!) {
+    for (const col of b.pendingCols[x] ?? []) { b.columns.push(col); b.colOwner.push(x); }
+  }
+  delete b.pendingCols;
+  b.happened = true;
+  if (!b.columns.length) e.ev('info', 'No attacking units are left here.');
+  for (const x of b.attackers!) {
+    const n = b.colOwner.filter(o => o === x).length;
+    if (!n) continue;
+    const ev = e.ev('attackDeclared', `${e.pname(x)} attacks with ${n} column(s).`, { seat: x, region: b.region });
+    e.fireEvent('attackDeclared', ev);
+    queueAlluringTriggers(e, x, ev);
+  }
+  b.columns.forEach((col, ci) => {
+    for (const id of col) {
+      const u = e.entity(id);
+      if (!u) continue;
+      const uev = e.ev('attacked', `${u.card} attacks.`, { unit: id, region: b.region, seat: b.colOwner![ci]! });
+      e.fireEvent('attacked', uev);
+    }
+  });
+  e.openPriority('attackWindow');
+  e.settle();
+}
+
 function doDeclareAttack(e: E, seat: Seat, columns: EntityId[][], spellTokens: EntityId[]): void {
   const b = e.s.battle;
+  if (b?.attackers) { doDeclareFormation(e, seat, columns); return; }
   e.need(e.s.phase === 'battle' && b && b.step === 'declare' && seat === b.attacker, 'not your attack step');
   // CR 610.4b: a counterattack is committed at block time — every sent unit still
   // here goes into the formation, in whatever shape (owner, 2026-10-16). Checked
@@ -2910,6 +3013,8 @@ function attackingUnits(e: E): EntityId[] {
 function checkBlocks(e: E, seat: Seat, blocks: Record<number, EntityId[]>, send: EntityId[]): number {
   const b = e.s.battle;
   e.need(e.s.phase === 'battle' && b && b.step === 'blocks' && seat === b.defender, 'not your block step');
+  // CR 903.2: free-for-all has no counterattack
+  e.need(!b.attackers || !send.length, 'there is no counterattack in free-for-all');
   const used = new Set<EntityId>();
   // CR 802.14a: a lone Sneaky attacker (the only attacking unit) cannot be blocked
   const atkUnits = attackingUnits(e);
@@ -3071,7 +3176,7 @@ function doDoneDeploying(e: E, seat: Seat): void {
     return;
   }
   // derived sequential marker: initiative-ordered first seat still deploying
-  e.s.deployPlayer = [e.initiative, other(e.initiative)].find(s => !e.s.deployDone![s]) ?? null;
+  e.s.deployPlayer = e.ring().find(s => !e.s.deployDone![s]) ?? null;
 }
 
 // ── decisions ─────────────────────────────────────────────────────────
@@ -3357,6 +3462,7 @@ export function forcedAction(state: GameState): Action | null {
   if (state.decision || state.phase !== 'battle' || !state.battle) return null;
   const b = state.battle;
   const e = new E(structuredClone(state));   // queries only
+  if (b.step === 'declare' && b.attackers) return null;
   if (b.step === 'declare') {
     const from = b.round === 1 || b.attackerPool === null ? e.homeRegion(b.attacker) : b.region;
     const eligible = e.unitsOf(b.attacker, from)
@@ -3388,6 +3494,10 @@ export function forcedAction(state: GameState): Action | null {
     // gone before blocks) that cannot send a counterattacker — nothing can be
     // blocked, and in round 2 nothing can be sent.
     const mine = e.unitsOf(b.defender, b.region);
+    // CR 903.2: no counterattack in free-for-all, so nothing to decide without a formation to block
+    if (b.attackers && (!mine.length || !attackingUnits(e).length)) {
+      return { type: 'declareBlocks', seat: b.defender, blocks: {} };
+    }
     const canSend = b.round === 1 && mine.some(u => !u.allured);
     if (!mine.length || (!attackingUnits(e).length && !canSend)) {
       return { type: 'declareBlocks', seat: b.defender, blocks: {} };
@@ -3790,6 +3900,7 @@ export function legalActions(state: GameState, seat: Seat): Action[] {
   if (s.decision && decisionBlocks(s, seat)) return legalDecisionActions(e, seat);
   if (s.phase === 'planning' && s.hasteDone) return legalHasteActions(e, seat);   // haste step (CR 504)
   if (s.phase === 'planning' && !s.planningDone[seat]) return legalPlanningActions(e, seat);
+  if (s.phase === 'battle' && s.intents) return legalIntentActions(e, seat);
   if (s.phase === 'battle' && s.battle) return legalBattleActions(e, seat);
   // simultaneous deployment: EVERY not-yet-done seat gets its options (the
   // playtest bug: this still gated on the derived initiative-first
@@ -3938,10 +4049,42 @@ function legalPlanningActions(e: E, seat: Seat): Action[] {
 function legalBattleActions(e: E, seat: Seat): Action[] {
   const s = e.s;
   const b = s.battle!;
+  if (b.step === 'declare' && b.attackers) {
+    return b.attackers.includes(seat) && !b.declared!.includes(seat) ? legalFormationActions(e, seat) : [];
+  }
   if (b.step === 'declare' && seat === b.attacker) return legalDeclareAttackActions(e, seat);
   if (b.step === 'blocks' && seat === b.defender) return legalDeclareBlocksActions(e, seat);
   if (s.priority === seat) return legalBattlePriorityActions(e, seat);
   return [];
+}
+
+/** CR 903.4: representative formations of everything this attacker brought */
+function legalFormationActions(e: E, seat: Seat): Action[] {
+  const pool = formationPool(e, seat).filter(id => !e.entity(id)!.allured);
+  if (!pool.length) return [{ type: 'declareAttack', seat, columns: [] }];
+  const out: Action[] = [{ type: 'declareAttack', seat, columns: pool.map(id => [id]) }];
+  if (pool.length > 1) out.push({ type: 'declareAttack', seat, columns: [[pool[0]!, pool[1]!], ...pool.slice(2).map(id => [id])] });
+  return out;
+}
+
+/** CR 905.2: representative intent plans — stay home, everything one way, one unit each way */
+function legalIntentActions(e: E, seat: Seat): Action[] {
+  const s = e.s;
+  if (!s.intents || s.intents[seat] !== null || e.player(seat).out) return [];
+  const home = e.homeRegion(seat);
+  const units = e.unitsOf(seat, home).filter(u => !u.allured);
+  const tokens = Object.values(s.entities).filter(u => u.kind === 'spellToken' && u.controller === seat && u.region === home && !u.absent);
+  const L = e.leftOf(seat), Rt = e.rightOf(seat);
+  const out: Action[] = [{ type: 'declareIntents', seat, sends: [] }];
+  for (const to of L === Rt ? [L] : [L, Rt]) {
+    if (!units.length) break;
+    out.push({ type: 'declareIntents', seat, sends: [...units, ...tokens].map(u => ({ id: u.id, to })) });
+    out.push({ type: 'declareIntents', seat, sends: [{ id: units[0]!.id, to }] });
+  }
+  if (units.length > 1 && L !== Rt) {
+    out.push({ type: 'declareIntents', seat, sends: [{ id: units[0]!.id, to: L }, { id: units[1]!.id, to: Rt }] });
+  }
+  return out;
 }
 
 /** the attacker's declare step: representative formations */
@@ -4036,7 +4179,7 @@ function legalDeclareBlocksActions(e: E, seat: Seat): Action[] {
   });
   // send options (round 1 only — no counter-counterattacks):
   // each single non-blocking unit, representative
-  if (b.round === 1) {
+  if (b.round === 1 && !b.attackers) {   // CR 903.2: no counterattack in free-for-all
     // CR 610.3: the tokens standing where the counterattack leaves from. A
     // token rides only WITH a unit ("they always need a unit to take them
     // with them"), so the rider is offered on top of each unit send rather

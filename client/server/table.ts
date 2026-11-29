@@ -1,0 +1,319 @@
+/* MULTIPLAYER TABLES (spec client/docs/27-multiplayer.md): a game of three or
+ * four seats, free-for-all, any of them a bot.
+ *
+ * A table is not a `Room`. A room is a two-seat record whose every feature
+ * (ratings, leagues, matches, agreed fixes, undo, clocks) is built on that
+ * pair; a table is the lean N-seat record a multiplayer game needs and
+ * nothing else. It speaks the room's wire protocol on purpose: `join` and
+ * `action` in, `joined` and `update` out, each carrying the seat's redacted
+ * view (view.ts `viewFor`, which hides every other seat) and its legal
+ * actions. So the browser's game client drives a table with the code it
+ * already has, and only the board layout differs.
+ *
+ * The fast defaults (spec §12, owner 2026-11-29) live here: a seat whose only
+ * legal action is to pass, and that is not holding full control, is passed
+ * for at once and never waits on its own browser.
+ */
+import type { WebSocket } from 'ws';
+import { apply, createTable, forcedAction, IllegalAction, legalActions } from '../engine/src/apply.ts';
+import { hiddenSegment } from '../engine/src/engine.ts';
+import type { Action, EngineEvent, Element, GameMode, GameState, Seat } from '../engine/src/types.ts';
+import { redactEvent, viewFor, visibleToSeat } from './view.ts';
+
+export const TABLE_MIN = 3;
+export const TABLE_MAX = 4;
+
+export interface TableSeat {
+  name: string;
+  user: string | null;
+  socket: WebSocket | null;
+  bot: boolean;
+  /** holding Ctrl: never passed for automatically */
+  fullControl: boolean;
+  /** the log lines this seat has been shown, in order */
+  log: string[];
+  /** events held back from this seat until the hidden step it is in closes */
+  held: EngineEvent[];
+  /** this socket has had its 'joined' for the dealt game; later pushes are 'update' */
+  greeted?: boolean;
+}
+
+export interface Table {
+  code: string;
+  seed: number;
+  mode: GameMode;
+  els?: Element[];
+  sequential: boolean;
+  size: number;
+  seats: TableSeat[];
+  host: number;
+  state: GameState | null;
+  actions: Action[];
+  /** the board as the current hidden step opened (spec §5: Casual hides plays until the barrier) */
+  snapshot: GameState | null;
+  segKey: string | null;
+  lastActionAt: number;
+  created: number;
+}
+
+interface Hooks {
+  send: (ws: WebSocket, obj: unknown) => void;
+  boot: () => string;
+  build: () => string | null;
+}
+let hooks: Hooks | null = null;
+export function setTableHooks(h: Hooks): void { hooks = h; }
+
+const tables = new Map<string, Table>();
+const bySocket = new WeakMap<WebSocket, { table: Table; seat: number }>();
+
+export function getTable(code: string): Table | undefined { return tables.get(code.toUpperCase()); }
+export function tableOfSocket(ws: WebSocket): { table: Table; seat: number } | undefined { return bySocket.get(ws); }
+export function tableCount(): number { return tables.size; }
+
+const BOT_NAMES = ['Bot Ash', 'Bot Brine', 'Bot Cinder', 'Bot Dune', 'Bot Ember'];
+
+/** a fresh table waiting for players; `bots` seats are filled by bots at once */
+export function createTableRecord(opts: {
+  code: string; seed: number; size: number; bots: number; mode: GameMode; els?: Element[]; sequential?: boolean;
+}): Table {
+  const size = Math.max(TABLE_MIN, Math.min(TABLE_MAX, Math.floor(opts.size)));
+  const bots = Math.max(0, Math.min(size - 1, Math.floor(opts.bots)));
+  const t: Table = {
+    code: opts.code.toUpperCase(), seed: opts.seed, mode: opts.mode, ...(opts.els ? { els: opts.els } : {}),
+    sequential: !!opts.sequential, size, seats: [], host: 0, state: null, actions: [], snapshot: null, segKey: null,
+    lastActionAt: Date.now(), created: Date.now(),
+  };
+  for (let i = 0; i < bots; i++) t.seats.push(botSeat(i));
+  tables.set(t.code, t);
+  return t;
+}
+
+function botSeat(i: number): TableSeat {
+  return { name: BOT_NAMES[i % BOT_NAMES.length]!, user: null, socket: null, bot: true, fullControl: false, log: [], held: [] };
+}
+
+/** sit `ws` down (a new seat, or the seat this account already holds) and start when full */
+export function joinTable(t: Table, ws: WebSocket, name: string, user: string | null): number {
+  let seat = user ? t.seats.findIndex(s => !s.bot && s.user === user) : -1;
+  if (seat === -1) seat = t.seats.findIndex(s => !s.bot && !s.socket && !s.user && s.name === name);
+  if (seat === -1) {
+    if (t.state) throw new IllegalAction('that table has already started');
+    if (t.seats.length >= t.size) throw new IllegalAction('that table is full');
+    // humans sit before the bots, so the host is seat 0
+    const humans = t.seats.filter(s => !s.bot).length;
+    t.seats.splice(humans, 0, { name, user, socket: null, bot: false, fullControl: false, log: [], held: [] });
+    seat = humans;
+  }
+  const s = t.seats[seat]!;
+  s.socket = ws;
+  s.greeted = false;
+  bySocket.set(ws, { table: t, seat });
+  if (!t.state && t.seats.length === t.size) start(t);
+  else if (!t.state) pushLobby(t);
+  else pushAll(t, []);
+  return seat;
+}
+
+/** the host fills every empty seat with a bot and deals */
+export function startWithBots(t: Table): void {
+  if (t.state) return;
+  let i = t.seats.filter(s => s.bot).length;
+  while (t.seats.length < t.size) t.seats.push(botSeat(i++));
+  start(t);
+}
+
+function start(t: Table): void {
+  // bySocket keys are re-pointed: inserting humans before bots shifted seat numbers
+  t.seats.forEach((s, i) => { if (s.socket) bySocket.set(s.socket, { table: t, seat: i }); });
+  const r = createTable(t.seed, t.seats.map(s => s.name), t.mode, t.els, undefined, undefined,
+    t.sequential ? { sequential: true } : undefined);
+  t.state = r.state;
+  deliver(t, r.events, null);
+  settle(t);
+}
+
+export function tableSocketClosed(ws: WebSocket): void {
+  const at = bySocket.get(ws);
+  if (!at) return;
+  const s = at.table.seats[at.seat];
+  if (s && s.socket === ws) s.socket = null;
+  bySocket.delete(ws);
+  if (!at.table.state) pushLobby(at.table);
+}
+
+export function setFullControl(ws: WebSocket, on: boolean): void {
+  const at = bySocket.get(ws);
+  if (!at) return;
+  at.table.seats[at.seat]!.fullControl = on;
+  if (!on) settle(at.table);
+}
+
+/** a player's own action, from their socket */
+export function tableAction(ws: WebSocket, action: Action): void {
+  const at = bySocket.get(ws);
+  if (!at) throw new IllegalAction('join a table first');
+  const t = at.table;
+  if (!t.state) throw new IllegalAction('the table has not started');
+  if (action.seat !== at.seat) throw new IllegalAction(`you are seat ${at.seat}, not seat ${action.seat}`);
+  land(t, action);
+  settle(t);
+}
+
+function land(t: Table, action: Action): void {
+  const r = apply(t.state!, action);
+  t.state = r.state;
+  t.actions.push(action);
+  t.lastActionAt = Date.now();
+  deliver(t, r.events, action.seat);
+}
+
+/**
+ * Run everything nobody has to think about: forced actions, the fast
+ * defaults' passes for seats with nothing else to do, and the bots. Then
+ * push every seat its view.
+ */
+function settle(t: Table): void {
+  for (let step = 0; step < 2000 && t.state && t.state.phase !== 'gameover'; step++) {
+    const forced = forcedAction(t.state);
+    if (forced) { land(t, forced); continue; }
+    const auto = autoMove(t);
+    if (auto) { land(t, auto); continue; }
+    break;
+  }
+  pushAll(t, []);
+}
+
+/** the next move the table makes on a seat's behalf, or null to wait for a person */
+function autoMove(t: Table): Action | null {
+  const s = t.state!;
+  for (let seat = 0; seat < t.seats.length; seat++) {
+    if (s.players[seat]?.out) continue;
+    const legal = legalActions(s, seat).filter(a => a.type !== 'concede');
+    if (!legal.length) continue;
+    const ts = t.seats[seat]!;
+    if (ts.bot) return botMove(t, seat, legal);
+    // spec §12 fast defaults: nothing to do but pass, and not holding full control
+    if (!ts.fullControl && legal.length === 1) {
+      const only = legal[0]!;
+      if (only.type === 'passPriority' || only.type === 'doneHaste') return only;
+    }
+  }
+  return null;
+}
+
+let botRng = 0x9e3779b9;
+function rand(): number { botRng = (botRng * 1664525 + 1013904223) >>> 0; return botRng / 0x100000000; }
+function pick<T>(xs: T[]): T { return xs[Math.floor(rand() * xs.length)]!; }
+
+/**
+ * A deliberately simple player for filling seats while people try the
+ * format: it makes resources, deploys what it can, attacks the weakest
+ * neighbour about half the time, blocks at random and passes in battle.
+ */
+function botMove(t: Table, seat: Seat, legal: Action[]): Action {
+  const s = t.state!;
+  const of = (type: Action['type']) => legal.filter(a => a.type === type);
+  if (of('decide').length) return of('decide')[0]!;
+  if (of('draftCommit').length) return pick(of('draftCommit'));
+  if (of('bottomCards').length) return of('bottomCards')[0]!;
+  if (of('activateResource').length) return of('activateResource')[0]!;
+  const p = s.players[seat]!;
+  if (of('recycleForResource').length && p.resources.length < Math.min(8, s.turn + 2) && rand() < 0.7) {
+    return pick(of('recycleForResource'));
+  }
+  if (of('donePlanning').length) return of('donePlanning')[0]!;
+  if (of('doneHaste').length) return of('doneHaste')[0]!;
+  if (of('doneDeploying').length) {
+    const plays = of('playCard');
+    if (plays.length && rand() < 0.85) return pick(plays);
+    return of('doneDeploying')[0]!;
+  }
+  const intents = of('declareIntents') as Extract<Action, { type: 'declareIntents' }>[];
+  if (intents.length) {
+    const full = intents.filter(a => a.sends.length > 1 || (a.sends.length === 1 && intents.every(b => b.sends.length <= 1)));
+    if (!full.length || rand() < 0.45) return intents[0]!;
+    // the weakest neighbour
+    return full.slice().sort((a, b) => s.players[a.sends[0]!.to]!.life - s.players[b.sends[0]!.to]!.life)[0]!;
+  }
+  if (of('declareAttack').length) return of('declareAttack')[0]!;
+  if (of('declareBlocks').length) return pick(of('declareBlocks'));
+  if (of('passPriority').length) return of('passPriority')[0]!;
+  return legal[0]!;
+}
+
+/** which hidden step the table is in; a change of key is a barrier */
+function segOf(s: GameState): string | null {
+  return hiddenSegment(s);
+}
+
+/**
+ * Hand each seat the events it may see. In a hidden step (Casual) a seat sees
+ * its own events at once and everyone else's only at the barrier; outside one,
+ * everyone sees everything visible to them.
+ */
+function deliver(t: Table, events: EngineEvent[], actor: number | null): void {
+  const s = t.state!;
+  const key = segOf(s);
+  const opened = key !== null && key !== t.segKey;
+  const closed = t.segKey !== null && key !== t.segKey;
+  if (closed) {
+    for (const ts of t.seats) { ts.log.push(...linesFor(ts.held, t, t.seats.indexOf(ts))); ts.held = []; }
+    t.snapshot = null;
+  }
+  if (opened) t.snapshot = structuredClone(s);
+  t.segKey = key;
+  t.seats.forEach((ts, seat) => {
+    const mine = key !== null && actor !== null && actor !== seat ? [] : events;
+    if (key !== null && actor !== null && actor !== seat) ts.held.push(...events);
+    ts.log.push(...linesFor(mine, t, seat));
+  });
+}
+
+function linesFor(events: EngineEvent[], t: Table, seat: number): string[] {
+  const names = t.seats.map(s => s.name);
+  return events.filter(e => e.msg && visibleToSeat(e, seat)).map(e => redactEvent(e, seat, names).msg);
+}
+
+function pushLobby(t: Table): void {
+  t.seats.forEach((ts, seat) => {
+    if (!ts.socket) return;
+    hooks?.send(ts.socket, {
+      t: 'joined', room: t.code, seat, boot: hooks.boot(), build: hooks.build(),
+      waiting: lobbyInfo(t, seat), peers: t.seats.map(x => x.bot || !!x.socket), names: t.seats.map(x => x.name),
+    });
+  });
+}
+
+export function lobbyInfo(t: Table, seat: number): object {
+  return {
+    table: true, code: t.code, size: t.size, mode: t.mode, competitive: t.sequential,
+    seats: t.seats.map(s => ({ name: s.name, bot: s.bot, here: s.bot || !!s.socket })),
+    host: seat === t.host,
+  };
+}
+
+/** every human seat's view, legal actions and new log lines */
+function pushAll(t: Table, _events: EngineEvent[]): void {
+  if (!t.state) return;
+  t.seats.forEach((ts, seat) => {
+    if (!ts.socket || !hooks) return;
+    const body = {
+      view: viewFor(t.state!, seat, t.snapshot), legal: legalActions(t.state!, seat),
+      peers: t.seats.map(x => x.bot || !!x.socket), names: t.seats.map(x => x.name),
+      log: ts.log, table: { size: t.size, bots: t.seats.map(x => x.bot), code: t.code },
+    };
+    hooks.send(ts.socket, ts.greeted
+      ? { t: 'update', ...body }
+      : { t: 'joined', room: t.code, seat, boot: hooks.boot(), build: hooks.build(), ...body });
+    ts.greeted = true;
+  });
+}
+
+/** forget tables nobody has touched for `idleMs` (and every finished one an hour on) */
+export function sweepTables(now = Date.now(), idleMs = 2 * 3600_000): void {
+  for (const [code, t] of tables) {
+    const humansHere = t.seats.some(s => !s.bot && s.socket);
+    if (!humansHere && now - t.lastActionAt > idleMs) tables.delete(code);
+  }
+}

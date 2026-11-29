@@ -3,7 +3,7 @@
  * log (seed + actions = the whole game). No I/O here either.
  */
 import type { Action, CardName, Decision, EngineEvent, GameMode, GameRules, GameState, Seat, StateFrame } from './types.ts';
-import { apply, createGame, legalActions } from './apply.ts';
+import { apply, createGame, createTable, legalActions } from './apply.ts';
 import { E } from './engine.ts';
 
 export class Harness {
@@ -28,11 +28,13 @@ export class Harness {
 
   seed: number;
 
-  constructor(seed: number, names?: [string, string], mode?: GameMode, draftElements?: import('./types.ts').Element[], decks?: [CardName[], CardName[]], deal?: import('./draftdeal.ts').DraftDeal, lesson?: import('./lessondeal.ts').LessonDeal,
+  constructor(seed: number, names?: string[], mode?: GameMode, draftElements?: import('./types.ts').Element[], decks?: CardName[][], deal?: import('./draftdeal.ts').DraftDeal, lesson?: import('./lessondeal.ts').LessonDeal,
     /** Competitive Constructed (doc 22 §3.1): createGame's `rules` */
     rules?: GameRules) {
     this.seed = seed;
-    const r = createGame(seed, names, mode, draftElements, decks, deal, lesson, rules);
+    const r = names && names.length > 2
+      ? createTable(seed, names, mode, draftElements, decks, deal, rules)
+      : createGame(seed, names as [string, string] | undefined, mode, draftElements, decks as [CardName[], CardName[]] | undefined, deal, lesson, rules);
     this.state = r.state;
     this.absorb(r.events);
   }

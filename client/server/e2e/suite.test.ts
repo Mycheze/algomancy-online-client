@@ -68,6 +68,8 @@ const SUITE: { file: string; covers: string }[] = [
     covers: 'the M2 core: redaction as a running invariant on every pushed view, event redaction, seat authority, reconnect resync' },
   { file: 'test-new-features.ts',
     covers: 'join / rename / seat takeover / undo — and THE UZRG REPORT: the resource step is hidden and your undo survives the opponent acting' },
+  { file: 'test-table.ts',
+    covers: 'spec 27 multiplayer tables: create with bots, join by code, deal four seats, play to game over with placings; no hand or locked intents leak to another seat; no legal move refused' },
   { file: 'test-concede.ts',
     covers: 'CR 104.4 concede: a real Action, reaches the opponent, decides the game, is stamped into the saved room, refused when not yours; CR D8.5: the turn is stamped beside it and the post-game payload says the weight' },
   { file: 'test-concession.ts',

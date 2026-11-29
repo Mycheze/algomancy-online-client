@@ -113,6 +113,10 @@ import { collabRoutes, collabSocketClosed, collabSocketMessage } from './api-col
 import { cubeMatchEnded, reconcileCubes, setCubeHooks, sweepCubes } from './cube.ts';
 import { cubeCodeTaken, getCube, loadCubes } from './cube-store.ts';
 import { emit, since as eventsSince, BOOT_ID } from './hooks.ts';
+import {
+  createTableRecord, getTable, joinTable, setFullControl as setTableFullControl, setTableHooks, startWithBots,
+  tableAction, tableOfSocket, tableSocketClosed,
+} from './table.ts';
 import { CODE_ALPHABET } from './link.ts';
 import { deckForPlay, savedDeckNow } from './collection.ts';
 import { ACHIEVEMENTS } from './achievements.ts';
@@ -1418,6 +1422,49 @@ const CODE_MISS_LIMIT = 20;
 const CODE_MISS_WINDOW_MS = 10 * 60_000;
 const CODE_MISS_REFUSAL = 'too many unknown room codes from this address — wait a few minutes and try again';
 const conns = new WeakMap<WebSocket, Conn>();
+
+/**
+ * Spec 27: a multiplayer table answers on the room protocol. A `join` to a
+ * table's code, or one that creates a table, sits at the table; a socket at a
+ * table sends it its actions. True when the message was the table's.
+ */
+function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { t: string }): boolean {
+  const at = tableOfSocket(ws);
+  if (msg.t === 'join') {
+    const m = msg as { room?: unknown; name?: unknown; token?: unknown; mode?: unknown; table?: unknown; rules?: unknown };
+    const code = (typeof m.room === 'string' ? m.room : '').toUpperCase().trim();
+    const make = !code && m.table && typeof m.table === 'object' ? m.table as { size?: unknown; bots?: unknown } : null;
+    const existing = code ? getTable(code) : undefined;
+    if (!existing && !make) return false;
+    if (conns.has(ws)) { send(ws, { t: 'error', msg: 'you are already in a game on this connection' }); return true; }
+    const who = accountForToken(typeof m.token === 'string' ? m.token : undefined);
+    const name = who?.username ?? (typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 24) : 'Player');
+    let table = existing;
+    if (!table) {
+      const mode = m.mode === 'draft' ? 'draft' as const : 'shared' as const;
+      table = createTableRecord({
+        code: freshRoomCode(), seed: randomInt(2 ** 31), size: Number(make!.size) || 4,
+        bots: Number(make!.bots) || 0, mode, sequential: m.rules === 'competitive',
+      });
+      console.log(`[table] ${table.code}: ${table.size} seats, ${mode}, created by ${name}`);
+    }
+    try { joinTable(table, ws, name, who?.id ?? null); }
+    catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not join that table' }); }
+    return true;
+  }
+  if (!at) return false;
+  if (msg.t === 'table') { if (at.seat === at.table.host) startWithBots(at.table); return true; }
+  if (msg.t === 'fullcontrol') { setTableFullControl(ws, (msg as { on?: unknown }).on === true); return true; }
+  if (msg.t === 'action') {
+    try { tableAction(ws, (msg as { action?: unknown }).action as Action); }
+    catch (err) {
+      if (err instanceof IllegalAction) send(ws, { t: 'error', msg: err.message });
+      else { console.error('[table] apply error:', err); send(ws, { t: 'error', msg: 'internal error' }); }
+    }
+    return true;
+  }
+  return true;   // every other message is a two-player room's
+}
 /** each socket's address, off its upgrade request (addrOf) */
 const sockAddr = new WeakMap<WebSocket, string>();
 /** each seat's address as of its latest join; in memory only */
@@ -2458,7 +2505,8 @@ setMatchHooks({
 installLeagueMatchHooks([m => cubeMatchEnded(m)]);
 // docs/25: an event's code is never handed to a room (one code space), and
 // the controller's pushes go out through api-cube.ts's subscriber map
-setCodeTakenAlso(cubeCodeTaken);
+setCodeTakenAlso(code => cubeCodeTaken(code) || !!getTable(code));
+setTableHooks({ send: (ws, obj) => send(ws, obj as ServerMsg), boot: () => BOOT_ID, build: servedBuild });
 setCubeHooks({
   eventCode: () => freshRoomCode(),
   roomCode: () => { const c = freshRoomCode(); reserveRoomCode(c); return c; },
@@ -2653,6 +2701,7 @@ wss.on('connection', (ws, req) => {
     // the tag is checked; every other field is `unknown` until its branch checks it
     const msg = parseClientMsg(String(raw));
     if ('refused' in msg) return send(ws, { t: 'error', msg: msg.refused });
+    if (tableMessage(ws, msg)) return;
 
     /* ── BL-29: WATCH A LIVE ROOM ──────────────────────────────────────
      *
@@ -3536,12 +3585,16 @@ wss.on('connection', (ws, req) => {
       return send(ws, { t: 'amenderr', msg: 'unknown fix message' });
     }
 
+    // a table's own message from a socket at no table: nothing to do
+    if (msg.t === 'table') return;
+
     // parseClientMsg refused every other tag, so this is unreachable
     const unhandled: never = msg;
     return unhandled;
   });
 
   ws.on('close', () => {
+    tableSocketClosed(ws);
     // BL-29: a watcher leaving is not a seat leaving — no clock settles, no
     // presence changes, and the seats are told only so the audience count on
     // their screen stops being wrong.
