@@ -138,6 +138,13 @@ export function formationCandidates(s: GameState, seat: Seat): EntityId[] {
   const b = s.battle;
   if (!b || s.phase !== 'battle') return [];
   const mine = (e: Entity): boolean => e.controller === seat && !e.absent;
+  // CR 903.4: a free-for-all attacker forms up from the units they brought into this region
+  if (b.step === 'declare' && b.attackers) {
+    if (!b.attackers.includes(seat) || b.declared?.includes(seat)) return [];
+    return Object.values(s.entities)
+      .filter(e => e.kind === 'unit' && mine(e) && e.region === b.region && !e.allured)
+      .map(e => e.id).sort((x, y) => x - y);
+  }
   if (b.step === 'declare' && b.attacker === seat) {
     const from = attackFrom(s);
     return Object.values(s.entities)
@@ -220,6 +227,11 @@ export function attackFrom(s: GameState): number {
  */
 export function counterPool(s: GameState, seat: Seat): EntityId[] | null {
   const b = s.battle;
+  // CR 903.4: in a free-for-all region every unit you brought must form up, as a counterattack's must
+  if (s.phase === 'battle' && b?.attackers && b.step === 'declare') {
+    const pool = formationCandidates(s, seat);
+    return pool.length ? pool : null;
+  }
   if (s.phase !== 'battle' || !b || b.step !== 'declare' || b.round !== 2 || !b.attackerPool
     || b.attacker !== seat) return null;
   const pool = formationCandidates(s, seat);

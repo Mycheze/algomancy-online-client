@@ -124,6 +124,7 @@ import type {
   Action, ActivateVia, CachedCard, CardName, Decision, DecisionOption, EngineEvent, Entity, EntityId, EventType,
   GameState, Phase, ResourceKind, Seat, StackItem, TargetRef,
 } from '../engine/src/types.ts';
+import * as tbl from './table.ts';
 import * as acct from './account.ts';
 import { disputeAnswered, installReport, isReportOpen, openDispute, openReport, reportJustSent } from './report.ts';
 import { inboxListOpen, inboxUnread, installInbox, inviteOnArrival, onShareFriends, shareFriends } from './inbox.ts';
@@ -408,8 +409,15 @@ class NetBackend implements Backend {
     this.els = els;
     this.clock = clock;
     this.room = room;
+    // spec 27: `?room=new&table=4&bots=2` opens a new multiplayer table
+    const q = new URLSearchParams(location.search);
+    if (q.get('table') && room === 'NEW') {
+      this.tableReq = { size: Number(q.get('table')) || 4, bots: Number(q.get('bots') ?? 0) || 0 };
+    }
     this.connect();
   }
+  /** spec 27: this socket asks the server for a new table rather than a room */
+  tableReq: { size: number; bots: number } | null = null;
   /** Open the socket, and re-open it when it closes.
    *
    * ⚠ RECONNECT, DO NOT ASK FOR A REFRESH. The server restores every room
@@ -480,7 +488,8 @@ class NetBackend implements Backend {
     const token = acct.token();
     const card = sc.chosen();
     this.sendMsg({
-      t: 'join', room: this.room, seat: this.wantSeat, name,
+      t: 'join', room: this.tableReq ? '' : this.room, seat: this.wantSeat, name,
+      ...(this.tableReq ? { table: this.tableReq } : {}),
       ...(pick ? { pick: true } : {}),
       // accounts: the session token binds this seat to an account server-side,
       // which is what makes the game count toward your stats
@@ -796,7 +805,7 @@ class NetBackend implements Backend {
     // to a background tab (ui/tabalert.ts); the first join's own peers are not
     // an arrival, which is what `this.joined` rules out.
     const peers = 'peers' in m ? m.peers : undefined;
-    if (peers && this.joined && m.t !== 'watching' && !this.peers[other(this.seat)] && peers[other(this.seat)]) {
+    if (peers && peers.length === 2 && this.joined && m.t !== 'watching' && !this.peers[other(this.seat)] && peers[other(this.seat)]) {
       alertTab('Your opponent is here');
     }
     if (peers) this.peers = peers;
@@ -852,6 +861,12 @@ class NetBackend implements Backend {
         render(); return;
       }
       this.joined = true; this.seat = m.seat!;
+      if (this.tableReq && m.room) {
+        // the table exists now: later joins (a reconnect) sit at it by its code
+        this.tableReq = null;
+        this.room = m.room;
+        history.replaceState(null, '', `?room=${encodeURIComponent(m.room)}`);
+      }
       if (m.both) this.both = true;   // CR D2.1 — latched: a room does not stop having two seats
       this.wantSeat = m.seat!;   // reconnect/deck-rejoin keeps this seat
       if (m.waiting) { this.waiting = m.waiting; this.peers = m.peers ?? [false, false]; uiError = ''; render(); return; }
@@ -1600,12 +1615,18 @@ function rememberStack(): void {
  * seat of its own: one showing both seats shows everything and has no wait
  * banner to explain.
  */
+/** spec 27: the opponent this screen means — the other seat in a two-player
+ * game; at a table, the player whose board is in focus */
+function foe(seat: Seat = NET?.seat ?? 0): Seat {
+  return NET && h?.state && tbl.isTableGame(h.state) ? tbl.tableFocus(h.state, NET.seat) : other(seat);
+}
+
 let castWatch: CastWatch | null = null;
 
 /** Fold one arriving view into the cast watch. `quiet` — the update carried no
  * log line — is the honesty gate; see ui/inspect.ts watchCast. */
 function noteCast(state: GameState, mySeat: Seat, quiet: boolean): void {
-  castWatch = watchCast(castWatch, state, other(mySeat), quiet);
+  castWatch = watchCast(castWatch, state, state.players.length > 2 ? foe(mySeat) : other(mySeat), quiet);
 }
 
 /** beats parked behind the deploy-end reveal overlay (see NetBackend.onMsg) */
@@ -1885,7 +1906,7 @@ function presenceHtml(): string {
   // connected" is a claim about a SESSION, and a replay has none while a
   // ?demo board never had one.
   if (!liveSession) return '';
-  const on = NET.peers[other(NET.seat)];
+  const on = NET.peers[foe()];
   // board round 8: on the toolbar the dot alone, on the room icon — and
   // "offline" in words under it, because that one must not be missed
   if (NET.spectating) return '';
@@ -4060,6 +4081,7 @@ function inFormationIds(): Set<EntityId> {
  * it is THIS seat building it (ui/battle.ts counterPool); else null */
 function myCounterPool(): EntityId[] | null {
   const b = h.state.battle;
+  if (b?.attackers && NET) return counterPool(h.state, NET.seat);   // spec 27: my lane of a shared region
   if (!b || (!bothSeats() && b.attacker !== NET?.seat)) return null;
   return counterPool(h.state, b.attacker);
 }
@@ -4277,7 +4299,7 @@ function regionParts(p: Seat, opts: { omitHand?: boolean } = {}): RegionParts {
   // real `cardHtml` scans, so hovering one previews it and right-clicking
   // opens the inspector, and a left-click that deleted the card would make
   // looking at it the same gesture as losing it.
-  const seen = NET && p === other(NET.seat) ? s.seenHand?.[NET.seat] : null;
+  const seen = NET && p === foe() ? s.seenHand?.[NET.seat] : null;
   const sv = seenHandView(seen, seenDrop);
   // CT-174/#156: the head is the same in both states, and "✕ dismiss" is the
   // ONLY thing that can take the aid off the screen. Crossing off the last
@@ -5345,13 +5367,14 @@ function askJudge(question: string): void {
  * line when the viewer is the attacker, above it otherwise (and always above
  * with both seats). See battleHtml's `flip`. */
 function attackerBelow(b: NonNullable<GameState['battle']>): boolean {
+  if (b.attackers && NET) return b.defender !== NET.seat;   // spec 27: the defender is far unless it is you
   return NET ? NET.seat === b.attacker : false;
 }
 
 function battleHtml(opts: { sendApart?: boolean } = {}): string {
   const b = h.state.battle;
   if (!b) return '';
-  const A = h.state.players[b.attacker]!.name, D = h.state.players[b.defender]!.name;
+  const A = (b.attackers ?? [b.attacker]).map(x => h.state.players[x]!.name).join(' and '), D = h.state.players[b.defender]!.name;
 
   /* table orientation: YOUR units sit BELOW the vs-line, the opponent's above
    * (with a seat of your own; both-seats keeps attacker-on-top). Default layout has the
@@ -5371,7 +5394,10 @@ function battleHtml(opts: { sendApart?: boolean } = {}): string {
   if (b.step === 'declare') {
     // the seat that is NOT declaring watches it happen (playtest 2026-08-20:
     // "it'd be cool to see their thought process… live")
-    if (!bothSeats() && b.attacker !== NET!.seat) return watchingHtml(A, 'is choosing an attack', flip);
+    const myTurn = b.attackers ? b.attackers.includes(NET!.seat) && !b.declared?.includes(NET!.seat) : b.attacker === NET!.seat;
+    if (!bothSeats() && !myTurn) {
+      return watchingHtml(A, b.attackers ? (b.attackers.includes(NET!.seat) ? 'set their formations — yours is set' : 'set their formations') : 'is choosing an attack', flip);
+    }
     // CT-192 (report #179): a counterattack is built from a known set of sent
     // units, so every column they could fill is drawn up front, both rows
     // each — not the columns built so far and one more.
@@ -5496,10 +5522,13 @@ function battleHtml(opts: { sendApart?: boolean } = {}): string {
     const blockedEmpty = b.step !== 'blocks' && Object.hasOwn(b.blocks, ci);
     const blkSide = blkDrop ? blockBuild + fsSlot(blkDrop)
       : (blockBuild || ghostSlotHtml(blockedEmpty ? 'blockgone' : 'through'));
+    const owner = b.colOwner?.[ci];
+    const lane = owner !== undefined && b.colOwner!.length && new Set(b.colOwner).size > 1
+      ? `${esc(h.state.players[owner]!.name)} · ` : '';
     return battleColHtml({
-      label: `column ${ci + 1}${sideCol ? ' · side-block' : ''}`, flip, atk: atkSide, blk: blkSide,
+      label: `${lane}column ${ci + 1}${sideCol ? ' · side-block' : ''}`, flip, atk: atkSide, blk: blkSide,
       blkPending: watchingBlocks && !!NET?.building?.cols[ci]?.length,
-      sides: { atk: b.attacker, blk: b.defender },
+      sides: { atk: owner ?? b.attacker, blk: b.defender },
     });
   }).join('');
   /* CR 606.4 — SIDE-BLOCKS, while blocks are being built. The Manual: "Units may
@@ -5648,7 +5677,7 @@ function sendEntHtml(id: EntityId): string {
  */
 function counterSendHtml(): string {
   const b = h.state.battle;
-  if (!b || b.step !== 'blocks' || b.round !== 1) return '';
+  if (!b || b.step !== 'blocks' || b.round !== 1 || b.attackers) return '';   // CR 903.2: no counterattack in FFA
   if (bothSeats() || b.defender === NET?.seat) {
     return `<div class="lsend"><div class="zone lsendrow">${ui.send.map(sendEntHtml).join('')}
         <div class="slot lsendslot${ui.carrying ? ' open' : ''}" data-act="sendslot" title="send a unit here to counterattack — it arrives next round">send to counterattack</div></div></div>`;
@@ -6478,7 +6507,7 @@ function decisionBarHtml(dec: Decision, err: string): string {
 /** The prompt bar while a playback runs: whose step, which frame, what it did,
  * and the way out. Text first — the board is doing the showing. */
 function playbackBarHtml(p: Playback): string {
-  const opp = NET ? h.state.players[other(NET.seat)]?.name ?? 'Your opponent' : 'Your opponent';
+  const opp = NET ? h.state.players[foe()]?.name ?? 'Your opponent' : 'Your opponent';
   const what = p.kind === 'tail'
     ? (p.step === 'deploy' ? 'End of turn' : 'End of the haste step')
     : `${opp}'s ${p.step === 'haste' ? 'haste step' : 'deployment'}`;
@@ -6505,6 +6534,16 @@ function promptHtml(): string {
   if (playbackNow) return playbackBarHtml(playbackNow);
   const s = h.state;
   const err = uiError ? `<span style="color:var(--danger)"> ✗ ${esc(uiError)}</span>` : '';
+  // spec 27: the free-for-all attack declaration (CR 905.2)
+  if (NET && tbl.isTableGame(s) && s.phase === 'battle' && s.intents) {
+    const wait = tbl.deciding(s, NET.seat);
+    const waitTxt = wait.length ? ` Waiting on ${wait.map(esc).join(', ')}.` : '';
+    if (tbl.intentsOpen(s, NET.seat)) {
+      return `<div class="promptbar"><span><b>Declare attacks</b> · hidden until everyone locks. ${tbl.intentsSummary(s, NET.seat)}${err}</span>
+        <button class="primary" data-btn="tlock">Lock attacks</button></div>`;
+    }
+    return `<div class="promptbar"><span><b>Attacks locked.</b>${waitTxt} Everything is revealed when the last player locks.${err}</span></div>`;
+  }
   // playtest: an irreversible activation that will not stop to ask for a
   // target asks here instead. Takes precedence over every other prompt — it is
   // a modal question about something you already clicked.
@@ -6558,7 +6597,7 @@ function promptHtml(): string {
   // exactly the room the transport wants.
   if (replayActive()) return '';
   if (NET && !s.decision && !NET.legal.length) {   // gameover returned above
-    const opp = s.players[other(NET.seat)]!.name;
+    const opp = tbl.isTableGame(s) ? tbl.waitingOn(s, NET.seat).join(', ') || 'the table' : s.players[foe()]!.name;
     // CR D6.3: WHY you are waiting, when the state can say. `resolving` names the
     // effect outright; the cast watch reports only what it observed. Both live
     // in ui/inspect.ts (waitingNote), which is where the judgement is tested.
@@ -6619,14 +6658,15 @@ function phaseBarHtml(err: string): string {
     const mine =
       (s.phase === 'planning' && s.hasteDone) ? !s.hasteDone[seat] :
       (s.phase === 'planning') ? !s.planningDone[seat] :
+      (s.phase === 'battle' && b?.step === 'declare' && b.attackers) ? b.attackers.includes(seat) && !b.declared?.includes(seat) :
       (s.phase === 'battle' && b?.step === 'declare') ? b.attacker === seat :
       (s.phase === 'battle' && b?.step === 'blocks') ? b.defender === seat :
       (s.phase === 'battle') ? s.priority === seat :
       (s.phase === 'deploy') ? !!s.deployDone && !s.deployDone[seat] : false;
     if (!mine) {
-      const note = NET.peers[other(seat)] ? '' : ' <span style="color:var(--dim)">(not connected yet)</span>';
+      const note = NET.peers[foe(seat)] ? '' : ' <span style="color:var(--dim)">(not connected yet)</span>';
       // the owner, 2026-09-28: few words — who, and (for deploy) at what
-      const opp = esc(s.players[other(seat)]!.name);
+      const opp = tbl.isTableGame(s) ? tbl.waitingOn(s, seat).map(esc).join(', ') || 'the table' : esc(s.players[foe(seat)]!.name);
       const flavor = s.phase === 'deploy'
         ? `Waiting for ${opp} to deploy`
         : `Waiting for ${opp}…`;
@@ -7574,7 +7614,7 @@ function toolClocksHtml(): string {
     return `<span class="${cls}" data-clkseat="${seat}" data-short="1">${fmtClockShort(ms)}</span>`;
   };
   return `<div class="tbclocks" data-tip="clocks" data-btn="infotip" aria-label="chess clocks">${
-    cell(other(NET.seat), 'opp')}${cell(NET.seat, 'you')}</div>`;
+    cell(foe(), 'opp')}${cell(NET.seat, 'you')}</div>`;
 }
 
 /** an info tip of the toolbar's (ui/infotip.ts): the room, the game's
@@ -7584,7 +7624,7 @@ function toolTipHtml(kind: string): string | null {
   const line = (t: string, cls = ''): string => `<div class="tipline${cls ? ` ${cls}` : ''}">${t}</div>`;
   if (kind === 'room') {
     const st = roomStatus();
-    const on = NET.peers[other(NET.seat)];
+    const on = NET.peers[foe()];
     return `<div class="tiphead">${st.icon} ${esc(st.label)}</div>${
       NET.spectating && !replayActive() ? line('you can see both hands', 'dim') : ''}${
       NET.watchers && !replayActive() && !NET.spectating ? line(`👁 ${NET.watchers} watching — they see both hands`) : ''}${
@@ -7602,7 +7642,7 @@ function toolTipHtml(kind: string): string | null {
     const row = (seat: Seat, who: string): string =>
       `<tr${clockSnap!.running[seat] ? ' class="tiprun"' : ''}><th>${who}</th><td>${fmtClock(clockDisplayMs(seat))}</td></tr>`;
     return `<div class="tiphead">⏱ chess clocks</div><table class="tiptab"><tbody>${
-      row(other(NET.seat), esc(h.state.players[other(NET.seat)]!.name))}${row(NET.seat, NET.spectating ? esc(h.state.players[NET.seat]!.name) : 'you')}</tbody></table>`;
+      row(foe(), esc(h.state.players[foe()]!.name))}${row(NET.seat, NET.spectating ? esc(h.state.players[NET.seat]!.name) : 'you')}</tbody></table>`;
   }
   return null;
 }
@@ -7677,7 +7717,7 @@ function phaseCaption(): string {
  * Never on a finished game — there is nothing left to invite anybody to, and
  * the post-game screen is what that room is for now. */
 function shareBannerHtml(): string {
-  if (!NET || NET.peers[other(NET.seat)]) return '';
+  if (!NET || NET.peers.length > 2 || NET.peers[other(NET.seat)]) return '';
   // CT-148/CR D7.5: paintLive() computes this from flushPace(), which is the
   // first line of the 'error' handler — so it runs on the CONNECTING screen
   // and in the waiting room, where NetBackend.state is still null. The throw
@@ -8101,8 +8141,10 @@ function renderNow(): boolean {
   // CT-124: the log itself is built by logPanelHtml(), and only when the modal
   // that now holds it is open. Nothing here computes it any more.
   // in network mode keep MY seat at the bottom (opponent on top)
-  const topSeat: Seat = NET ? other(NET.seat) : 1;
+  const tableGame = tbl.isTableGame(h.state);
+  const topSeat: Seat = tableGame ? tbl.tableFocus(h.state, NET ? NET.seat : 0) : NET ? other(NET.seat) : 1;
   const botSeat: Seat = NET ? NET.seat : 0;
+  const declaring = tableGame && tbl.intentsOpen(h.state, botSeat);
   // BL-29/BL-38: never to somebody with no seat. A spectator and a replay
   // can click nothing in the game, and an undo button is the one
   // control on this rail that would have tried to change the game.
@@ -8126,7 +8168,8 @@ function renderNow(): boolean {
         ${chrun.currentRun() ? chrun.meterHtml(chrun.currentRun()!) : ''}
         <div class="liveslot" id="shareslot"></div>
       </div>
-      ${lboardHtml(topSeat, botSeat)}
+      ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat) : ''}
+      ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true })) : lboardHtml(topSeat, botSeat)}
     </div>
     <!-- iPad, 2026-09-05: the "what to do next" bar — Pass, Confirm, every
          decision — sits at the BOTTOM of the table's column, its own grid row
@@ -9504,6 +9547,7 @@ function renderWaiting(): void {
   if (dk.screen() || tt.screen()) return;
   dropBaselines();
   $app.classList.remove('board');
+  if (tbl.isTableLobby(NET!.waiting)) { $app.innerHTML = tbl.tableLobbyHtml(NET!.waiting); return; }
   paintWaiting($app, NET!, uiError, renderWaiting);
 }
 
@@ -10352,6 +10396,26 @@ function confirmActivation(): void {
       abilityIndex: a.abilityIndex, ...(a.via ? { via: a.via } : {}) });
   }
 }
+/** spec 27: the multiplayer board's own buttons; true when this took the click */
+function tableButton(btn: HTMLElement): boolean {
+  const b = btn.dataset['btn'];
+  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tsend', 'tdrop', 'tlock', 'tfill'].includes(b)) return false;
+  if (b === 'tfill') { NET?.sendMsg({ t: 'table', op: 'fill' }); return true; }
+  if (!NET || !h.state) return true;
+  const me = NET.seat;
+  if (b === 'tfocus') { tbl.pickFocus(Number(btn.dataset['p'])); render(); return true; }
+  if (b === 'tcarry') { tbl.carry(Number(btn.dataset['id'])); render(); return true; }
+  if (b === 'tsend') { tbl.setIntent(h.state, me, Number(btn.dataset['id']), Number(btn.dataset['to'])); render(); return true; }
+  if (b === 'tdrop') {
+    const id = tbl.carried();
+    if (id !== null) tbl.setIntent(h.state, me, id, Number(btn.dataset['to']));
+    render();
+    return true;
+  }
+  if (b === 'tlock') { act(tbl.intentsAction(h.state, me)); return true; }
+  return true;
+}
+
 /** a click while the bar is up; true when this took it */
 function actBarClick(target: HTMLElement): boolean {
   if (!actBarUp()) return false;
@@ -11144,6 +11208,7 @@ function matchActions(): mt.MatchActions {
 }
 
 function handleButton(btn: HTMLElement, e: MouseEvent): void {
+  if (tableButton(btn)) return;
   // Pages with no other way in (owner, 2026-10-04: an installed web app has no
   // address bar, so every page must be reachable by a button). The profile
   // offers both; the home header offers the league while one is visible.
@@ -11837,6 +11902,38 @@ function applyMod(m: NonNullable<UiState['modding']>, host: ModHost, e: MouseEve
  * it cannot be replayed from one — and then served as a single frame. The
  * Harness never reaches the backend slot.
  */
+/** spec 27: `?demo=ffa` — four seats, Bo and Dee both attacking seat 0's region,
+ * at the block step, so the shared-region board can be looked at without a server */
+function demoFfa(): void {
+  const hh = new Harness(11, ['You', 'Bo', 'Cy', 'Dee']);
+  resetUi();
+  const allDone = (): void => {
+    for (const p of hh.state.players) if (hh.state.phase === 'planning' && !hh.state.planningDone[p.seat]) hh.do({ type: 'donePlanning', seat: p.seat });
+    for (const p of hh.state.players) if (hh.state.phase === 'planning' && hh.state.hasteDone && !hh.state.hasteDone[p.seat]) hh.do({ type: 'doneHaste', seat: p.seat });
+  };
+  allDone();
+  for (const p of hh.state.players) if (hh.state.intents?.[p.seat] === null) hh.do({ type: 'declareIntents', seat: p.seat, sends: [] });
+  const e = new E(hh.state);
+  const sp = (seat: Seat, n: string): number => e.spawnUnit(seat, n, e.homeRegion(seat)).id;
+  sp(0, 'The Foretold'); sp(0, 'Crumbling Ancient'); sp(0, 'Slink');
+  const bo = [sp(1, 'Ambling Mountaintop'), sp(1, 'Bumblecrab')];
+  const dee = [sp(3, 'Carapace Devourer'), sp(3, 'Tidal Menace'), sp(3, 'Resonant Form')];
+  sp(2, 'Whispering Mantid');
+  e.settle();
+  hh.state = e.s;
+  while (hh.state.phase === 'deploy') hh.do({ type: 'doneDeploying', seat: hh.state.deployDone!.findIndex(d => !d) as Seat });
+  hh.state.initiative = 2;
+  allDone();
+  hh.do({ type: 'declareIntents', seat: 1, sends: bo.map(id => ({ id, to: 0 })) });
+  hh.do({ type: 'declareIntents', seat: 3, sends: dee.map(id => ({ id, to: 0 })) });
+  hh.do({ type: 'declareIntents', seat: 2, sends: [] });
+  hh.do({ type: 'declareIntents', seat: 0, sends: [] });
+  hh.do({ type: 'declareAttack', seat: 3, columns: [[dee[0]!, dee[2]!], [dee[1]!]] });
+  hh.do({ type: 'declareAttack', seat: 1, columns: [[bo[0]!], [bo[1]!]] });
+  while (hh.state.battle?.step === 'attackWindow') hh.do({ type: 'passPriority', seat: hh.state.priority! });
+  serveStaticBoard(hh.state, hh.log);
+}
+
 function demoBattle(): void {
   // the ONE Harness left in the browser client, local to this function and
   // never reachable from the backend slot
@@ -12769,6 +12866,9 @@ if (params.has('room') && params.get('room')!.trim()) {
     });
     rs.seek(staged.opens);
   }
+} else if (params.get('demo') === 'ffa') {
+  demoFfa();
+  render();
 } else if (params.has('demo')) {
   demoBattle();
   render();

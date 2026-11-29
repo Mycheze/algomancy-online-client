@@ -236,7 +236,12 @@ function botMove(t: Table, seat: Seat, legal: Action[]): Action {
     // the weakest neighbour
     return full.slice().sort((a, b) => s.players[a.sends[0]!.to]!.life - s.players[b.sends[0]!.to]!.life)[0]!;
   }
-  if (of('declareAttack').length) return of('declareAttack')[0]!;
+  const attacks = of('declareAttack') as Extract<Action, { type: 'declareAttack' }>[];
+  if (attacks.length) {
+    // a shared region's formation must hold everything brought; at two players, attack most turns
+    const widest = attacks.slice().sort((x, y) => y.columns.length - x.columns.length)[0]!;
+    return s.battle?.attackers || rand() < 0.65 ? widest : attacks[0]!;
+  }
   if (of('declareBlocks').length) return pick(of('declareBlocks'));
   if (of('passPriority').length) return of('passPriority')[0]!;
   return legal[0]!;

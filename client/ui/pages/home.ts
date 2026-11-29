@@ -218,6 +218,9 @@ let homeMore = false;
  * room is "Host a Cube draft". Module state, not remembered — Standard and
  * Beginner are the custom rules' own (customrulespanel.ts keeps them). */
 let homeCube = false;
+/** spec 27: Alternate modes is on Free-for-all — a table of 3 or 4, bots filling
+ * any seats nobody takes. Module state, not remembered. */
+let homeFfa: { players: number; bots: number } | null = null;
 
 /** what paintHome draws of the pick (HomeState's `els` and `fixedOpen`) */
 export const homePick = (): { els: readonly string[]; fixedOpen: boolean } => ({ els: homeEls, fixedOpen: homeFixedTrio });
@@ -291,6 +294,8 @@ export interface HomeView {
     more?: boolean;
     /** Alternate modes is on Cube draft (absent: off) */
     cube?: boolean;
+    /** Alternate modes is on Free-for-all (absent: off) */
+    ffa?: { players: number; bots: number };
   };
   /** the clock picker for the tab that is showing — Competitive's is the
    * match clock (`mode: 'competitive'`, its own setting) */
@@ -377,7 +382,7 @@ export function homeView(st: HomeState): HomeView {
     draft: {
       k, els: st.els, fixedOpen: st.fixedOpen, setCount: crp.setCount(),
       fixedError: fixedVerdict.error, customError: customVerdict.error, custom: !!customVerdict.rules,
-      rules: rulesView, more: homeMore, cube: homeCube,
+      rules: rulesView, more: homeMore, cube: homeCube, ...(homeFfa ? { ffa: { ...homeFfa } } : {}),
     },
     clock: clockPickView(mode === 'constructed' && homeIsMatch({ format: homeFormat(), competitive: ccView }) ? 'competitive' : mode),
     error: st.error,
@@ -506,17 +511,19 @@ function moreHtml(d: HomeView['draft']): string {
 /** Alternate modes: Standard | Beginner (the custom rules' cr-beginner, as the
  * Mode row was) | Cube draft (home-cube), with my cube events' count */
 function altModesHtml(v: HomeView): string {
-  const d = v.draft, r = d.rules, cubeOn = !!d.cube, n = v.badges.cube ?? 0;
+  const d = v.draft, r = d.rules, cubeOn = !!d.cube, ffaOn = !!d.ffa, n = v.badges.cube ?? 0;
   const control = segmented({
     ariaLabel: 'Alternate modes', size: 'sm',
     options: [
-      { label: 'Standard', value: 'standard', on: !cubeOn && !r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '0' },
+      { label: 'Standard', value: 'standard', on: !cubeOn && !ffaOn && !r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '0' },
         title: r.beginner ? 'back to the standard game' : 'the full game' },
-      { label: 'Beginner', value: 'beginner', on: !cubeOn && r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '1' },
+      { label: 'Beginner', value: 'beginner', on: !cubeOn && !ffaOn && r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '1' },
         title: 'the rulebook’s Quick Start: two elements (Fire + Wood suggested), simple cards only, packs of 5' },
       // my cube events' count rides on the option, as text (a segmented option's label is text)
       { label: n > 0 ? `Cube draft · ${n}` : 'Cube draft', value: 'cube', on: cubeOn, dataBtn: 'home-cube',
         title: n > 0 ? `draft with a group, then play a tournament · ${n} of your events` : 'draft with a group, then play a tournament' },
+      { label: 'Free-for-all', value: 'ffa', on: ffaOn, dataBtn: 'home-ffa',
+        title: 'a live draft for three or four players, everyone for themselves; bots fill the empty seats' },
     ],
   });
   return row('Alternate modes', `<div class="homemode">${control}${!cubeOn && r.beginner ? `<span class="homemodehint">${esc(BEGINNER_HINT)}</span>` : ''}</div>`);
@@ -542,6 +549,16 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
     }) + (d.fixedOpen ? elementPickHtml(d) : '')))
     + altModesHtml(v)
     + set(moreHtml(d) + poolLineHtml(r));
+  if (d.ffa) {
+    const f = d.ffa;
+    const pick = (label: string, key: 'players' | 'bots', values: number[]): string => row(label, segmented({
+      ariaLabel: label, size: 'sm',
+      options: values.map(x => ({ label: String(x), value: String(x), on: f[key] === x, dataBtn: 'home-ffa-set', attrs: { [`data-${key}`]: String(x) } })),
+    }));
+    const ffaRows = rulesRow(v) + altModesHtml(v) + pick('Players', 'players', [3, 4])
+      + pick('Bots', 'bots', Array.from({ length: f.players }, (_, i) => i));
+    return { rows: ffaRows, go: create(f.bots === f.players - 1 ? 'Play against bots' : 'Open a free-for-all table', { dataBtn: 'home-ffa-go', attrs: { ...rules } }) };
+  }
   if (d.cube) {
     return { rows, go: create('Host a Cube draft', { dataBtn: 'home-cube-host', title: 'draft with a group, then play a tournament' }) };
   }
@@ -958,7 +975,7 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
     // go back to being chosen in the room
     if (b === 'cr-beginner' && btn.dataset['on'] !== '1' && wasBeginner) homeFixedTrio = false;
     // Standard and Beginner share Alternate modes with Cube draft: either one leaves it
-    if (b === 'cr-beginner') homeCube = false;
+    if (b === 'cr-beginner') { homeCube = false; homeFfa = null; }
     renderHome();
     return true;
   }
@@ -971,7 +988,19 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
   if (b === 'home-sheet-close') { closeHomeSheet(); renderHome(); return true; }
   // the Draft tab's More settings, and Alternate modes' Cube draft (owner, 2026-11-14)
   if (b === 'home-more') { homeMore = !homeMore; renderHome(); return true; }
-  if (b === 'home-cube') { homeCube = true; renderHome(); return true; }
+  if (b === 'home-cube') { homeCube = true; homeFfa = null; renderHome(); return true; }
+  if (b === 'home-ffa') { homeCube = false; homeFfa = homeFfa ?? { players: 4, bots: 3 }; renderHome(); return true; }
+  if (b === 'home-ffa-set' && homeFfa) {
+    const players = Number(btn.dataset['players'] ?? homeFfa.players), bots = Number(btn.dataset['bots'] ?? homeFfa.bots);
+    homeFfa = { players, bots: Math.min(bots, players - 1) };
+    renderHome();
+    return true;
+  }
+  if (b === 'home-ffa-go' && homeFfa) {
+    const rules = btn.dataset['rules'] === 'competitive' ? '&rules=competitive' : '';
+    location.href = `/?room=new&table=${homeFfa.players}&bots=${homeFfa.bots}&mode=draft${rules}`;
+    return true;
+  }
   if (b === 'home-cube-host') {
     // the cube page, straight onto its New event form; signed out it says to
     // sign in first (its list does), so there is no form to open

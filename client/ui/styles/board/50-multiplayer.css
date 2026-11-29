@@ -1,0 +1,76 @@
+/* spec 27: the multiplayer board (ui/table.ts). Seats 2 and 3 get region
+   colours beside gold and green, the seat strip collapses the players not in
+   focus to one line each, the intents board turns the top half into your two
+   neighbours' regions, and the table lobby. */
+:root { --rgn2: #5fa8e8; --rgn2-tint: rgba(95, 168, 232, .10);
+  --rgn3: #e0709a; --rgn3-tint: rgba(224, 112, 154, .10); }
+.lback.rc2, #app.board.v2 > .ltail.rc2 { background: var(--rgn2-tint); }
+.lback.rc3, #app.board.v2 > .ltail.rc3 { background: var(--rgn3-tint); }
+.lring.rc2 path { stroke: var(--rgn2); filter: drop-shadow(0 0 4px rgba(95, 168, 232, .45)); }
+.lring.rc3 path { stroke: var(--rgn3); filter: drop-shadow(0 0 4px rgba(224, 112, 154, .45)); }
+#app.stackfree[data-ring="2"] .stackboard.live { border-color: var(--rgn2); }
+#app.stackfree[data-ring="3"] .stackboard.live { border-color: var(--rgn3); }
+
+.rc0 { --seat: var(--rgn0); } .rc1 { --seat: var(--rgn1); }
+.rc2 { --seat: var(--rgn2); } .rc3 { --seat: var(--rgn3); }
+
+/* ── the seat strip: one line per other player ─────────────────────── */
+.mpstrip { display: flex; gap: var(--space-2); padding: 0 0 var(--space-2); flex: 0 0 auto; min-width: 0; }
+.mpseat {
+  flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: var(--space-3);
+  height: 36px; padding: 0 var(--space-4); border-radius: var(--radius-lg);
+  border: 1.5px solid color-mix(in srgb, var(--seat) 55%, transparent);
+  background: color-mix(in srgb, var(--seat) 9%, var(--color-bg));
+  color: var(--color-text); font: inherit; font-size: var(--text-12); cursor: pointer; white-space: nowrap; overflow: hidden;
+}
+.mpseat.on { box-shadow: 0 0 0 2px var(--seat); background: color-mix(in srgb, var(--seat) 18%, var(--color-bg)); }
+.mpseat.gone { opacity: .5; border-style: dashed; cursor: default; }
+.mpdot { width: 10px; height: 10px; border-radius: 50%; background: var(--seat); flex: 0 0 auto; }
+.mpname { font-weight: 700; font-size: var(--text-14); }
+.mpwhere { color: var(--seat); font-size: var(--text-11); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.mpip { font-size: var(--text-11); font-weight: 700; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-text-on-accent); }
+.mplife { font-weight: 700; font-variant-numeric: tabular-nums; }
+.mpcount { color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mpst { margin-left: auto; font-size: var(--text-11); font-weight: 700; padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid var(--color-border); color: var(--color-text-muted); }
+.mpst.done { background: var(--glow); color: #0f2a12; border-color: var(--glow); }
+.mpst.lock { background: var(--color-link); color: var(--color-text-on-accent); border-color: var(--color-link); }
+.mpst.pri { background: var(--color-accent); color: var(--color-text-on-accent); border-color: var(--color-accent); }
+.mpst.out, .mpst.quiet { border-style: dashed; }
+
+/* ── declaring attacks: the neighbours' regions take your units ────── */
+.mpintents { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.mpzones { flex: 1 1 55%; min-height: 0; display: flex; gap: var(--space-3); }
+.mpzone, .mphome {
+  flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); overflow: hidden;
+  border: 2px dashed color-mix(in srgb, var(--seat) 75%, transparent);
+  background: color-mix(in srgb, var(--seat) 10%, var(--color-bg));
+}
+.mphome { flex: 1 1 45%; border-style: solid; }
+.mpzone.armed, .mphome.armed { cursor: copy; box-shadow: 0 0 0 2px var(--glow); }
+.mpzonehead { display: flex; align-items: baseline; gap: var(--space-4); font-size: var(--text-14); }
+.mpzonemeta { color: var(--color-text-muted); font-size: var(--text-12); }
+.mptheirs { display: flex; flex-wrap: wrap; gap: var(--space-1); --cw: 46px; opacity: .85; }
+.mpmini .card { --cw: 46px; }
+.mpsent { display: flex; flex-wrap: wrap; gap: var(--space-4); align-content: flex-start; --cw: 70px; }
+.mpunit { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); cursor: grab; }
+.mpunit.carrying .card { outline: 3px dashed var(--sel, #7fc0ff); outline-offset: 2px; }
+.mparrows { display: flex; gap: 2px; }
+.mparrow {
+  min-width: 24px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: rgba(12, 5, 18, .55);
+  color: var(--color-text-muted); font-size: var(--text-11); font-weight: 800; cursor: pointer;
+}
+.mparrow.on { background: var(--color-text); color: var(--color-text-on-accent); border-color: var(--color-text); }
+html.touch .mparrow { min-width: 36px; height: 30px; }
+.mpempty { color: var(--color-text-muted); font-size: var(--text-12); }
+
+/* ── the waiting table ─────────────────────────────────────────────── */
+.mplobby { max-width: 640px; margin: var(--space-8) auto; padding: var(--space-7); border-radius: var(--dialog-radius);
+  background: var(--color-surface); border: 1px solid var(--color-border); }
+.mplobby h2 { margin: 0 0 var(--space-2); }
+.mplobbysub { color: var(--color-text-muted); }
+.mpcode { font-size: var(--text-22); letter-spacing: .15em; }
+.mplobbyseats { padding-left: var(--space-7); line-height: 2; }
+.mplobbyseat.open { color: var(--color-text-muted); font-style: italic; }
+.mptag { font-size: var(--text-11); padding: 1px 6px; border-radius: var(--radius-pill); border: 1px solid var(--color-border); color: var(--color-text-muted); }

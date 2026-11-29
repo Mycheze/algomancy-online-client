@@ -495,6 +495,34 @@ New parts: `seatPanelHtml`/`seatChipHtml`, `compassHtml`, `regionOrderHtml`, `st
 `peekSheetHtml`, a per-seat recap; one CSS piece; `--rgn2`/`--rgn3` and the team pairs as tokens;
 new `[data-fit]` zones on the same 46 px floor.
 
+### 14.5a What was built (2026-11-29, first playable)
+
+The owner's review of the canvas changed two things, and the build follows them: attacks are declared
+by **moving units into the expanded regions of your neighbours** (not a separate lane box), and players
+who do not matter right now **collapse to a small info panel** that a click expands.
+
+- **Focus board.** The regions board of 1v1 is reused whole for you and ONE opponent, so every
+  interaction (formations, blocks, the stack, targeting, the inspector) works unchanged. Which
+  opponent is on top (`ui/table.ts` `tableFocus`): the region being fought in during a battle;
+  otherwise the last panel clicked, else your left neighbour.
+- **Seat strip.** Every other player is one line above the board, clockwise from your left: name,
+  where they sit (left / across / right), initiative, life, hand, units, open resources, and one
+  status (planning, deploying, locked, attacking, defending, priority, not in this battle, out).
+  Click one to bring their board into the top half.
+- **Declaring attacks.** The top half becomes your two neighbours' regions side by side, each a drop
+  zone showing their units; below, what stays home. Drag a unit up, or click it then click the
+  region, or use its ◀ • ▶ arrows. A spell token goes only where a unit goes. "Lock attacks" in the
+  prompt bar; the bar names who is still deciding.
+- **Shared regions.** Both attackers' columns stand in one line, each labelled with its owner; the
+  defender blocks column by column. No counterattack zone in free-for-all.
+- **Entry.** Home › Draft › Alternate modes › Free-for-all: players 3 or 4, how many bots, Casual or
+  Competitive from the Rules row. A table can also be opened from a link
+  (`/?room=new&table=4&bots=3&mode=draft`) and joined by its code like any room. `?demo=ffa` shows a
+  fixed shared-region position with no server.
+
+Not yet built from the canvas: the region-order strip, the attack-map overlay, the priority ring
+widget, parallel rounds (Casual), clocks, teams, the elimination tombstone.
+
 ### 14.6 Order of work
 
 Each step lands green on `npm --prefix client run check`, 1v1 unchanged.
