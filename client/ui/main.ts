@@ -10625,12 +10625,22 @@ function passClick(mode: 'pass' | PassMode): void {
   act({ type: 'passPriority', seat: s.priority! });
 }
 
+/** The seat declaring an attack now: in a shared region every attacker declares
+ *  its own formation, so it is yours while yours is still open. */
+function atkSeat(): Seat {
+  const b = h.state.battle!;
+  if (!b.attackers) return b.attacker;
+  const open = b.attackers.filter(x => !b.declared?.includes(x));
+  if (NET && open.includes(NET.seat)) return NET.seat;
+  return open[0] ?? b.attacker;
+}
+
 /** [69] send the attack that has been built, riders and all */
 function declareBuiltAttack(): void {
   const s = h.state;
   if (!s.battle || s.battle.step !== 'declare') return;   // the window moved
   const cols = ui.columns.filter(c => c.length);
-  act({ type: 'declareAttack', seat: s.battle!.attacker, columns: cols, spellTokens: ui.spellTokens.slice() });
+  act({ type: 'declareAttack', seat: atkSeat(), columns: cols, spellTokens: ui.spellTokens.slice() });
   // CT-554 / report #375: sending is not landing. act() only puts the intent
   // on the wire, so the plan stays drawn until a state says the declare step
   // is over (dropLandedAttack) — clearing it here showed the attackers back
@@ -10878,7 +10888,7 @@ const BOARD_BTNS: Record<string, BtnHandler> = {
   actconfirm: () => { confirmActivation(); },
   skipattack: () => {
     if (myCounterPool()) return;   // CT-298: a living counterattack cannot be declined
-    act({ type: 'declareAttack', seat: h.state.battle!.attacker, columns: [] });
+    act({ type: 'declareAttack', seat: atkSeat(), columns: [] });
     ui.columns = []; ui.backOnly = []; ui.carrying = null; ui.spellTokens = []; ui.rideAnswered = false;
   },
   attackall: () => {
@@ -10889,7 +10899,7 @@ const BOARD_BTNS: Record<string, BtnHandler> = {
     // the region and the pool here and forgot {Alluring} while doing it, so
     // one click could build an attack the engine refuses whole.
     const placed = new Set(ui.columns.flat());
-    for (const id of formationCandidates(h.state, h.state.battle!.attacker)) {
+    for (const id of formationCandidates(h.state, atkSeat())) {
       if (placed.has(id)) continue;
       // CT-192: a counterattack's emptied columns stay drawn — fill those
       // first (an ordinary build has none, so this is the old push)
@@ -10930,7 +10940,7 @@ const BOARD_BTNS: Record<string, BtnHandler> = {
     // this is never modal noise) and no once the question has been answered for
     // this attack (so Attack! is not a two-click button from then on).
     const s = h.state;
-    const atk = s.battle!.attacker;
+    const atk = atkSeat();
     if (shouldAskRide(s, atk, ui.spellTokens, ui.rideAnswered)) {
       ui.confirmRide = atk; return;
     }
