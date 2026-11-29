@@ -209,13 +209,14 @@ import { CONNECTING, connectingHtml, kickedHtml } from './pages/connecting.ts';
 import { seatBadgeHtml, seatBadgeTipHtml, type SeatBadge } from './pages/profile.ts';
 import { icon } from './components/icon.ts';
 import { statusMessage } from './components/status.ts';
-import { deckPickerHtml, deckPickerView, wireDeckPicker } from './pages/deckpicker.ts';   // boot order, as before BL-63 (pages/home.ts uses it now)
+import './pages/deckpicker.ts';   // boot order, as before BL-63 (pages/home.ts uses it now)
 import { handleHomeButton, homePick, paintHome, type HomeButtonHost } from './pages/home.ts';
 import { paintWaiting } from './pages/waiting.ts';
 import { paintQueue } from './pages/queue.ts';
 import { frameChromeView, keepArt, setChromeSource } from './pages/frame.ts';
 import { revealHtml } from './pages/lobby.ts';
 import { postGameHtml, postGameView } from './pages/postgame.ts';
+import { handleRoomButton as roomButton, isRoom, paintRoom, roomClickedAway } from './room.ts';
 const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
 
 /** chess-clock snapshot the server attaches to every state broadcast (#6);
@@ -761,7 +762,7 @@ class NetBackend implements Backend {
     // a dealt game ends any Change still open in the waiting room before it
     if ((m.t === 'joined' || m.t === 'update') && !m.waiting) roomChange.endChange();
     if (lobby?.match) { this.cc = true; mt.onLobby(lobby.match); }
-    if (tbl.isPregame(lobby) && lobby.key) tbl.rememberKey(lobby.code, lobby.key);
+    if (isRoom(lobby) && lobby.key) tbl.rememberKey(lobby.code, lobby.key);
     if (m.t === 'match') {
       if (postGame) postGame = { ...postGame, ...(m.match ? { match: m.match } : {}) };
       if (this.waiting && !m.room && m.match) this.matchEnded = m.match;
@@ -9587,13 +9588,11 @@ function renderWaiting(): void {
   $app.classList.remove('board');
   const lobby = NET!.waiting;
   if (tbl.isTableLobby(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.tableLobbyHtml(lobby); }); return; }
-  if (tbl.isPregame(lobby)) {
+  if (isRoom(lobby)) {
     // another player readying repaints the room: what you were typing stays
     const box = document.getElementById('tname') as HTMLInputElement | null;
     const typing = box && document.activeElement === box ? { v: box.value, at: box.selectionStart } : null;
-    const deck = lobby.mode === 'constructed' ? deckPickerHtml(deckPickerView()) : '';
-    keepArt($app, () => { $app.innerHTML = tbl.pregameHtml(lobby, uiError, deck); });
-    if (deck) wireDeckPicker(renderWaiting);
+    paintRoom($app, lobby, uiError, m => NET?.sendMsg(m), renderWaiting);
     const again = document.getElementById('tname') as HTMLInputElement | null;
     if (typing && again) { again.value = typing.v; again.focus(); again.setSelectionRange(typing.at, typing.at); }
     return;
@@ -10449,15 +10448,9 @@ function confirmActivation(): void {
 /** spec 27: the multiplayer board's own buttons; true when this took the click */
 function tableButton(btn: HTMLElement): boolean {
   const b = btn.dataset['btn'];
-  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tdrop', 'tlock', 'tready', 'tstart', 'tname', 'tdeck', 'tauto', 'tstage'].includes(b)) return false;
+  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tdrop', 'tlock', 'tready', 'tstart', 'tauto', 'tstage'].includes(b)) return false;
   if (b === 'tstage') { if (h?.state) tbl.openStage(h.state); render(); return true; }
   if (b === 'tauto') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'auto' }); render(); return true; }
-  if (b === 'tdeck') { uiError = ''; NET?.sendJoin(true); return true; }
-  if (b === 'tname') {
-    const name = (document.getElementById('tname') as HTMLInputElement | null)?.value.trim() ?? '';
-    if (name) { try { localStorage.setItem('algoName', name); } catch { /* private window */ } NET?.sendMsg({ t: 'table', op: 'name', name }); }
-    return true;
-  }
   if (b === 'tready') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'ready', on: btn.dataset['on'] === '1' }); return true; }
   if (b === 'tstart') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'start' }); return true; }
   if (!NET || !h.state) return true;
@@ -10499,9 +10492,6 @@ let tapGoDropped = false;
 // spec 27: drag a unit into a neighbour's region to attack it
 // spec 27: the way on appears once a table has waited on this player a while (tbl.waitedLong)
 setInterval(() => { if (NET && h?.state && tbl.isTableGame(h.state) && tbl.waitedLong(h.state, NET.legal, true)) render(); }, 5000);
-document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && (e.target as HTMLElement | null)?.id === 'tname') (document.querySelector('[data-btn="tname"]') as HTMLElement | null)?.click();
-});
 tbl.installIntentDrag(() => (tbl.isTableGame(h?.state) ? h.state : null), () => NET?.seat ?? null, () => render());
 
 document.addEventListener('click', e => {
@@ -10520,7 +10510,7 @@ document.addEventListener('click', e => {
   // under the pointer — so clicking into the card search or the deck-link box
   // lost focus the moment it was given (owner, 2026-09-18). The draft lobby's
   // own controls are all buttons and are handled above.
-  if (NET?.waiting) return;
+  if (NET?.waiting) { if (roomClickedAway()) renderWaiting(); return; }
   const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
   if (!t) {
     // A click INSIDE a dialog that hit nothing clickable is not a board click:
@@ -11304,6 +11294,9 @@ function matchActions(): mt.MatchActions {
 
 function handleButton(btn: HTMLElement, e: MouseEvent): void {
   if (tableButton(btn)) return;
+  // spec 27: the ready-up room's own buttons
+  const room = NET?.waiting;
+  if (isRoom(room) && roomButton(btn, room, m => NET?.sendMsg(m))) { uiError = ''; renderWaiting(); return; }
   // Pages with no other way in (owner, 2026-10-04: an installed web app has no
   // address bar, so every page must be reachable by a button). The profile
   // offers both; the home header offers the league while one is visible.

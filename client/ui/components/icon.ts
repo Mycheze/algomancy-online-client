@@ -108,6 +108,13 @@ const GLYPHS = {
   // a bin with its lid
   trash: '<path d="M3.5 6h17"/><path d="M8.5 6V4.5A1.5 1.5 0 0 1 10 3h4a1.5 1.5 0 0 1 1.5 1.5V6"/>'
     + '<path d="m5.5 6 1 13.6A1.5 1.5 0 0 0 8 21h8a1.5 1.5 0 0 0 1.5-1.4l1-13.6"/><path d="M10 10.5v6"/><path d="M14 10.5v6"/>',
+  // the room's host
+  crown: '<path d="M3.5 18.5h17l-1.5-11-4.5 4.5L12 5l-2.5 7L5 7.5z"/>',
+  // two crossing arrows: a new seating
+  shuffle: '<path d="M16 3.5h4.5V8"/><path d="M3.5 20 20.5 3.5"/><path d="M20.5 16v4.5H16"/><path d="m14.5 14.5 6 6"/><path d="m3.5 4 5 5"/>',
+  // three dots: a menu
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  check: '<path d="m4.5 12.5 5 5 10-11"/>',
 } as const;
 
 export type IconName = keyof typeof GLYPHS;

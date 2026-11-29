@@ -171,6 +171,11 @@ export function acceptInvite(userId: string, id: string): void {
   for (const [k, other] of invites) if (other.to === userId && other.room === inv.room) invites.delete(k);
 }
 
+/** spec 27: a friend sat down in the ready-up room they were invited to — every invite there is answered */
+export function arrivedAt(userId: string, room: string): void {
+  for (const [k, inv] of invites) if (inv.to === userId && inv.room === room) invites.delete(k);
+}
+
 /** what the sender's room panel shows beside each friend they invited */
 export function sentFrom(userId: string, code: string, now = Date.now()): Map<string, 'sent' | 'declined'> {
   sweep(now);

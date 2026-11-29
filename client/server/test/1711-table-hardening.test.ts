@@ -98,15 +98,15 @@ test('spec 27 fast defaults: a seat with no unit at home is not asked to declare
 
 test('spec 27: a ready-up room seats a reload by its key, and two people of one name stay two', async () => {
   const { openPregame, joinPregame, pregameView, renamePregame } = await import('../pregame.ts');
-  const pg = openPregame('KEY1', 'draft', false);
+  const pg = openPregame('KEY1', { mode: 'draft', competitive: false, clock: null });
   const a = sock(), b = sock(), c = sock();
-  const pa = joinPregame(pg, a, 'Player', null, '{}', null);
-  const pb = joinPregame(pg, b, 'Player', null, '{}', null);
+  const pa = joinPregame(pg, a, 'Player', null, null, '{}', null);
+  const pb = joinPregame(pg, b, 'Player', null, null, '{}', null);
   assert.deepEqual(pg.players.map(p => p.name), ['Player', 'Player 2'], 'one name, shown apart');
   assert.notEqual(pa.key, pb.key);
   // the second Player reloads while the first is still connected: their key, not the name, decides
   (b as { readyState: number }).readyState = 3;
-  const again = joinPregame(pg, c, 'Player', null, '{}', null, pb.key);
+  const again = joinPregame(pg, c, 'Player', null, null, '{}', null, pb.key);
   assert.equal(again, pb, 'the reload takes back its own place');
   assert.equal(pg.players.length, 2, 'and is not seated twice');
   assert.equal((pregameView(pg, c) as { key?: string }).key, pb.key, 'the view hands the key back to its own browser only');

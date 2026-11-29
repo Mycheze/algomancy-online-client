@@ -1646,7 +1646,7 @@ export function createRoom(code: string, seed: number, names: [string, string] =
  * (resolved and checked), and the elements the creator picked (the ones the rules were checked
  * against). A join creates the room from THIS, never from its own message, so the second player
  * cannot re-specify the rules. */
-interface Reservation { at: number; custom?: RoomCustom; els?: Element[] }
+interface Reservation { at: number; custom?: RoomCustom; els?: Element[]; dealNow?: true }
 const reserved = new Map<string, Reservation>();
 /** a reservation nobody used is a dead code — do not honour it forever */
 const RESERVE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -1684,9 +1684,19 @@ export function roomExistsOrReserved(code: string): boolean {
  * without a socket; decks, seats and modes are refused later, with the room.
  */
 /** spec 27: a reserved code's settings, without using the reservation up */
-export function peekReservation(code: string): { els?: Element[] } | undefined {
+export function peekReservation(code: string): { els?: Element[]; customCount?: number } | undefined {
   const r = reserved.get(code);
-  return r ? { ...(r.els ? { els: [...r.els] } : {}) } : undefined;
+  return r ? { ...(r.els ? { els: [...r.els] } : {}), ...(r.custom ? { customCount: r.custom.deal.elements } : {}) } : undefined;
+}
+
+/** spec 27: a ready-up room settled its elements; the room its two players are
+ * replayed into deals with them at once, with no second lobby */
+export function settleReservation(code: string, els: Element[] | undefined): boolean {
+  const r = reserved.get(code);
+  if (!r) return false;
+  if (els) r.els = [...els];
+  r.dealNow = true;
+  return true;
 }
 
 export function joinRefusal(code: string): string | null {
@@ -1774,7 +1784,7 @@ export function joinableRoom(code: string, mode: GameMode = 'shared', els?: Elem
     mode === 'constructed' && !single && cc?.match ? cc : mode === 'draft' && !cc?.match ? cc : undefined);
   // picked elements still wait in the lobby, so the room's code and invites are shown and
   // nobody sees a pack before the opponent is in
-  if (picked) { room.lobby = freshLobby('chosen'); persist(room); }
+  if (picked && !reservation.dealNow) { room.lobby = freshLobby('chosen'); persist(room); }
   return room;
 }
 

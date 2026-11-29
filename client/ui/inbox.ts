@@ -192,6 +192,11 @@ export function roomFriendsHtml(open: boolean): string {
   return roomFriendsPanelHtml(panelView());
 }
 
+/** the panel's rows alone, for the ready-up room's invite popover; '' signed out */
+export function roomFriendsBody(): string {
+  return deps?.token() ? roomFriendsBodyHtml(panelView()) : '';
+}
+
 /** rewrite the panel's insides, if a room is showing one (see the header) */
 function paintPanel(): void {
   const box = typeof document !== 'undefined' && typeof document.getElementById === 'function'

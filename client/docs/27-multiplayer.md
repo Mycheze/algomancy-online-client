@@ -515,14 +515,10 @@ who do not matter right now **collapse to a small info panel** that a click expa
   prompt bar; the bar names who is still deciding.
 - **Shared regions.** Both attackers' columns stand in one line, each labelled with its owner; the
   defender blocks column by column. No counterattack zone in free-for-all.
-- **Entry: the ready-up room.** There is no separate mode. A room created from the home page opens
-  a ready-up room (`server/pregame.ts`); everyone who joins by code waits there, picks a deck if the
-  room is constructed, and readies. The first player in is the host and starts once everyone present
-  is ready. Two players are handed to the ordinary 1v1 room exactly as if they had joined it; three
-  or four become a table. A name already in the room gets a number. A rejoin (reload, same login or,
-  logged out, the same name whose old socket is gone) takes back its own place. Bots are not offered
-  to players; the test link (`/?room=new&table=4&bots=3&mode=draft`) still opens a table with them,
-  and `?demo=ffa` shows a fixed shared-region position with no server.
+- **Entry: the ready-up room** (§15). There is no separate mode: every casual room made from the home
+  page opens it, and two players become a duel, three or four a free-for-all. Bots are not offered to
+  players; the test link (`/?room=new&table=4&bots=3&mode=draft`) still opens a table with them, and
+  `?demo=ffa` shows a fixed shared-region position with no server.
 - **Undo in hidden steps.** While a hidden step is open (planning, haste, deploy, intents) a player
   may take back their own last move there; the table replays the step without it and the other
   players' moves stand. Once the step closes, nothing is taken back.
@@ -648,3 +644,40 @@ Each step lands green on `npm --prefix client run check`, 1v1 unchanged.
 
 Steps 2 and 3 are most of the engine risk and touch the most files; 4 and 6 are most of the new
 code. Every step after 2 can be shown on staging as it lands.
+
+## 15. The ready-up room
+
+Owner, 2026-11-29: the room "feels totally unloved … it should be more thought out and better designed so
+that it's easy to invite people, to choose colors or decks or change things. The host also needs to have
+more control … The host should really choose the room settings, then the joinee just goes along with it."
+The design went through a canvas the owner approved the same day (the Artifact "Ready-up room").
+
+- **Who decides.** The host (the room's creator) owns the settings: Format (Draft | Constructed), Rules
+  (Casual | Competitive), Clock (duels only: tables have no clock yet), Elements (draft), Best of
+  (constructed duels), and the home page's custom rules, shown and not editable here. A guest sees what was
+  chosen as chips. Any change by the host unreadies everyone, so nobody starts on settings they did not
+  see. The host's Start is their ready; the others press Ready, which locks their choice until they press
+  it again.
+- **The elements.** Three for two or three players, four for four (§10), unless custom rules say
+  otherwise. The host picks the method, each player makes their own part of it, and the elements are
+  settled once, at Start (`server/elements.ts`):
+  - **One each**: everyone names one, blind; a repeat counts once; the rest are drawn.
+  - **Ranked vote**: everyone names a top three, scored 3, 2, 1; the other four share last place; the
+    highest totals are in, ties drawn (owner: "you pick your top 3, then the rest are equally weighted
+    below").
+  - **Host picks**: the host taps them, and they are shown face up on the table at once.
+  - **Random**, and **Something new**: the elements this table played least in its last 30 draft games
+    (owner: "just make a basic calculation … to give some variety to people or groups who often play
+    together").
+- **The table.** You sit at the bottom, the next seat clockwise on your left, as on the board; each
+  player is ringed in their seat's colour. While there is room an open seat is drawn, and it is the
+  invite: friends with their status and an Invite button (signed in), the code and Copy link. Alone, the
+  table's centre is the code. The host can Make host, Remove (that player cannot come back), Shuffle seats,
+  and drag one player onto another to swap them. If the host leaves, the next player clockwise stands in
+  until they return.
+- **Duels only:** a Best of 3 or Competitive constructed match (it needs everyone signed in) and custom
+  rules seat two; the open seat closes.
+- **Start.** Two players: each player's own join is replayed into an ordinary two-player room carrying the
+  room's settings and settled elements, dealt at once (`rooms.ts settleReservation`), so the duel is the
+  one it always was, a match included. Three or four: a table.
+
