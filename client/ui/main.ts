@@ -4465,7 +4465,7 @@ function resGroupedHtml(e: E, p: Seat): string {
  * board's. Only the arrangement is new. Sizing is the fit pass (ui/layout.ts)
  * over every `[data-fit]` zone after the paint.
  */
-function lboardHtml(topSeat: Seat, botSeat: Seat): string {
+function lboardHtml(topSeat: Seat, botSeat: Seat, others: Seat[] = []): string {
   const s = h.state;
   const e = q();
   // the seat at the table keeps its hand in the dock; the other seat's hand
@@ -4623,8 +4623,8 @@ function lboardHtml(topSeat: Seat, botSeat: Seat): string {
       <div class="lback theirs a rc${tRegion}"></div><div class="lback theirs b rc${tRegion}"></div>
       <div class="lback mine a rc${yRegion}"></div><div class="lback mine b rc${yRegion}"></div>
       <div class="lseam"></div>
-      ${info('theirs', topSeat, t, tRegion)}
-      ${play('theirs', topSeat, t, tRegion)}
+      ${others.length > 1 && !b ? splitTop(others, info, play) : `${info('theirs', topSeat, t, tRegion)}
+      ${play('theirs', topSeat, t, tRegion)}`}
       ${invaders('mine', botSeat, y, yRegion)}
       ${fight('mine', botSeat, y, yRegion)}
       ${fight('theirs', topSeat, t, tRegion)}
@@ -4656,6 +4656,20 @@ function lboardHtml(topSeat: Seat, botSeat: Seat): string {
  * clips. `.ltail` is your region's tint behind the action bar and the dock, in
  * every phase: "this is mine" holds even while the ring is on theirs.
  */
+/**
+ * spec 27 (owner, 2026-11-29): "it should just split the top area and show me
+ * both of them". Outside a battle the top half is every opponent side by side,
+ * clockwise from your left, each with their info line and what they have in play.
+ */
+function splitTop(seats: Seat[],
+  info: (side: 'theirs', p: Seat, r: RegionParts, region: number) => string,
+  play: (side: 'theirs', p: Seat, r: RegionParts, region: number) => string): string {
+  const e = q();
+  const cols = seats.map(p => ({ p, r: regionParts(p), region: e.homeRegion(p) }));
+  return `<div class="mpsplit mpsplitinfo">${cols.map(c => `<div class="mpcol" style="--seat: var(--rgn${c.p})">${info('theirs', c.p, c.r, c.region)}</div>`).join('')}</div>
+    <div class="mpsplit mpsplitplay">${cols.map(c => `<div class="mpcol" style="--seat: var(--rgn${c.p})">${play('theirs', c.p, c.r, c.region)}</div>`).join('')}</div>`;
+}
+
 function lringHtml(botSeat: Seat): string {
   const s = h.state;
   const e = q();
@@ -8169,7 +8183,8 @@ function renderNow(): boolean {
         <div class="liveslot" id="shareslot"></div>
       </div>
       ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat) : ''}
-      ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true })) : lboardHtml(topSeat, botSeat)}
+      ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }))
+    : lboardHtml(topSeat, botSeat, tableGame ? tbl.opponentsInOrder(h.state, botSeat) : [])}
     </div>
     <!-- iPad, 2026-09-05: the "what to do next" bar — Pass, Confirm, every
          decision — sits at the BOTTOM of the table's column, its own grid row

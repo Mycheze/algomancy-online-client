@@ -36,6 +36,11 @@ function ring(s: GameState, from: Seat): Seat[] {
 export function leftOf(s: GameState, seat: Seat): Seat { return ring(s, seat).filter(x => x !== seat)[0] ?? seat; }
 export function rightOf(s: GameState, seat: Seat): Seat { const r = ring(s, seat).filter(x => x !== seat); return r[r.length - 1] ?? seat; }
 
+/** every other player still in, clockwise from your left */
+export function opponentsInOrder(s: GameState, me: Seat): Seat[] {
+  return ring(s, leftOf(s, me)).filter(p => p !== me);
+}
+
 // ── focus ────────────────────────────────────────────────────────────────
 
 let picked: Seat | null = null;
