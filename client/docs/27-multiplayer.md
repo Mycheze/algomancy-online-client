@@ -526,6 +526,74 @@ who do not matter right now **collapse to a small info panel** that a click expa
 Not yet built from the canvas: the region-order strip, the attack-map overlay, the priority ring
 widget, parallel rounds (Casual), clocks, teams, the elimination tombstone.
 
+### 14.5b QA ledger (2026-11-29, hardening round)
+
+Every weak spot the QA brief (`27a-multiplayer-qa-brief.md`) listed, and what became of it. Checked
+by playing whole games in real browsers (Playwright, one browser context per player, the owner's
+flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine fuzzer, and by tests.
+
+**Found and fixed** (each with a test in `server/test/1711-table-hardening.test.ts` unless named):
+
+- **Names.** A player who joined by link had no way to give a name and played as "Player",
+  "Player 2". The ready-up room now has a name box; a duel started from it carries the name too.
+- **Who a player is.** A reload or a second tab was matched by name, so "Player 2" could never get
+  back in, and two people of one name could take each other's seat. The ready-up room now hands
+  each browser a private seat key (`algoSeatKey:<code>` in localStorage); the room and the table it
+  starts seat that key, then the account, then (no key) the name. A second tab takes the seat over
+  and the first is told so.
+- **A restart ended every table.** Tables were memory only, and every deploy restarts the server.
+  They are saved to `var/tables/<code>.json` (`statepaths.ts tablesDir`) on every push and replayed
+  at boot: board, every seat's log, what is still held, the hidden step and its undo. The steward's
+  quiet-server check now counts `var/tables` too. Neither the table nor the ready-up sweep was
+  ever scheduled; both are.
+- **One player could hold the table forever.** Spec §12's disconnect rule is built: away for 90 s,
+  the table makes their moves (pass, done, everything home, no blocks); away 90 s more, they are
+  conceded and the game goes on. The seat strip says "away".
+- **The log came out of order.** The move that closed a hidden step (the last "done") was held from
+  the other seats until the *next* step closed, so "End of turn" and the next turn's header turned up
+  in the middle of the next turn. The closing move is the barrier and now reaches everyone at once.
+- **The second attacker in a shared region could not attack.** Their Attack! stayed disabled (the
+  bar counted the first attacker's units as theirs to place), dragging their own units was refused,
+  and a click could build a formation for another seat. Every declare check now asks one question,
+  "is this seat forming up now?" (`ui/main.ts declaringNow`), and a player only ever declares their
+  own formation. Found by playing battles through the buttons, not by injected moves.
+- **A formation left over from an earlier battle.** On staging, late in a game that had come down
+  to two players, an Attack! carried a unit that was not the attacker's and was refused. The cause
+  was not pinned down; the declaration now drops anything the engine would not take from this
+  formation before it is sent or added to (`ui/main.ts pruneFormation`).
+- **Asked to declare attacks with nothing to send.** A seat with no unit at home is locked for
+  (engine `forcedAction`, CR 905.2).
+- **Constructed ready-up room had no deck picker.** A guest who joined by link could not bring a
+  deck and so could never ready. The picker is in the room.
+- **Layout.** In the three-column top half the resources were clipped out of sight; the left
+  column's units sat at its right edge; on a phone the seat strip lost every life total. Fixed.
+- **End and elimination.** The game-over bar lists every placing; a player who is out is told so
+  and that they can watch to the end. The draft banner no longer says "your opponent drafts the
+  rest" at a table.
+
+**Shown to be fine** (how):
+
+- **Redaction.** Every WebSocket frame each seat received, in 3- and 4-player Casual games, checked
+  for other seats' hands, dormant resources, packs, deck order, seed, locked intents, pending
+  formations, other seats' stack items outside battle, and other seats' moves showing inside a
+  hidden step: nothing. (Competitive is one-player-at-a-time in the open, by design.)
+- **Region lock and "opponent" text.** Player targets are the seats present in the region
+  (`engine.ts pushPlayerTargets`), so "target opponent" with two opponents present offers both,
+  and none outside the region. "Each opponent" handlers are region-scoped. Not new code.
+- **Undo** is a replay of the step's moves from its snapshot (1710), and survives a restart (1711).
+- **Reload** in the ready-up room, mid-draft, and after a server restart: every player back in their
+  own seat with their own board.
+- **The 2-player handoff** still deals the ordinary duel, both players in the right seats.
+- **A fifth joiner** is told the room is full; a joiner after the start is told it began without them.
+- **Whole games**: 3 players draft Casual, 3 constructed Casual, 4 draft Casual, 3 draft
+  Competitive, and 3 and 4 draft Casual with every battle move made through the board's own
+  buttons and the players ganging up so two attackers share a region, each to a winner with attacks into shared regions and eliminations. Fuzzer: 160
+  games at 3 and 4 seats (shared and draft), every one to game over, no refused move.
+
+**Still not built:** spectating a table; rematch at a table; 3+ games are not recorded, so they do
+not count toward stats, the ladder or replays (deliberately left out for now); teams; parallel
+rounds; clocks; the region-order strip, attack map, priority ring and elimination tombstone.
+
 ### 14.6 Order of work
 
 Each step lands green on `npm --prefix client run check`, 1v1 unchanged.

@@ -26,7 +26,7 @@ import { gamesDir, serverEnv } from '../e2e/test-util.ts';
 const VARS = [
   'ALGO_VAR_DIR', 'ALGO_CUBE_DIR', 'ALGO_GAMES_DIR', 'ALGO_ACCOUNTS_FILE', 'ALGO_ISSUES_FILE', 'ALGO_REPORT_RUNS_FILE',
   'ALGO_VERDICTS_FILE', 'ALGO_REPORT_MARKS_FILE', 'ALGO_LEAGUE_FILE', 'ALGO_CR_COMMENTS_FILE', 'ALGO_JUDGE_FLAGS_FILE',
-  'ALGO_CHALLENGES_DIR', 'ALGO_MATCHES_DIR', 'ALGO_OG_CACHE_DIR',
+  'ALGO_CHALLENGES_DIR', 'ALGO_MATCHES_DIR', 'ALGO_OG_CACHE_DIR', 'ALGO_TABLES_DIR',
 ];
 
 /** Run `fn` with none of the state variables in process.env, as when a test

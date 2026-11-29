@@ -40,6 +40,15 @@ export function paintRoom(app: HTMLElement, w: RoomWire, error: string, send: (m
   app.innerHTML = roomHtml(roomView(w, error));
   if (w.settings.mode === 'constructed') wireDeckPicker(rerender);
   wireSeatDrag(app, w, send);
+  // signed out, your name is typed on your own seat: Enter or leaving the box sends it
+  const box = app.querySelector<HTMLInputElement>('#tname');
+  box?.addEventListener('change', () => {
+    const name = box.value.trim();
+    if (!name) return;
+    try { localStorage.setItem('algoName', name); } catch { /* private window */ }
+    send({ t: 'table', op: 'name', name });
+  });
+  box?.addEventListener('keydown', e => { if (e.key === 'Enter') box.blur(); });
 }
 
 const link = (code: string): string => `${location.origin}/?room=${encodeURIComponent(code)}`;

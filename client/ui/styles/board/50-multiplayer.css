@@ -34,6 +34,7 @@
 .mpst.lock { background: var(--color-link); color: var(--color-text-on-accent); border-color: var(--color-link); }
 .mpst.pri { background: var(--color-accent); color: var(--color-text-on-accent); border-color: var(--color-accent); }
 .mpst.out, .mpst.quiet { border-style: dashed; }
+.mpst.away { border-color: var(--color-danger); color: var(--color-danger); }
 
 /* ── declaring attacks: the neighbours' regions take your units ────── */
 .mpintents { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
@@ -76,6 +77,8 @@ html.touch .mparrow { min-width: 36px; height: 30px; }
 .mpready { margin-left: var(--space-4); font-size: var(--text-12); color: var(--color-text-muted); }
 .mplobbyseat.ready .mpready { color: var(--glow); font-weight: 700; }
 .mplobbybar { display: flex; gap: var(--space-4); align-items: center; margin-top: var(--space-5); }
+.mpname-in { display: flex; gap: var(--space-3); align-items: center; margin-top: var(--space-4); flex-wrap: wrap; }
+.mpname-in input { min-width: 0; width: 14rem; max-width: 100%; }
 .mplobbyerr { color: var(--color-danger); }
 
 /* the top half split between every opponent (main.ts splitTop) */
@@ -86,3 +89,24 @@ html.touch .mparrow { min-width: 36px; height: 30px; }
   border-left: 2px solid color-mix(in srgb, var(--seat) 70%, transparent);
   background: color-mix(in srgb, var(--seat) 8%, transparent); border-radius: 6px; }
 .mpcol > .linfo, .mpcol > .lplay { flex: 1 1 auto; min-width: 0; min-height: 0; }
+.mpdeck { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); align-items: flex-start; }
+/* a third of the width each: the resources are public and must stay in view, so the
+   bin and cache give way first (their thumbnails shrink, their counts stay) */
+.mpsplitinfo .lin { gap: 8px; }
+.mpsplitinfo .lbin, .mpsplitinfo .lcache { flex: 0 1 auto; min-width: 3.2rem; overflow: hidden; }
+.mpsplitinfo .lres { flex: 1 0 auto; max-width: 60%; }
+/* the duel's L-shaped lead-in (--lead) has no meaning in a column: every column starts at its left */
+.mpsplitplay .lplay.theirs .regionmain .zone > :first-child { margin-left: 0; }
+/* narrow screens: a seat panel keeps who and their life; the rest is one click away */
+.mpname { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.mplife, .mpdot, .mpst { flex: 0 0 auto; }
+@media (max-width: 1100px) { .mpcount { display: none; } }
+@media (max-width: 800px) {
+  .mpwhere, .mpip { display: none; }
+  .mpseat { gap: var(--space-2); padding: 0 var(--space-2); }
+  .mpname { font-size: var(--text-12); }
+}
+@media (max-width: 560px) { .mpst:not(.pri):not(.away) { display: none; } }
+.mpplaces { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
+.mpplace { padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid color-mix(in srgb, var(--seat) 60%, transparent); font-size: var(--text-12); }
+.mpplace.me { font-weight: 700; background: color-mix(in srgb, var(--seat) 18%, transparent); }

@@ -9,11 +9,12 @@
  * player makes their own choice (an element, a top three, a deck) and readies
  * up; the host's choice is made the same way, and their Start is their ready.
  *
- * Who a player is: their account when they have one; otherwise their seat
- * here, claimed again by the same name once their old connection is gone (a
- * reload must not seat them twice). Two different people may type the same
- * name, and are then shown apart ("Gember", "Gember 2").
+ * Who a player is: the seat key this room handed their browser (a reload or a
+ * second tab brings it back), else their account, else, for a browser that has
+ * no key yet, the same name once its old connection is gone. Two different
+ * people may type the same name, and are then shown apart ("Gember", "Gember 2").
  */
+import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { CardName, Element } from '../engine/src/types.ts';
 import { IllegalAction } from '../engine/src/apply.ts';
@@ -36,6 +37,8 @@ export interface PregamePlayer {
   user: string | null;
   /** their account's favourite element: the avatar */
   fav: Element | null;
+  /** private to this player's browser: what takes their place back, here and at the table */
+  key: string;
   ready: boolean;
   /** their join message as it arrived; a two-player start replays it into the room */
   raw: string;
@@ -136,13 +139,14 @@ const identity = (user: string | null, asked: string): string => user ?? `name:$
 
 /** sit `ws` in the ready-up room; returns the player */
 export function joinPregame(pg: Pregame, ws: WebSocket, asked: string, user: string | null, fav: Element | null,
-  raw: string, deck: { cards: CardName[]; id: string | null; name: string | null } | null): PregamePlayer {
-  if (pg.removed.has(identity(user, asked))) throw new IllegalAction('the host removed you from this room');
-  let p = pg.players.find(x => (user !== null && x.user === user)
-    || (user === null && x.user === null && x.asked === asked && (x.ws === null || x.ws.readyState !== OPEN || x.ws === ws)));
+  raw: string, deck: { cards: CardName[]; id: string | null; name: string | null } | null, key: string | null = null): PregamePlayer {
+  let p = (key ? pg.players.find(x => x.key === key) : undefined)
+    ?? pg.players.find(x => (user !== null && x.user === user)
+      || (!key && user === null && x.user === null && x.asked === asked && (x.ws === null || x.ws.readyState !== OPEN || x.ws === ws)));
+  if (!p && pg.removed.has(identity(user, asked))) throw new IllegalAction('the host removed you from this room');
   if (!p) {
     if (present(pg).length >= capacity(pg)) throw new IllegalAction(`that room is full (${capacity(pg)} players)`);
-    p = { ws: null, asked, name: asked, user, fav, ready: false, raw, choice: {}, deck: null, deckId: null, deckName: null };
+    p = { ws: null, asked, name: asked, user, fav, key: randomBytes(12).toString('hex'), ready: false, raw, choice: {}, deck: null, deckId: null, deckName: null };
     pg.players.push(p);
     // forget the longest-gone absent players once too many are remembered
     while (pg.players.length > REMEMBERED_MAX) {
@@ -153,7 +157,9 @@ export function joinPregame(pg: Pregame, ws: WebSocket, asked: string, user: str
   } else if (!p.ws && present(pg).length >= capacity(pg)) {
     throw new IllegalAction(`that room is full (${capacity(pg)} players)`);
   }
-  if (p.ws && p.ws !== ws) bySocket.delete(p.ws);
+  // the same player on a new connection (a reload, a second tab): the old one is let go
+  const old = p.ws && p.ws !== ws ? p.ws : null;
+  if (old) bySocket.delete(old);
   p.ws = ws;
   p.raw = raw;
   p.fav = fav;
@@ -161,7 +167,24 @@ export function joinPregame(pg: Pregame, ws: WebSocket, asked: string, user: str
   if (!pg.host) pg.host = p;
   bySocket.set(ws, pg);
   rename(pg);
+  if (old && old.readyState === OPEN) replaced(old);
   return p;
+}
+
+let replaced: (ws: WebSocket) => void = () => {};
+/** what becomes of a connection whose player has come back on another */
+export function onReplaced(fn: (ws: WebSocket) => void): void { replaced = fn; }
+
+/** the name a player is shown by, changed in the room */
+export function renamePregame(ws: WebSocket, name: string): Pregame | undefined {
+  const pg = bySocket.get(ws);
+  const p = pg?.players.find(x => x.ws === ws);
+  const clean = name.trim().slice(0, 24);
+  if (!pg || !p || !clean) return undefined;
+  if (p.user) throw new IllegalAction('signed in, you play under your account name');
+  p.asked = clean;
+  rename(pg);
+  return pg;
 }
 
 /** two people who asked for one name are shown apart, in the order they came */
@@ -335,6 +358,10 @@ export interface PregameView {
   }[];
   /** what I have chosen (my own, never another player's) */
   mine: { choice: ElementChoice; deckId: string | null; deckName: string | null };
+  /** this browser's seat key, and the name it asked for (signed out, it may be changed here) */
+  key?: string;
+  named: boolean;
+  asked?: string;
   host: boolean;
   blocked: string | null;
 }
@@ -351,6 +378,8 @@ export function pregameView(pg: Pregame, ws: WebSocket): PregameView {
       host: x === host, signedIn: !!x.user, done: playerDone(pg, x),
     })),
     mine: { choice: p?.choice ?? {}, deckId: p?.deckId ?? null, deckName: p?.deckName ?? null },
+    ...(p ? { key: p.key, asked: p.asked } : {}),
+    named: !!p && !p.user,
     host: host?.ws === ws,
     blocked: canStart(pg),
   };

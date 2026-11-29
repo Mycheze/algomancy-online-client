@@ -61,6 +61,11 @@
   display: flex; align-items: center; justify-content: center; font-size: var(--text-14);
 }
 .roompage .rmname { font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roompage .rmnamein {
+  width: 100%; box-sizing: border-box; text-align: center; font: inherit; font-weight: 700; color: var(--color-text);
+  background: transparent; border: 0; border-bottom: 1px dashed var(--color-border-strong); border-radius: 0; padding: var(--space-1) 0;
+}
+.roompage .rmnamein:focus { outline: none; border-bottom: 1px solid var(--color-accent); background: var(--color-surface-sunken); }
 .roompage .rmsub { font-size: var(--text-13); color: var(--color-text-muted); min-height: 16px; }
 .roompage .rmseatmore {
   position: absolute; top: var(--space-2); right: var(--space-2); width: 36px; height: 36px;

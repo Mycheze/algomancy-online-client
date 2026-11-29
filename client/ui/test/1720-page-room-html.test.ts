@@ -13,7 +13,7 @@ const wire = (over: Partial<RoomWire> = {}): RoomWire => ({
   pregame: true, code: 'QXRT', custom: false, capacity: 4, elements: 3, host: true, blocked: 'waiting for everyone to ready up',
   settings: { mode: 'draft', rules: 'casual', clock: null, method: 'pick', bestOf: 1, hostEls: [] },
   players: [P('Ana', { you: true, host: true }), P('Bo'), P('Cy')],
-  mine: { choice: {}, deckId: null, deckName: null },
+  mine: { choice: {}, deckId: null, deckName: null }, named: false,
   ...over,
 });
 const view = (r: Partial<RoomWire> = {}, over: Partial<RoomView> = {}): RoomView => ({
@@ -83,3 +83,11 @@ test('spec 27: the invite popover — friends signed in, sign in signed out; the
   assert.match(inn, /id="roomfriends"[^>]*>[\s\S]*Mira/);
   assert.ok(btns(inn).includes('room-invite-close'));
 });
+
+test('spec 27: signed out, your own name is typed on your seat; nobody else\'s', () => {
+  const html = roomHtml(view({ named: true, asked: 'Gember' }));
+  assert.equal((html.match(/id="tname"/g) ?? []).length, 1);
+  assert.match(html, /id="tname"[^>]*value="Gember"/);
+  assert.doesNotMatch(roomHtml(view({ named: false })), /id="tname"/, 'signed in, the account name stands');
+});
+

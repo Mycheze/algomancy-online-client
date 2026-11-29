@@ -490,7 +490,7 @@ class NetBackend implements Backend {
     const card = sc.chosen();
     this.sendMsg({
       t: 'join', room: this.tableReq ? '' : this.room, seat: this.wantSeat, name,
-      ...(this.tableReq ? { table: this.tableReq } : { pregame: true }),
+      ...(this.tableReq ? { table: this.tableReq } : { pregame: true, ...(tbl.seatKey(this.room) ? { key: tbl.seatKey(this.room)! } : {}) }),
       ...(pick ? { pick: true } : {}),
       // accounts: the session token binds this seat to an account server-side,
       // which is what makes the game count toward your stats
@@ -762,6 +762,7 @@ class NetBackend implements Backend {
     // a dealt game ends any Change still open in the waiting room before it
     if ((m.t === 'joined' || m.t === 'update') && !m.waiting) roomChange.endChange();
     if (lobby?.match) { this.cc = true; mt.onLobby(lobby.match); }
+    if (isRoom(lobby) && lobby.key) tbl.rememberKey(lobby.code, lobby.key);
     if (m.t === 'match') {
       if (postGame) postGame = { ...postGame, ...(m.match ? { match: m.match } : {}) };
       if (this.waiting && !m.room && m.match) this.matchEnded = m.match;
@@ -3755,7 +3756,7 @@ function tokenToggleMode(t: Entity): 'ride' | 'send' | null {
   const s = h.state, b = s.battle;
   if (!b || s.decision) return null;
   if (!bothSeats() && t.controller !== NET!.seat) return null;
-  if (b.step === 'declare' && t.controller === b.attacker) {
+  if (declaringNow(t.controller)) {
     // CR D1.3: the region a formation leaves from was written out here as well as
     // in ui/battle.ts twice over; it is `attackFrom` now, in one place
     if (t.region === attackFrom(s) && (!b.attackerPool || b.attackerPool.includes(t.id))) return 'ride';
@@ -4535,7 +4536,7 @@ function lboardHtml(topSeat: Seat, botSeat: Seat, others: Seat[] = []): string {
   // strip stays over their In Play, where it stood a moment before in
   // deployment. The defender's blocks need no exception: they pick from
   // their own region, which is the focus then.
-  const pickingFromMine = !!b && s.phase === 'battle' && b.step === 'declare' && b.attacker === botSeat
+  const pickingFromMine = !!b && declaringNow(botSeat)
     && !counterPool(s, botSeat);
   const seenFloat = (r: RegionParts): string => {
     if (!r.seenStrip) return '';
@@ -6579,6 +6580,11 @@ function promptHtml(): string {
   }
   // #324: a game lost on time is over too, though its state never says so —
   // its winner is the post-game payload's
+  // spec 27 §9: out of a game that goes on — they watch the rest from their seat
+  if (NET && tbl.isTableGame(s) && s.phase !== 'gameover' && s.players[NET.seat]?.out) {
+    return `<div class="promptbar"><span class="who">You are out${s.players[NET.seat]!.place ? ` · ${tbl.ordinal(s.players[NET.seat]!.place!)}` : ''}.</span>
+      <span style="color:var(--dim)">The game goes on; you can watch it to the end from here.</span>${cube.homeButtonHtml(NET.match?.cube?.event)}</div>`;
+  }
   if (gameIsOver()) {
     const winner = s.phase === 'gameover' ? s.winner : postGame?.winner ?? null;
     const won = winner === null ? null : s.players[winner]!.name;
@@ -6593,7 +6599,7 @@ function promptHtml(): string {
     const home = cube.homeButtonHtml(NET?.match?.cube?.event);
     if (NET) return `<div class="promptbar"><span class="who">${winner === NET.seat && !asQuestion() && !NET.spectating ? 'You win! 🎉'
         : won === null ? (s.phase === 'gameover' ? 'A draw.' : 'Game over.') : `${esc(won)} wins.`}</span>
-      ${postGame ? '<button data-btn="pg-reopen">Post-game summary</button>' : ''}${home}</div>`;
+      ${tbl.isTableGame(s) ? tbl.placingsHtml(s, NET.seat) : postGame ? '<button data-btn="pg-reopen">Post-game summary</button>' : ''}${home}</div>`;
     return `<div class="promptbar"><span class="who">${won === null ? (s.phase === 'gameover' ? 'A draw.' : 'Game over.') : `${esc(won)} wins!`}</span>${home}</div>`;
   }
   // Playtest 2026-08-20: "when a decision is pending for the other player I
@@ -6752,15 +6758,19 @@ function phaseBarHtml(err: string): string {
       // and every sent spell token rides along — a counterattack has no "Don't
       // attack", and Attack! waits until all of them are in (the engine refuses
       // anything less: CR 610.4b, CR 610.3)
-      const unplaced = pool ? counterUnplaced(s, b.attacker, ui.columns, ui.spellTokens) : [];
-      const what = pool
+      const me = atkSeat();
+      const unplaced = pool ? counterUnplaced(s, me, ui.columns, ui.spellTokens) : [];
+      const what = pool && b.attackers
+        ? `Form up the ${pool.length} unit${pool.length === 1 ? '' : 's'} you brought`
+          + (unplaced.length ? ` <span class="remind">all must attack — ${unplaced.length} to place</span>` : '')
+        : pool
         ? `Build your counterattack (${pool.length} sent)`
           + (unplaced.length ? ` <span class="remind">all must attack — ${unplaced.length} to place</span>` : '')
         : 'build your attack';
       const shapes = pool ? counterShapes(pool).map(sh =>
         `<button data-btn="countershape" data-shape="${sh.key}" title="${esc(sh.title)}">${esc(sh.label)}</button>`).join('') : '';
       const canAttack = ui.columns.some(c => c.length) && !unplaced.length;
-      return `<div class="promptbar"><span class="who">${esc(s.players[b.attacker]!.name)}:</span> ${barMsg(what)}
+      return `<div class="promptbar"><span class="who">${esc(s.players[me]!.name)}:</span> ${barMsg(what)}
         <button data-btn="attackall" title="one unit per column — adjust before confirming">${txtIcon('battle', '[battle]')} Attack with everything</button>${shapes}
         <button class="primary" data-btn="confirmattack" ${canAttack ? '' : 'disabled'}${unplaced.length ? ' title="place every sent unit first"' : ''}>Attack! <span class="kh">(enter)</span></button>
         ${pool ? '' : '<button data-btn="skipattack">Don\'t attack</button>'}
@@ -7816,7 +7826,8 @@ function packInfoHtml(): string {
     ? `<span class="dpips" title="look ${made + 1} of ${total} at this pack">${
       Array.from({ length: total }, (_, k) => `<i class="${k < made ? 'was' : k === made ? 'now' : ''}"></i>`).join('')}</span>`
     : '';
-  const fate = PACK_FATE[pi.after ?? ''];
+  const fate = pi.after === 'others' && tbl.isTableGame(h.state)
+    ? { cls: 'last', text: 'Last look · the next players draft the rest' } : PACK_FATE[pi.after ?? ''];
   return `<span class="dpackno">Pack ${pi.packNumber}</span>${pips}${
     fate ? `<span class="dfate ${fate.cls}">${fate.text}</span>` : ''}`;
 }
@@ -8025,7 +8036,7 @@ function buildTucksHand(): boolean {
   if (!touchSeen() || typeof innerHeight !== 'number' || innerHeight >= 820 || !NET) return false;
   const s = h.state, b = s.phase === 'battle' ? s.battle : null;
   if (!b || s.decision) return false;
-  return (b.step === 'declare' && b.attacker === NET.seat) || (b.step === 'blocks' && b.defender === NET.seat);
+  return declaringNow(NET.seat) || (b.step === 'blocks' && b.defender === NET.seat);
 }
 
 function bottomPanelHtml(): string {
@@ -8183,7 +8194,7 @@ function renderNow(): boolean {
         ${chrun.currentRun() ? chrun.meterHtml(chrun.currentRun()!) : ''}
         <div class="liveslot" id="shareslot"></div>
       </div>
-      ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat) : ''}
+      ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat, NET?.peers ?? []) : ''}
       ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }))
     : lboardHtml(topSeat, botSeat, tableGame ? tbl.opponentsInOrder(h.state, botSeat) : [])}
     </div>
@@ -9011,7 +9022,7 @@ function dragUnitPlan(id: EntityId): DragPlan | null {
   if (!b || !u) return null;
   if (!bothSeats() && u.controller !== NET!.seat) return null;
   if (decisionFreezes(u.controller)) return null;
-  const declare = b.step === 'declare' && b.attacker === u.controller;
+  const declare = declaringNow(u.controller);
   if (!declare && !(b.step === 'blocks' && b.defender === u.controller)) return null;
   // an attack closes its emptied columns up as it is built — except a
   // counterattack (CT-192), whose columns are all drawn up front and stay put
@@ -9565,7 +9576,15 @@ function renderWaiting(): void {
   $app.classList.remove('board');
   const lobby = NET!.waiting;
   if (tbl.isTableLobby(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.tableLobbyHtml(lobby); }); return; }
-  if (isRoom(lobby)) { keepArt($app, () => paintRoom($app, lobby, uiError, m => NET?.sendMsg(m), renderWaiting)); return; }
+  if (isRoom(lobby)) {
+    // another player readying repaints the room: what you were typing stays
+    const box = document.getElementById('tname') as HTMLInputElement | null;
+    const typing = box && document.activeElement === box ? { v: box.value, at: box.selectionStart } : null;
+    keepArt($app, () => paintRoom($app, lobby, uiError, m => NET?.sendMsg(m), renderWaiting));
+    const again = document.getElementById('tname') as HTMLInputElement | null;
+    if (typing && again) { again.value = typing.v; again.focus(); again.setSelectionRange(typing.at, typing.at); }
+    return;
+  }
   paintWaiting($app, NET!, uiError, renderWaiting);
 }
 
@@ -10605,15 +10624,33 @@ function passClick(mode: 'pass' | PassMode): void {
 function atkSeat(): Seat {
   const b = h.state.battle!;
   if (!b.attackers) return b.attacker;
+  // a player only ever declares their own formation, never another attacker's
+  if (NET && !bothSeats()) return NET.seat;
   const open = b.attackers.filter(x => !b.declared?.includes(x));
-  if (NET && open.includes(NET.seat)) return NET.seat;
   return open[0] ?? b.attacker;
+}
+
+/** CR D1.3a: the plan being built holds only units this declaration can take — a unit
+ *  left in it from an earlier battle (or since lost) is dropped before it is sent or added to */
+function pruneFormation(): void {
+  const ok = new Set(formationCandidates(h.state, atkSeat()));
+  ui.columns = ui.columns.map(c => (c ? c.filter(id => ok.has(id)) : c));
+  ui.backOnly = ui.backOnly.filter(id => ok.has(id));
+}
+
+/** CR 903.4: is `seat` building an attacking formation now? In a shared region
+ *  every attacker is, until theirs is declared. */
+function declaringNow(seat: Seat): boolean {
+  const b = h.state.phase === 'battle' ? h.state.battle : null;
+  if (!b || b.step !== 'declare') return false;
+  return b.attackers ? b.attackers.includes(seat) && !b.declared?.includes(seat) : b.attacker === seat;
 }
 
 /** [69] send the attack that has been built, riders and all */
 function declareBuiltAttack(): void {
   const s = h.state;
   if (!s.battle || s.battle.step !== 'declare') return;   // the window moved
+  pruneFormation();
   const cols = ui.columns.filter(c => c.length);
   act({ type: 'declareAttack', seat: atkSeat(), columns: cols, spellTokens: ui.spellTokens.slice() });
   // CT-554 / report #375: sending is not landing. act() only puts the intent
@@ -10645,7 +10682,7 @@ function dropLandedAttack(): void {
 function addOwedRiders(): void {
   const b = h.state.battle;
   if (!b) return;
-  for (const id of ridableTokens(h.state, b.attacker)) if (!ui.spellTokens.includes(id)) ui.spellTokens.push(id);
+  for (const id of ridableTokens(h.state, atkSeat())) if (!ui.spellTokens.includes(id)) ui.spellTokens.push(id);
 }
 
 /** [67] send the block declaration that has been built, riders and all */
@@ -10873,6 +10910,7 @@ const BOARD_BTNS: Record<string, BtnHandler> = {
     // the click use — ui/battle.ts formationCandidates. This used to re-derive
     // the region and the pool here and forgot {Alluring} while doing it, so
     // one click could build an attack the engine refuses whole.
+    pruneFormation();
     const placed = new Set(ui.columns.flat());
     for (const id of formationCandidates(h.state, atkSeat())) {
       if (placed.has(id)) continue;

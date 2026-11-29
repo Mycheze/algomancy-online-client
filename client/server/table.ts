@@ -14,12 +14,15 @@
  * legal action is to pass, and that is not holding full control, is passed
  * for at once and never waits on its own browser.
  */
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { WebSocket } from 'ws';
 import { apply, createTable, forcedAction, IllegalAction, legalActions } from '../engine/src/apply.ts';
 import { hiddenSegment } from '../engine/src/engine.ts';
 import type { Action, CardName, EngineEvent, Element, GameMode, GameState, Seat } from '../engine/src/types.ts';
 import { redactEvent, viewFor, visibleToSeat } from './view.ts';
 import { seatMsg } from './seatmsg.ts';
+import { tablesDir } from './statepaths.ts';
 
 export const TABLE_MIN = 3;
 export const TABLE_MAX = 4;
@@ -27,6 +30,8 @@ export const TABLE_MAX = 4;
 export interface TableSeat {
   name: string;
   user: string | null;
+  /** the seat key the ready-up room gave this player's browser (pregame.ts) */
+  key?: string;
   socket: WebSocket | null;
   bot: boolean;
   /** holding Ctrl: never passed for automatically */
@@ -41,6 +46,10 @@ export interface TableSeat {
   deck?: CardName[] | null;
   /** where this seat's log stood when the current hidden step opened (undo rebuilds from it) */
   segLogMark?: number;
+  /** when this player's connection went, while it is gone (spec §12's grace period runs from here) */
+  awaySince?: number;
+  /** gone past the grace period: the table makes their moves for them until they are back */
+  standIn?: boolean;
 }
 
 export interface Table {
@@ -102,26 +111,35 @@ function botSeat(i: number): TableSeat {
 
 /** sit `ws` down (a new seat, or the seat this account already holds) and start when full */
 export function joinTable(t: Table, ws: WebSocket, name: string, user: string | null, deck: CardName[] | null = null,
-  wantSeat: number | null = null): number {
+  wantSeat: number | null = null, key: string | null = null): number {
   // a reload comes back before its old connection has closed: that seat is still theirs
   const free = (s: TableSeat): boolean => !s.socket || s.socket.readyState !== 1 || s.socket === ws;
-  let seat = user ? t.seats.findIndex(s => !s.bot && s.user === user) : -1;
+  let seat = key ? t.seats.findIndex(s => !s.bot && s.key === key) : -1;
+  if (seat === -1 && user) seat = t.seats.findIndex(s => !s.bot && s.user === user);
   if (seat === -1 && wantSeat !== null) {
     const w = t.seats[wantSeat];
     if (w && !w.bot && !w.user && !user && free(w)) seat = wantSeat;
   }
-  if (seat === -1) seat = t.seats.findIndex(s => !s.bot && !s.user && s.name === name && free(s));
+  if (seat === -1 && !key) seat = t.seats.findIndex(s => !s.bot && !s.user && !s.key && s.name === name && free(s));
   if (seat === -1) {
-    if (t.state) throw new IllegalAction('that table has already started');
+    if (t.state) throw new IllegalAction('that game has already started without you — ask for a new room code');
     if (t.seats.length >= t.size) throw new IllegalAction('that table is full');
     // humans sit before the bots, so the host is seat 0
     const humans = t.seats.filter(s => !s.bot).length;
-    t.seats.splice(humans, 0, { name, user, socket: null, bot: false, fullControl: false, log: [], held: [], deck });
+    t.seats.splice(humans, 0, { name, user, ...(key ? { key } : {}), socket: null, bot: false, fullControl: false, log: [], held: [], deck });
     seat = humans;
   }
   const s = t.seats[seat]!;
+  // the same player on a new connection (a reload, a second tab): the old one no longer acts
+  if (s.socket && s.socket !== ws) {
+    const old = s.socket;
+    bySocket.delete(old);
+    if (old.readyState === 1) hooks?.send(old, { t: 'kicked', msg: 'You opened this game somewhere else.' });
+  }
   s.socket = ws;
   s.greeted = false;
+  delete s.awaySince;
+  delete s.standIn;
   bySocket.set(ws, { table: t, seat });
   if (!t.state && t.seats.length === t.size) start(t);
   else if (!t.state) pushLobby(t);
@@ -152,9 +170,37 @@ export function tableSocketClosed(ws: WebSocket): void {
   const at = bySocket.get(ws);
   if (!at) return;
   const s = at.table.seats[at.seat];
-  if (s && s.socket === ws) s.socket = null;
+  if (s && s.socket === ws) { s.socket = null; s.awaySince = Date.now(); }
   bySocket.delete(ws);
   if (!at.table.state) pushLobby(at.table);
+  else pushAll(at.table, []);
+}
+
+/** spec §12: how long a table waits on a player whose connection has gone */
+export const AWAY_GRACE_MS = 90_000;
+
+/**
+ * Spec §12, disconnects: a player gone for the grace period has their decisions
+ * made for them (pass, done, keep everything home, no blocks), so three people
+ * are not held by one; gone for it a second time, they are conceded and the game
+ * goes on. Back at any point before that, they simply play on.
+ */
+export function tickTables(now = Date.now()): void {
+  for (const t of tables.values()) {
+    const s = t.state;
+    if (!s || s.phase === 'gameover') continue;
+    let changed = false;
+    for (const [seat, ts] of t.seats.entries()) {
+      if (ts.bot || ts.socket || ts.awaySince === undefined || s.players[seat]?.out) continue;
+      const away = now - ts.awaySince;
+      if (away >= 2 * AWAY_GRACE_MS) {
+        try { land(t, { type: 'concede', seat }); } catch { /* the game ended under it */ }
+        changed = true;
+        if (t.state?.phase === 'gameover') break;
+      } else if (away >= AWAY_GRACE_MS && !ts.standIn) { ts.standIn = true; changed = true; }
+    }
+    if (changed) settle(t);
+  }
 }
 
 export function setFullControl(ws: WebSocket, on: boolean): void {
@@ -249,6 +295,7 @@ function autoMove(t: Table): Action | null {
     if (!legal.length) continue;
     const ts = t.seats[seat]!;
     if (ts.bot) return botMove(t, seat, legal);
+    if (ts.standIn) return standInMove(legal);
     // spec §12 fast defaults: nothing to do but pass, and not holding full control
     if (!ts.fullControl && legal.length === 1) {
       const only = legal[0]!;
@@ -256,6 +303,18 @@ function autoMove(t: Table): Action | null {
     }
   }
   return null;
+}
+
+/** spec §12: the least a seat can do for a player who is away — nothing anyone could call a choice */
+function standInMove(legal: Action[]): Action {
+  const of = (type: Action['type']) => legal.filter(a => a.type === type);
+  for (const type of ['passPriority', 'doneHaste', 'donePlanning', 'doneDeploying'] as const) if (of(type).length) return of(type)[0]!;
+  const home = (of('declareIntents') as Extract<Action, { type: 'declareIntents' }>[]).find(a => !a.sends.length);
+  if (home) return home;
+  const noBlocks = (of('declareBlocks') as Extract<Action, { type: 'declareBlocks' }>[]).find(a => !Object.keys(a.blocks).length);
+  if (noBlocks) return noBlocks;
+  const attack = (of('declareAttack') as Extract<Action, { type: 'declareAttack' }>[]).sort((x, y) => x.columns.length - y.columns.length)[0];
+  return attack ?? legal[0]!;
 }
 
 let botRng = 0x9e3779b9;
@@ -315,25 +374,26 @@ function segOf(s: GameState): string | null {
  */
 function deliver(t: Table, events: EngineEvent[], actor: number | null): void {
   const s = t.state!;
+  const was = t.segKey;
   const key = segOf(s);
-  const opened = key !== null && key !== t.segKey;
-  const closed = t.segKey !== null && key !== t.segKey;
-  if (closed) {
-    for (const ts of t.seats) { ts.log.push(...linesFor(ts.held, t, t.seats.indexOf(ts))); ts.held = []; }
+  // CR D6.1a: only a move that stays inside its hidden step is held; the move that closes
+  // the step is the barrier, so it goes out to everyone right after what was held
+  const inside = was !== null && key === was;
+  if (was !== null && !inside) {
+    t.seats.forEach((ts, seat) => { ts.log.push(...linesFor(ts.held, t, seat)); ts.held = []; });
     t.snapshot = null;
-  }
-  if (opened) {
-    t.snapshot = structuredClone(s);
     t.segActions = [];
   }
-  if (closed && !opened) t.segActions = [];
-  t.segKey = key;
   t.seats.forEach((ts, seat) => {
-    const mine = key !== null && actor !== null && actor !== seat ? [] : events;
-    if (key !== null && actor !== null && actor !== seat) ts.held.push(...events);
-    ts.log.push(...linesFor(mine, t, seat));
-    if (opened) ts.segLogMark = ts.log.length;
+    if (inside && actor !== null && actor !== seat) ts.held.push(...events);
+    else ts.log.push(...linesFor(events, t, seat));
   });
+  if (key !== null && key !== was) {
+    t.snapshot = structuredClone(s);
+    t.segActions = [];
+    for (const ts of t.seats) ts.segLogMark = ts.log.length;
+  }
+  t.segKey = key;
 }
 
 function linesFor(events: EngineEvent[], t: Table, seat: number): string[] {
@@ -365,6 +425,7 @@ export function lobbyInfo(t: Table, seat: number): object {
 /** every human seat's view, legal actions and new log lines */
 function pushAll(t: Table, _events: EngineEvent[]): void {
   if (!t.state) return;
+  persist(t);
   t.seats.forEach((ts, seat) => {
     if (!ts.socket || !hooks) return;
     const many = <T>(xs: T[]): [T, T] => xs as unknown as [T, T];
@@ -379,10 +440,77 @@ function pushAll(t: Table, _events: EngineEvent[]): void {
   });
 }
 
-/** forget tables nobody has touched for `idleMs` (and every finished one an hour on) */
+/** forget tables nobody has touched for `idleMs`, and every finished one an hour on */
 export function sweepTables(now = Date.now(), idleMs = 2 * 3600_000): void {
   for (const [code, t] of tables) {
     const humansHere = t.seats.some(s => !s.bot && s.socket);
-    if (!humansHere && now - t.lastActionAt > idleMs) tables.delete(code);
+    const over = t.state?.phase === 'gameover';
+    if ((over && now - t.lastActionAt > 3600_000) || (!humansHere && now - t.lastActionAt > idleMs)) {
+      tables.delete(code);
+      try { unlinkSync(fileOf(code)); } catch { /* never saved */ }
+    }
   }
+}
+
+// ── persistence: a restart (every deploy is one) must not end a game ─────────
+
+const fileOf = (code: string): string => join(tablesDir(), `${code}.json`);
+
+/** what a table is, short of its sockets: everything else is the replay of `actions` */
+interface SavedTable {
+  code: string; seed: number; mode: GameMode; els?: Element[]; sequential: boolean; size: number; host: number;
+  seats: { name: string; user: string | null; key?: string; bot: boolean; deck?: CardName[] | null }[];
+  actions: Action[]; created: number; lastActionAt: number;
+}
+
+function persist(t: Table): void {
+  const saved: SavedTable = {
+    code: t.code, seed: t.seed, mode: t.mode, ...(t.els ? { els: t.els } : {}), sequential: t.sequential, size: t.size,
+    host: t.host, seats: t.seats.map(s => ({ name: s.name, user: s.user, ...(s.key ? { key: s.key } : {}), bot: s.bot, deck: s.deck ?? null })),
+    actions: t.actions, created: t.created, lastActionAt: t.lastActionAt,
+  };
+  try {
+    mkdirSync(tablesDir(), { recursive: true });
+    const tmp = `${fileOf(t.code)}.tmp`;
+    writeFileSync(tmp, JSON.stringify(saved));
+    renameSync(tmp, fileOf(t.code));
+  } catch (err) { console.error(`[table] ${t.code}: could not save:`, err); }
+}
+
+/** a saved table, dealt again and replayed; its players take their seats back by key or account */
+export function restoreTable(saved: SavedTable): Table {
+  const t: Table = {
+    code: saved.code, seed: saved.seed, mode: saved.mode, ...(saved.els ? { els: saved.els } : {}), sequential: saved.sequential,
+    size: saved.size, host: saved.host, state: null, actions: [], snapshot: null, segKey: null,
+    seats: saved.seats.map(s => ({ name: s.name, user: s.user, ...(s.key ? { key: s.key } : {}), socket: null, bot: s.bot,
+      fullControl: false, log: [], held: [], deck: s.deck ?? null })),
+    lastActionAt: saved.lastActionAt, created: saved.created,
+  };
+  const decks = t.mode === 'constructed' ? t.seats.map(s => s.deck ?? []) : undefined;
+  const r = createTable(t.seed, t.seats.map(s => s.name), t.mode, t.els, decks, undefined, t.sequential ? { sequential: true } : undefined);
+  t.state = r.state;
+  deliver(t, r.events, null);
+  for (const a of saved.actions) land(t, a);
+  t.lastActionAt = saved.lastActionAt;
+  const now = Date.now();
+  for (const s of t.seats) if (!s.bot) s.awaySince = now;
+  return t;
+}
+
+/** every saved table, at boot */
+export function restoreTables(): number {
+  if (!existsSync(tablesDir())) return 0;
+  let n = 0;
+  for (const f of readdirSync(tablesDir()).filter(x => x.endsWith('.json'))) {
+    const path = join(tablesDir(), f);
+    try {
+      const t = restoreTable(JSON.parse(readFileSync(path, 'utf8')) as SavedTable);
+      tables.set(t.code, t);
+      n++;
+    } catch (err) {
+      console.error(`[table] ${f}: could not restore, set aside:`, err);
+      try { renameSync(path, `${path}.broken`); } catch { /* gone */ }
+    }
+  }
+  return n;
 }

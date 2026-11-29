@@ -115,12 +115,12 @@ import { cubeCodeTaken, getCube, loadCubes } from './cube-store.ts';
 import { emit, since as eventsSince, BOOT_ID } from './hooks.ts';
 import {
   canStart, capacity, closePregame, elementsFor, getPregame, hostOf, hostSeatOp, joinPregame, openPregame, pregameOf,
-  pregameStarted, pregameView, setChoice, setDeck as setPregameDeck, setHostElements, setSetting,
-  setReady as setPregameReady, leavePregame, type Pregame,
+  pregameStarted, pregameView, renamePregame, setChoice, setDeck as setPregameDeck, setHostElements, setSetting,
+  setReady as setPregameReady, leavePregame, onReplaced as onPregameReplaced, sweepPregames, type Pregame,
 } from './pregame.ts';
 import { resolveElements } from './elements.ts';
 import {
-  createTableRecord, getTable, joinTable, setFullControl as setTableFullControl, setTableHooks, startWithBots,
+  createTableRecord, getTable, joinTable, restoreTables, sweepTables, tickTables, setFullControl as setTableFullControl, setTableHooks, startWithBots,
   tableAction, tableOfSocket, tableSocketClosed, tableUndo,
 } from './table.ts';
 import { CODE_ALPHABET } from './link.ts';
@@ -1492,7 +1492,8 @@ function startPregame(pg: Pregame, by: WebSocket): void {
         ...(match ? { cc: { bestOf: s.bestOf, casual: s.rules === 'casual' } } : {}),
       } : {};
       delete join['pregame']; delete join['cc']; delete join['single'];
-      p.ws!.emit('message', Buffer.from(JSON.stringify({ ...join, ...settings, ...deck, seat })));
+      // under the name the room showed them (typed there, or told apart from a namesake)
+      p.ws!.emit('message', Buffer.from(JSON.stringify({ ...join, ...settings, ...deck, seat, name: p.name })));
     });
     return;
   }
@@ -1500,7 +1501,7 @@ function startPregame(pg: Pregame, by: WebSocket): void {
     code: pg.code, seed: randomInt(2 ** 31), size: players.length, bots: 0, mode: s.mode,
     sequential: s.rules === 'competitive', ...(els ? { els } : {}),
   });
-  for (const p of players) joinTable(table, p.ws!, p.name, p.user, p.deck);
+  for (const p of players) joinTable(table, p.ws!, p.name, p.user, p.deck, null, p.key);
 }
 
 /** a deck a player brings into a ready-up room: a saved one re-read from the account, or a list checked here */
@@ -1529,7 +1530,8 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
   const waiting = pregameOf(ws);
   if (msg.t === 'join') {
     const m = msg as { room?: unknown; name?: unknown; token?: unknown; mode?: unknown; table?: unknown; rules?: unknown;
-      seat?: unknown; cc?: unknown; single?: unknown; deck?: unknown; deckId?: unknown; pregame?: unknown };
+      seat?: unknown; cc?: unknown; single?: unknown; deck?: unknown; deckId?: unknown; pregame?: unknown; key?: unknown };
+    const key = typeof m.key === 'string' && /^[0-9a-f]{24}$/.test(m.key) ? m.key : null;
     const code = (typeof m.room === 'string' ? m.room : '').toUpperCase().trim();
     const make = !code && m.table && typeof m.table === 'object' ? m.table as { size?: unknown; bots?: unknown } : null;
     const existing = code ? getTable(code) : undefined;
@@ -1554,7 +1556,7 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
         ...(peek?.customCount !== undefined ? { custom: true, customCount: peek.customCount } : {}),
       });
       try {
-        joinPregame(room, ws, name, who?.id ?? null, who ? favoriteOf(who) : null, JSON.stringify(msg), deck);
+        joinPregame(room, ws, name, who?.id ?? null, who ? favoriteOf(who) : null, JSON.stringify(msg), deck, key);
         if (who) arrivedAt(who.id, room.code);
       }
       catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not join that room' }); return true; }
@@ -1573,7 +1575,7 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
       console.log(`[table] ${table.code}: ${table.size} seats, ${tmode}, created by ${name} (test link)`);
     }
     const want = typeof m.seat === 'number' ? m.seat : null;
-    try { joinTable(table, ws, name, who?.id ?? null, null, want); }
+    try { joinTable(table, ws, name, who?.id ?? null, null, want, key); }
     catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not join that table' }); }
     return true;
   }
@@ -1594,7 +1596,8 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
         } else if (m.op === 'remove' || m.op === 'makehost' || m.op === 'shuffle' || m.op === 'move') {
           const { removed } = hostSeatOp(ws, m.op, m.seat, m.to);
           if (removed?.ws) send(removed.ws, { t: 'kicked', msg: 'the host removed you from this room' });
-        } else return true;
+        } else if (m.op === 'name') renamePregame(ws, String(m.name ?? ''));
+        else return true;
         pushPregame(waiting);
       } catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not do that' }); }
     }
@@ -2659,6 +2662,7 @@ installLeagueMatchHooks([m => cubeMatchEnded(m)]);
 // docs/25: an event's code is never handed to a room (one code space), and
 // the controller's pushes go out through api-cube.ts's subscriber map
 setCodeTakenAlso(code => cubeCodeTaken(code) || !!getTable(code));
+onPregameReplaced(ws => send(ws, { t: 'kicked', msg: 'You opened this room somewhere else.' }));
 setTableHooks({ send: (ws, obj) => send(ws, obj as ServerMsg), boot: () => BOOT_ID, build: servedBuild });
 setCubeHooks({
   eventCode: () => freshRoomCode(),
@@ -4128,7 +4132,7 @@ function sweepCc(): void {
 function sweepCube(): void {
   try { sweepCubes(Date.now()); } catch (err) { console.error('[cube] sweep failed:', err); }
 }
-const expiryTimer = setInterval(() => { sweepExpiry(); sweepPassAll(); sweepWatchHold(); sweepFixes(); sweepQueue(); sweepFinished(); sweepIdle(); sweepCc(); sweepCube(); sweepLeague(); sweepChallengeWeeks(); }, EXPIRY_TICK_MS);
+const expiryTimer = setInterval(() => { sweepExpiry(); sweepPassAll(); sweepWatchHold(); sweepFixes(); sweepQueue(); sweepFinished(); sweepIdle(); sweepCc(); sweepCube(); sweepLeague(); sweepChallengeWeeks(); sweepTables(); sweepPregames(); tickTables(); }, EXPIRY_TICK_MS);
 expiryTimer.unref();
 
 // The stores that are the only copy of what they hold load first, and one that
@@ -4149,6 +4153,7 @@ loadMatches();
 // docs/25: the cube events after the matches (their reconcile reads match records)
 loadCubes();
 restoreRooms();
+{ const n = restoreTables(); if (n) console.log(`[table] restored ${n} table(s)`); }
 reconcileMatches();
 reconcileCubes();
 // CT-197: the sandbox cap counts the sandboxes a restart brought back, oldest

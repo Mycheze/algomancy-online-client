@@ -9,7 +9,7 @@ function room(over: Partial<RoomWire> = {}): RoomWire {
     pregame: true, code: 'QXRT', custom: false, capacity: 4, elements: 3, host: true, blocked: 'waiting for everyone to ready up',
     settings: { mode: 'draft', rules: 'casual', clock: 60 * 60_000, method: 'pick', bestOf: 1, hostEls: [] },
     players: [P('Ana', { you: true, host: true, ready: true, done: true }), P('Gember', { fav: 'fire', ready: true, done: true }), P('Bo')],
-    mine: { choice: { pick: 'water' }, deckId: null, deckName: null },
+    mine: { choice: { pick: 'water' }, deckId: null, deckName: null }, named: false,
     ...over,
   };
 }

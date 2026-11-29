@@ -94,15 +94,17 @@ function status(s: GameState, p: Seat): { txt: string; cls: string } {
   return { txt: '', cls: 'wait' };
 }
 
-function ordinal(n: number): string { return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`; }
+export function ordinal(n: number): string { return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`; }
 
 /** CR 900.4b: one panel per other player, clockwise from your left, the one in focus lit */
-export function seatStripHtml(s: GameState, me: Seat, focus: Seat): string {
+export function seatStripHtml(s: GameState, me: Seat, focus: Seat, here: readonly boolean[] = []): string {
   const others = ring(s, leftOf(s, me)).filter(p => p !== me);
   const outs = s.players.filter(p => p.out && p.seat !== me).map(p => p.seat);
   const chip = (p: Seat): string => {
     const pl = s.players[p]!;
-    const st = status(s, p);
+    // spec §12: a player whose connection has gone is waited on for a while, then played for
+    const st = here[p] === false && !pl.out && s.phase !== 'gameover'
+      ? { txt: `away · ${status(s, p).txt}`, cls: 'away' } : status(s, p);
     const units = Object.values(s.entities).filter(u => u.kind === 'unit' && u.controller === p && !u.absent).length;
     const open = pl.resources.filter(r => r.state === 'open').length;
     const ip = s.initiative === p ? '<span class="mpip" title="Initiative">initiative</span>' : '';
@@ -116,6 +118,12 @@ export function seatStripHtml(s: GameState, me: Seat, focus: Seat): string {
     </button>`;
   };
   return `<div class="mpstrip" role="group" aria-label="The other players">${[...others, ...outs].map(chip).join('')}</div>`;
+}
+
+/** spec 27 §9: everyone's placing, first to last, you marked */
+export function placingsHtml(s: GameState, me: Seat): string {
+  const rows = s.players.filter(p => p.place).sort((a, z) => a.place! - z.place!);
+  return `<span class="mpplaces">${rows.map(p => `<span class="mpplace${p.seat === me ? ' me' : ''}" style="${seatVar(p.seat)}">${ordinal(p.place!)} ${esc(p.name)}${p.seat === me ? ' (you)' : ''}</span>`).join('')}</span>`;
 }
 
 // ── intents: moving units into a neighbour's region ──────────────────────
@@ -278,3 +286,13 @@ export function tableLobbyHtml(w: TableLobby): string {
   </div>`;
 }
 
+// ── the ready-up room's seat key (server/pregame.ts) ─────────────────────
+
+const KEY = (code: string): string => `algoSeatKey:${code.toUpperCase()}`;
+/** the seat key a ready-up room gave this browser: a reload, or the table it starts, takes it back */
+export function rememberKey(code: string, key: string): void {
+  try { localStorage.setItem(KEY(code), key); } catch { /* private window: a reload is seated by name */ }
+}
+export function seatKey(code: string): string | null {
+  try { return code ? localStorage.getItem(KEY(code)) : null; } catch { return null; }
+}

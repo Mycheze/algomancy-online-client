@@ -34,6 +34,10 @@ export interface RoomWire {
   elements: number;
   players: { name: string; fav: string | null; ready: boolean; you: boolean; host: boolean; signedIn: boolean; done: boolean }[];
   mine: { choice: { pick?: string; top?: string[] }; deckId: string | null; deckName: string | null };
+  /** this browser's seat key; signed out (`named`), the name it asked for may be changed here */
+  key?: string;
+  named: boolean;
+  asked?: string;
   host: boolean;
   blocked: string | null;
 }
@@ -96,7 +100,9 @@ function seatHtml(v: RoomView, seat: number, x: number, y: number): string {
     ${manage ? `<button class="rmseatmore" data-btn="room-menu" data-seat="${seat}" aria-label="Seat options" aria-expanded="${v.menuFor === seat}">${icon('more')}</button>` : ''}
     <span class="rmcrown">${p.host ? icon('crown', { title: 'Host' }) : ''}</span>
     <span class="rmav">${avatar}${p.ready && !p.host ? `<span class="rmready" role="img" aria-label="Ready">${icon('check')}</span>` : ''}</span>
-    <span class="rmname">${esc(p.name)}</span>
+    ${p.you && r.named
+    ? `<input id="tname" class="rmname rmnamein" maxlength="24" value="${esc(r.asked ?? p.name)}" aria-label="Your name" autocomplete="off">`
+    : `<span class="rmname">${esc(p.name)}</span>`}
     <span class="rmsub">${p.you ? 'you' : ''}</span>
     ${menu}
   </div>`;

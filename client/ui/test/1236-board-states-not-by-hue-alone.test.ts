@@ -70,6 +70,7 @@ function lines(): Map<string, string> {
 
 /** the audit: each red or in-progress line on the board, and what tells it apart besides its hue */
 const AUDITED: Record<string, string> = {
+  '.mpst.away': 'word — the seat chip reads "away · …"',
   '.stackcard.lost': 'word — the "⊘ target gone" chip on the card\'s left edge',
   '.tbsupp': 'word — the text box\'s "⊘ …" banner, a sentence',
   '.sentstrip': 'dash and word — a dashed frame, labelled "incoming — <name>"',
