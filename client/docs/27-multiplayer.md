@@ -10,8 +10,8 @@ and deployment at once so a table of four plays about as fast as a table of two.
 
 This doc is the **rules spec**: what a multiplayer game is, step by step, for each setup and each
 rules set, with the source for every rule. The engine, server and UI plan is §14, and builds on it.
-Decisions the printed rules and the designer leave open are marked **(Q n)** and collected in §13
-for the owner, each with a recommendation. Nothing in §13 is settled until the owner answers.
+Decisions the printed rules and the designer leave open are marked **(Q n)** and collected in §13.
+All of them were settled by the owner on 2026-11-29.
 
 ## 0. Scope
 
@@ -296,8 +296,11 @@ Teams rules that differ from FFA:
 
 ## 11. Card text in multiplayer
 
-Every effect is local to its region (`combat.regions.definition.every-effect-local`), so most cards
-need nothing new: "each opponent" means each opponent present in this region. What changes is that a
+**Everything is region-locked, with no exceptions** (owner 2026-11-29;
+`combat.regions.definition.every-effect-local`). No effect, static ability, count or choice ever
+sees a player, unit, card or event outside the region it happens in. Where a card below needs a
+ruling, the ruling is only ever about the players *present in that region*. So most cards need
+nothing new: "each opponent" means each opponent present in this region. What changes is that a
 region can now hold two opponents, or a teammate. Of the 536 card rows, the ones that say
 "opponent", "each player", "other player" or "team" (about 70) fall into four groups:
 
@@ -309,13 +312,15 @@ region can now hold two opponents, or a teammate. Of the 536 card rows, the ones
 - **"each opponent" / "each player" / "each other player"**: works as written once "opponent" means
   "present player of another side". About 45 cards.
 - **The Mighty Doot**: "for every 3 life *an* opponent has more than you" is a static ability with no
-  moment to choose **(Q 16)**.
+  moment to choose. It counts the opponent **present in its region** with the most life (Q 16), and
+  none at all where no opponent is present (deployment, an unattacked home region).
 - **The Silent**: "each spell their *team* has previously played in this battle". In FFA and 1v1 a
   team is one player (`formats.teams.team-text`). In teams it counts both teammates' spells.
 
 And three rulings already given for FFA (§6.1): Tempest Wrangler and Alluring cannot stop declared
-attacks; a stolen attacker stops attacking (Download). Temporal Rift's interaction with team
-counterattacks is still open in Discord (raq-1353986897902567424) **(Q 18)**.
+attacks; a stolen attacker stops attacking (Download). Temporal Rift ends the battle of its own region and
+nothing else; other regions' attacks, blocks and counterattacks go on (Q 18; the designer's 1v1
+ruling is still open in Discord, raq-1353986897902567424).
 
 No card refers to left, right, neighbours or the initiative.
 
@@ -336,35 +341,48 @@ These are the client's choices where the table has nothing to say. None changes 
 - **Disconnects.** A disconnected player's decisions wait for a grace period (proposed 90 s), then
   are auto-passed / auto-locked with their current plan; after the grace period expires a second
   time, the player is conceded and the game goes on.
+- **Fast defaults (owner 2026-11-29).** In a multiplayer game every seat starts with **auto-pass on
+  and bluff haste off**, whatever their saved 1v1 preference. The toggles still work, and **holding
+  Ctrl (full control) overrides both** for that window, as it does in 1v1 today. More than that: a
+  seat that cannot take any game action at that moment is **not given priority at all**. If the
+  engine's only legal action for that seat is to pass and the seat is not holding full control, the
+  server passes for it at once, with no round trip, and priority moves on. The same goes for the
+  haste step: a seat with nothing playable is readied through it at once. "Cannot act" is read off
+  the engine's legal-action list, the one place legality is decided
+  (`annexd.general.one-opinion`), so this never removes an option a player has
+  (`annexd.general.not-rules.warn-not-refuse`). The cost is the tell that bluff haste exists to
+  hide: a seat that is skipped instantly had nothing to play. At a table of four that trade is worth
+  it; a player who wants to bluff holds Ctrl or turns bluff haste on.
 - **Region focus.** A player present in several regions is shown the one resolving now; the others
   are visible but marked as not existing for this battle.
 
 ## 13. Questions for the owner
 
-Each has a recommendation. Nothing here is settled until answered.
+All settled by the owner on 2026-11-29: Q1, Q9, Q10 and Q14 in his own words, the rest by taking
+the recommendation ("Go with your recommendations on all of those").
 
 | # | question | options | recommend |
 |---|---|---|---|
 | 1 | An eliminated player's current pack | removed from game (designer 2025-08, discord-618) · recycled (Rulebook 2023, current CR `zones.pack.eliminated`) | **Settled, owner 2026-11-29: recycled.** "Recycled is fine" |
-| 2 | Pack refresh cycle after an elimination | N+1 with N = starting players · N = living players, counting from the last refresh | **living**, so every remaining player still sees their first pack twice |
-| 3 | FFA down to 2 players | switch to 1v1 rules next turn (designer "officially") · stay FFA (designer: also valid) | **switch, next turn**, no room option |
-| 4 | Everyone left reaches 0 at once (3+ players) | highest life wins, equal highest draw · all draw | **highest wins, equal highest draw**, as 1v1 |
-| 5 | Elimination timing | immediate (official) · live until regroup (designer's house rule) | **immediate** |
-| 6 | Two attackers in one region: who sets formation first | both at once, hidden · clockwise from IP, open | **both at once, hidden**, mirrors intents |
-| 7 | Defender vs two attacking formations | two separate blocking formations (designer) · one combined (designer: also valid) | **separate** |
-| 8 | Two teammates attacking the same enemy | one formation each · one combined team formation | **one each**: each controls their own units |
+| 2 | Pack refresh cycle after an elimination | N+1 with N = starting players · N = living players, counting from the last refresh | **Settled:** living, so every remaining player still sees their first pack twice |
+| 3 | FFA down to 2 players | switch to 1v1 rules next turn (designer "officially") · stay FFA (designer: also valid) | **Settled:** switch, next turn, no room option |
+| 4 | Everyone left reaches 0 at once (3+ players) | highest life wins, equal highest draw · all draw | **Settled:** highest wins, equal highest draw, as 1v1 |
+| 5 | Elimination timing | immediate (official) · live until regroup (designer's house rule) | **Settled:** immediate |
+| 6 | Two attackers in one region: who sets formation first | both at once, hidden · clockwise from IP, open | **Settled:** both at once, hidden, mirrors intents |
+| 7 | Defender vs two attacking formations | two separate blocking formations (designer) · one combined (designer: also valid) | **Settled:** separate |
+| 8 | Two teammates attacking the same enemy | one formation each · one combined team formation | **Settled:** one each: each controls their own units |
 | 9 | Parallel rounds in Competitive | off (strict order) · on | **Settled, owner 2026-11-29: off.** "that's literally the definition of competitive rules set" |
 | 10 | Teammates see each other's hands | yes · no | **Settled, owner 2026-11-29: yes**, shown face up and opened on click like a bin/cache, "We'll mostly be space limited" |
-| 11 | Team priority pass | team passes when every present teammate has passed · any one teammate passes for the team | **every present teammate** |
-| 12 | Casual teams deployment | all at once (house rule extended) · IT then NIT | **all at once** |
-| 13 | Competitive one-at-a-time steps | each step around the ring in turn · each player takes resource+haste back to back | **each step around the ring** |
+| 11 | Team priority pass | team passes when every present teammate has passed · any one teammate passes for the team | **Settled:** every present teammate |
+| 12 | Casual teams deployment | all at once (house rule extended) · IT then NIT | **Settled:** all at once |
+| 13 | Competitive one-at-a-time steps | each step around the ring in turn · each player takes resource+haste back to back | **Settled:** each step around the ring |
 | 14 | Initiative after eliminations in teams | next living player clockwise · next living player of the other team | **Settled, owner 2026-11-29**: at end of turn it goes to the next *team* clockwise. If the initiative player dies, it goes to the next player in initiative order, as long as 2+ teams remain and no one has won |
-| 15 | Attacking through allies (teams) | allowed (Rulebook 2023) · not (Manual silent) | **allowed**, else a player can be left with no one to attack |
-| 16 | The Mighty Doot with two opponents present | count the opponent with the most life · the least · controller chooses on each change | **most life** ("an opponent" is satisfied by any; read as the best one) |
-| 17 | Cards the eliminated player owns but does not control | stay with the controller · leave with the owner | **stay**: the designer said their *units* are erased, i.e. what they control |
-| 18 | Temporal Rift in teams | follow the 1v1 ruling region by region · wait for the designer | **region by region**, flag if the designer rules otherwise |
-| 19 | Turn clocks in multiplayer rooms | on by default · off by default · host chooses | **host chooses, on by default** |
-| 20 | Shared deck runs out, tied highest life | draw among the tied · initiative player loses if among them (1v1) | **draw among the tied** |
+| 15 | Attacking through allies (teams) | allowed (Rulebook 2023) · not (Manual silent) | **Settled:** allowed, else a player can be left with no one to attack |
+| 16 | The Mighty Doot with two opponents present | count the opponent with the most life · the least · controller chooses on each change | **Settled:** most life ("an opponent" is satisfied by any; read as the best one) |
+| 17 | Cards the eliminated player owns but does not control | stay with the controller · leave with the owner | **Settled:** stay: the designer said their *units* are erased, i.e. what they control |
+| 18 | Temporal Rift in teams | follow the 1v1 ruling region by region · wait for the designer | **Settled:** region by region, like every other effect (§11: everything is region-locked) |
+| 19 | Turn clocks in multiplayer rooms | on by default · off by default · host chooses | **Settled:** host chooses, on by default |
+| 20 | Shared deck runs out, tied highest life | draw among the tied · initiative player loses if among them (1v1) | **Settled:** draw among the tied |
 
 ## 14. Implementation plan
 
@@ -431,6 +449,11 @@ two-player:
   cases: this is where a leak would be.
 - Eliminated players stay connected as spectators of their own game.
 - Disconnect / clock handling per §12.
+- **Fast defaults** (§12): multiplayer rooms seed every seat's auto-pass on and bluff haste off; the
+  priority loop skips a seat whose legal list is only `pass` unless that seat reports full control
+  (the room already carries each seat's auto-pass and full-control state, `room.autoPass`,
+  `autoPassPlan` in `ui/passrelease.ts`). The skip must be decided on the server: a client round
+  trip per seat per window is exactly the wait it removes.
 
 ### 14.4 Lobby
 
