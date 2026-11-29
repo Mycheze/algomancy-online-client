@@ -3459,6 +3459,15 @@ function doDecide(e: E, seat: Seat, choice: number | number[]): void {
  * the action log, so replays stay explicit. Returns null when someone has a
  * real decision to make. */
 export function forcedAction(state: GameState): Action | null {
+  // CR 905.2: a seat with no unit at home has nothing to send, so its plan is to stay home
+  if (!state.decision && state.phase === 'battle' && state.intents) {
+    const e = new E(structuredClone(state));   // queries only
+    for (const p of state.players) {
+      const only = legalIntentActions(e, p.seat);
+      if (only.length === 1) return only[0]!;
+    }
+    return null;
+  }
   if (state.decision || state.phase !== 'battle' || !state.battle) return null;
   const b = state.battle;
   const e = new E(structuredClone(state));   // queries only

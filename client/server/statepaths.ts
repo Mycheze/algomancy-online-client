@@ -46,6 +46,9 @@ export function varDir(): string {   // a function, not `const … =>`: it names
 /** saved rooms, one JSON per room code — replay with replay-room.ts */
 export const gamesDir = (): string => process.env['ALGO_GAMES_DIR'] ?? join(varDir(), 'games');
 
+/** spec 27: live multiplayer tables, one JSON per table code, restored by replay at boot (table.ts) */
+export const tablesDir = (): string => process.env['ALGO_TABLES_DIR'] ?? join(varDir(), 'tables');
+
 /** the account store: password hashes, session tokens, every player's stats */
 export const accountsFile = (): string =>
   process.env['ALGO_ACCOUNTS_FILE'] ?? join(varDir(), 'accounts', 'accounts.json');

@@ -125,6 +125,7 @@ test('D3 §2 just after a sent report closes, the board does not take the keys y
  *  · or one of the few named below that are not game input at all.
  */
 const NOT_GAME_KEYS: Record<string, string> = {
+  'main.ts:tname': 'Enter in the ready-up room\'s name box submits that name; it reads only that box',
   'main.ts:hideHoverTip': 'a key press hides the hover tooltip — it acts on nothing',
   'main.ts:primeAudio': 'the first key press unlocks audio — it acts on nothing',
   'crsearch.ts:input.focus()': "'/' focuses the comprehensive-rules search on the review page; it skips text boxes and open dialogs itself",

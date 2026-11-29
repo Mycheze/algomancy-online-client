@@ -37,6 +37,8 @@ export type ClientMsg =
     deck?: CardName[]; deckId?: string; single?: CardName;
     /** spec 27: the browser's join, which waits in a ready-up room before a casual room is dealt */
     pregame?: true;
+    /** spec 27: the seat key a ready-up room handed this browser, which takes its place back */
+    key?: string;
     /** a multiplayer table (server/table.ts): read only by the join that creates it */
     table?: { size: number; bots: number };
     /** a registration's sideboard beside `deck`: read, but the browser registers by `deckId` */
@@ -65,6 +67,8 @@ export type ClientMsg =
   /** spec 27: the ready-up room — mark yourself ready, or (the host) start the game */
   | { t: 'table'; op: 'ready'; on: boolean }
   | { t: 'table'; op: 'start' }
+  /** spec 27: the name you are shown by, set in the ready-up room */
+  | { t: 'table'; op: 'name'; name: string }
   | { t: 'rematch'; want: boolean }
   | { t: 'dispute'; note: string }
   | { t: 'lobby'; method?: string }

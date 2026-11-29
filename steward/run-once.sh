@@ -419,7 +419,7 @@ try_deploy() {
   p=$(cat "$STATE/pending-deploy"); rg=$(jq -r .restartGame <<<"$p"); rb=$(jq -r .restartBot <<<"$p"); why=$(jq -r '.why|join("; ")' <<<"$p")
   if [ "$STEWARD_MODE" != live ]; then log "DRY: would deploy (game=$rg bot=$rb): $why"; rm -f "$STATE/pending-deploy"; return 0; fi
   if [ "$rg" = true ] || [ "$rb" = true ]; then
-    busy=$(vps "find $VREPO/var/games $VREPO/var/challenges -name '*.json' -mmin -$STEWARD_IDLE_MIN 2>/dev/null | wc -l") || { log "deploy: VPS unreachable, will retry"; return 0; }
+    busy=$(vps "find $VREPO/var/games $VREPO/var/tables $VREPO/var/challenges -name '*.json' -mmin -$STEWARD_IDLE_MIN 2>/dev/null | wc -l") || { log "deploy: VPS unreachable, will retry"; return 0; }
     if [ "${busy:-1}" -gt 0 ]; then log "deploy waiting: $busy game file(s) touched in the last $STEWARD_IDLE_MIN min"; return 0; fi
   fi
   log "deploy (game=$rg bot=$rb): $why"

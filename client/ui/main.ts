@@ -209,7 +209,7 @@ import { CONNECTING, connectingHtml, kickedHtml } from './pages/connecting.ts';
 import { seatBadgeHtml, seatBadgeTipHtml, type SeatBadge } from './pages/profile.ts';
 import { icon } from './components/icon.ts';
 import { statusMessage } from './components/status.ts';
-import './pages/deckpicker.ts';   // boot order, as before BL-63 (pages/home.ts uses it now)
+import { deckPickerHtml, deckPickerView, wireDeckPicker } from './pages/deckpicker.ts';   // boot order, as before BL-63 (pages/home.ts uses it now)
 import { handleHomeButton, homePick, paintHome, type HomeButtonHost } from './pages/home.ts';
 import { paintWaiting } from './pages/waiting.ts';
 import { paintQueue } from './pages/queue.ts';
@@ -489,7 +489,7 @@ class NetBackend implements Backend {
     const card = sc.chosen();
     this.sendMsg({
       t: 'join', room: this.tableReq ? '' : this.room, seat: this.wantSeat, name,
-      ...(this.tableReq ? { table: this.tableReq } : { pregame: true }),
+      ...(this.tableReq ? { table: this.tableReq } : { pregame: true, ...(tbl.seatKey(this.room) ? { key: tbl.seatKey(this.room)! } : {}) }),
       ...(pick ? { pick: true } : {}),
       // accounts: the session token binds this seat to an account server-side,
       // which is what makes the game count toward your stats
@@ -761,6 +761,7 @@ class NetBackend implements Backend {
     // a dealt game ends any Change still open in the waiting room before it
     if ((m.t === 'joined' || m.t === 'update') && !m.waiting) roomChange.endChange();
     if (lobby?.match) { this.cc = true; mt.onLobby(lobby.match); }
+    if (tbl.isPregame(lobby) && lobby.key) tbl.rememberKey(lobby.code, lobby.key);
     if (m.t === 'match') {
       if (postGame) postGame = { ...postGame, ...(m.match ? { match: m.match } : {}) };
       if (this.waiting && !m.room && m.match) this.matchEnded = m.match;
@@ -6578,6 +6579,11 @@ function promptHtml(): string {
   }
   // #324: a game lost on time is over too, though its state never says so —
   // its winner is the post-game payload's
+  // spec 27 §9: out of a game that goes on — they watch the rest from their seat
+  if (NET && tbl.isTableGame(s) && s.phase !== 'gameover' && s.players[NET.seat]?.out) {
+    return `<div class="promptbar"><span class="who">You are out${s.players[NET.seat]!.place ? ` · ${tbl.ordinal(s.players[NET.seat]!.place!)}` : ''}.</span>
+      <span style="color:var(--dim)">The game goes on; you can watch it to the end from here.</span>${cube.homeButtonHtml(NET.match?.cube?.event)}</div>`;
+  }
   if (gameIsOver()) {
     const winner = s.phase === 'gameover' ? s.winner : postGame?.winner ?? null;
     const won = winner === null ? null : s.players[winner]!.name;
@@ -6592,7 +6598,7 @@ function promptHtml(): string {
     const home = cube.homeButtonHtml(NET?.match?.cube?.event);
     if (NET) return `<div class="promptbar"><span class="who">${winner === NET.seat && !asQuestion() && !NET.spectating ? 'You win! 🎉'
         : won === null ? (s.phase === 'gameover' ? 'A draw.' : 'Game over.') : `${esc(won)} wins.`}</span>
-      ${postGame ? '<button data-btn="pg-reopen">Post-game summary</button>' : ''}${home}</div>`;
+      ${tbl.isTableGame(s) ? tbl.placingsHtml(s, NET.seat) : postGame ? '<button data-btn="pg-reopen">Post-game summary</button>' : ''}${home}</div>`;
     return `<div class="promptbar"><span class="who">${won === null ? (s.phase === 'gameover' ? 'A draw.' : 'Game over.') : `${esc(won)} wins!`}</span>${home}</div>`;
   }
   // Playtest 2026-08-20: "when a decision is pending for the other player I
@@ -7815,7 +7821,8 @@ function packInfoHtml(): string {
     ? `<span class="dpips" title="look ${made + 1} of ${total} at this pack">${
       Array.from({ length: total }, (_, k) => `<i class="${k < made ? 'was' : k === made ? 'now' : ''}"></i>`).join('')}</span>`
     : '';
-  const fate = PACK_FATE[pi.after ?? ''];
+  const fate = pi.after === 'others' && tbl.isTableGame(h.state)
+    ? { cls: 'last', text: 'Last look · the next players draft the rest' } : PACK_FATE[pi.after ?? ''];
   return `<span class="dpackno">Pack ${pi.packNumber}</span>${pips}${
     fate ? `<span class="dfate ${fate.cls}">${fate.text}</span>` : ''}`;
 }
@@ -8182,7 +8189,7 @@ function renderNow(): boolean {
         ${chrun.currentRun() ? chrun.meterHtml(chrun.currentRun()!) : ''}
         <div class="liveslot" id="shareslot"></div>
       </div>
-      ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat) : ''}
+      ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat, NET?.peers ?? []) : ''}
       ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }))
     : lboardHtml(topSeat, botSeat, tableGame ? tbl.opponentsInOrder(h.state, botSeat) : [])}
     </div>
@@ -9564,7 +9571,17 @@ function renderWaiting(): void {
   $app.classList.remove('board');
   const lobby = NET!.waiting;
   if (tbl.isTableLobby(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.tableLobbyHtml(lobby); }); return; }
-  if (tbl.isPregame(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.pregameHtml(lobby, uiError); }); return; }
+  if (tbl.isPregame(lobby)) {
+    // another player readying repaints the room: what you were typing stays
+    const box = document.getElementById('tname') as HTMLInputElement | null;
+    const typing = box && document.activeElement === box ? { v: box.value, at: box.selectionStart } : null;
+    const deck = lobby.mode === 'constructed' ? deckPickerHtml(deckPickerView()) : '';
+    keepArt($app, () => { $app.innerHTML = tbl.pregameHtml(lobby, uiError, deck); });
+    if (deck) wireDeckPicker(renderWaiting);
+    const again = document.getElementById('tname') as HTMLInputElement | null;
+    if (typing && again) { again.value = typing.v; again.focus(); again.setSelectionRange(typing.at, typing.at); }
+    return;
+  }
   paintWaiting($app, NET!, uiError, renderWaiting);
 }
 
@@ -10416,7 +10433,13 @@ function confirmActivation(): void {
 /** spec 27: the multiplayer board's own buttons; true when this took the click */
 function tableButton(btn: HTMLElement): boolean {
   const b = btn.dataset['btn'];
-  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tsend', 'tdrop', 'tlock', 'tready', 'tstart'].includes(b)) return false;
+  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tsend', 'tdrop', 'tlock', 'tready', 'tstart', 'tname', 'tdeck'].includes(b)) return false;
+  if (b === 'tdeck') { uiError = ''; NET?.sendJoin(true); return true; }
+  if (b === 'tname') {
+    const name = (document.getElementById('tname') as HTMLInputElement | null)?.value.trim() ?? '';
+    if (name) { try { localStorage.setItem('algoName', name); } catch { /* private window */ } NET?.sendMsg({ t: 'table', op: 'name', name }); }
+    return true;
+  }
   if (b === 'tready') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'ready', on: btn.dataset['on'] === '1' }); return true; }
   if (b === 'tstart') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'start' }); return true; }
   if (!NET || !h.state) return true;
@@ -10457,6 +10480,9 @@ function actBarClick(target: HTMLElement): boolean {
 let tapGoDropped = false;
 
 // spec 27: drag a unit into a neighbour's region to attack it
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.target as HTMLElement | null)?.id === 'tname') (document.querySelector('[data-btn="tname"]') as HTMLElement | null)?.click();
+});
 tbl.installIntentDrag(() => (tbl.isTableGame(h?.state) ? h.state : null), () => NET?.seat ?? null, () => render());
 
 document.addEventListener('click', e => {

@@ -8,11 +8,12 @@
  * ordinary two-player room, exactly as before (main.ts replays each player's
  * own join into it), three or four become a free-for-all table.
  *
- * Who a player is: their account when they have one; otherwise their seat
- * here, claimed again by the same name once their old connection is gone (a
- * reload must not seat them twice). Two different people may type the same
- * name, and are then shown apart ("Gember", "Gember 2").
+ * Who a player is: the seat key this room handed their browser (a reload or a
+ * second tab brings it back), else their account, else, for a browser that has
+ * no key yet, the same name once its old connection is gone. Two different
+ * people may type the same name, and are then shown apart ("Gember", "Gember 2").
  */
+import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { CardName, Element } from '../engine/src/types.ts';
 import { IllegalAction } from '../engine/src/apply.ts';
@@ -25,6 +26,8 @@ export interface PregamePlayer {
   asked: string;
   name: string;
   user: string | null;
+  /** private to this player's browser: what takes their place back, here and at the table */
+  key: string;
   ready: boolean;
   /** their join message as it arrived, replayed into the room at the start */
   raw: string;
@@ -59,21 +62,42 @@ export function openPregame(code: string, mode: 'draft' | 'constructed', competi
 const OPEN = 1;   // WebSocket.OPEN
 
 /** sit `ws` at the ready-up room; returns the player */
-export function joinPregame(pg: Pregame, ws: WebSocket, asked: string, user: string | null, raw: string, deck: CardName[] | null): PregamePlayer {
-  let p = pg.players.find(x => (user !== null && x.user === user)
-    || (user === null && x.user === null && x.asked === asked && (x.ws === null || x.ws.readyState !== OPEN || x.ws === ws)));
+export function joinPregame(pg: Pregame, ws: WebSocket, asked: string, user: string | null, raw: string, deck: CardName[] | null,
+  key: string | null = null): PregamePlayer {
+  let p = (key ? pg.players.find(x => x.key === key) : undefined)
+    ?? pg.players.find(x => (user !== null && x.user === user)
+      || (!key && user === null && x.user === null && x.asked === asked && (x.ws === null || x.ws.readyState !== OPEN || x.ws === ws)));
   if (!p) {
     if (pg.players.length >= PREGAME_MAX) throw new IllegalAction(`that room is full (${PREGAME_MAX} players)`);
-    p = { ws: null, asked, name: asked, user, ready: false, raw, deck };
+    p = { ws: null, asked, name: asked, user, key: randomBytes(12).toString('hex'), ready: false, raw, deck };
     pg.players.push(p);
   }
-  if (p.ws && p.ws !== ws) bySocket.delete(p.ws);
+  // the same player on a new connection (a reload, a second tab): the old one is let go
+  const old = p.ws && p.ws !== ws ? p.ws : null;
+  if (old) bySocket.delete(old);
   p.ws = ws;
   p.raw = raw;
   if (deck) p.deck = deck;
   bySocket.set(ws, pg);
   rename(pg);
+  if (old && old.readyState === OPEN) replaced(old);
   return p;
+}
+
+let replaced: (ws: WebSocket) => void = () => {};
+/** what becomes of a connection whose player has come back on another */
+export function onReplaced(fn: (ws: WebSocket) => void): void { replaced = fn; }
+
+/** the name a player is shown by, changed in the room */
+export function renamePregame(ws: WebSocket, name: string): Pregame | undefined {
+  const pg = bySocket.get(ws);
+  const p = pg?.players.find(x => x.ws === ws);
+  const clean = name.trim().slice(0, 24);
+  if (!pg || !p || !clean) return undefined;
+  if (p.user) throw new IllegalAction('signed in, you play under your account name');
+  p.asked = clean;
+  rename(pg);
+  return pg;
 }
 
 /** two people who asked for one name are shown apart, in the order they came */
@@ -131,6 +155,9 @@ export function pregameView(pg: Pregame, ws: WebSocket): object {
     pregame: true, code: pg.code, mode: pg.mode, competitive: pg.competitive, max: PREGAME_MAX,
     players: pg.players.filter(p => p.ws).map(p => ({ name: p.name, ready: p.ready, you: p.ws === ws, deck: pg.mode === 'constructed' ? !!p.deck : undefined })),
     host: host?.ws === ws,
+    key: pg.players.find(p => p.ws === ws)?.key,
+    named: !pg.players.find(p => p.ws === ws)?.user,
+    asked: pg.players.find(p => p.ws === ws)?.asked,
     blocked: canStart(pg),
   };
 }

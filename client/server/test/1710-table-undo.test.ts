@@ -4,11 +4,16 @@
  * or with no move of theirs in it, there is nothing to take back. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { WebSocket } from 'ws';
 import { legalActions } from '../../engine/src/apply.ts';
 import { createTableRecord, joinTable, setTableHooks, tableAction, tableUndo } from '../table.ts';
 
 setTableHooks({ send: () => {}, boot: () => 'test', build: () => null });
+// a table saves itself as it goes: never into var/
+process.env['ALGO_TABLES_DIR'] = mkdtempSync(join(tmpdir(), 'algo-tables-'));
 const sock = (): WebSocket => ({ readyState: 1 }) as unknown as WebSocket;
 
 test('spec 27: a player takes back their own move in the hidden planning step; the others\' stand', () => {
