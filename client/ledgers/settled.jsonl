@@ -1785,3 +1785,4 @@
 {"id":"#434","on":"2026-11-28","as":"fixed","to":["BL-83"]}
 {"id":"BL-84","on":"2026-11-28","as":"done"}
 {"id":"#436","on":"2026-11-28","as":"fixed","to":["BL-84"]}
+{"id":"#437","on":"2026-11-29","as":"ticket","to":["BL-85"],"note":"The owner's feature request: a unit dragged onto another unit in a different column of a formation build should swap places with it, as it already does inside one column. Probed on master 3abbd7a6: across columns the drag is refused when the target column is full, and stacks in front when it holds one unit; it never swaps. Filed as BL-85."}
