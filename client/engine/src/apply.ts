@@ -2560,7 +2560,8 @@ function needRidingToken(e: E, seat: Seat, id: EntityId, fromRegion: number): vo
 /** CR 903.4 (free-for-all): the units an attacker brought into this region */
 function formationPool(e: E, seat: Seat): EntityId[] {
   const b = e.s.battle!;
-  return e.unitsOf(seat, b.region).map(u => u.id);
+  // CR 802.15e: a lured unit cannot attack, so it is not owed to the formation
+  return e.unitsOf(seat, b.region).filter(u => !u.allured).map(u => u.id);
 }
 
 /**
@@ -3471,7 +3472,16 @@ export function forcedAction(state: GameState): Action | null {
   if (state.decision || state.phase !== 'battle' || !state.battle) return null;
   const b = state.battle;
   const e = new E(structuredClone(state));   // queries only
-  if (b.step === 'declare' && b.attackers) return null;
+  // CR 903.4: everything an attacker brought into a shared region must attack, so one unit
+  // (or none left) is a formation with nothing to choose
+  if (b.step === 'declare' && b.attackers) {
+    for (const x of b.attackers) {
+      if (b.declared?.includes(x)) continue;
+      const pool = formationPool(e, x);
+      if (pool.length <= 1) return { type: 'declareAttack', seat: x, columns: pool.map(id => [id]) };
+    }
+    return null;
+  }
   if (b.step === 'declare') {
     const from = b.round === 1 || b.attackerPool === null ? e.homeRegion(b.attacker) : b.region;
     const eligible = e.unitsOf(b.attacker, from)

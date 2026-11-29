@@ -2361,6 +2361,9 @@ function act(a: Action): void {
   // CR D2.1: your seat — or either of them, on a screen that is playing both.
   // The server that serves both halves accepts both; the real one has one
   // socket per seat and would refuse, so this stays a client-side gate.
+  // spec 27: at a table a player only ever acts for their own seat, so an action built for
+  // another (a builder that read the battle's first attacker) is theirs, never a dead click
+  if (!bothSeats() && a.seat !== NET.seat && tbl.isTableGame(h.state)) a = { ...a, seat: NET.seat } as Action;
   if (!bothSeats() && a.seat !== NET.seat) { uiError = 'not your seat'; playCue('error'); return; }
   // [59] this state has already been spent — by a click a frame ago, by an
   // automatic pass, or by a cast-cancel undo. A second intent for it is
@@ -4610,6 +4613,11 @@ function lboardHtml(topSeat: Seat, botSeat: Seat, others: Seat[] = []): string {
   // (right); style.css `.lboard[data-fight]` is that grid, and ui/layout.ts
   // shapeBoard sizes its tracks from the room there is
   const fightSide = b ? ` data-fight="${b.region === yRegion ? 'mine' : 'theirs'}"` : '';
+  // spec 27: at a table the region being fought in takes the board; the other In Play on
+  // screen (units there do not exist for this battle, CR 505.4b) folds to a band you can open
+  const fold = b && tbl.isTableGame(s) && s.phase === 'battle' && !tbl.stageOpen(s) ? (b.region === yRegion ? 'top' : 'mine') : null;
+  const foldWho = fold === 'mine' ? (NET?.seat === botSeat ? 'your' : `${esc(s.players[botSeat]!.name)}'s`) : `${esc(s.players[topSeat]!.name)}'s`;
+  const foldBtn = fold ? `<button class="mpexpand ${fold}" data-btn="tstage">Show ${foldWho} region ▾</button>` : '';
   // BOARD ROUND 8 (owner, 2026-10-27, after the first review: "you killed
   // the very important dynamic resizing of the regions"): each region is a
   // full-width FOOT and a column of the MIDDLE. Their foot is their info line
@@ -4620,7 +4628,7 @@ function lboardHtml(topSeat: Seat, botSeat: Seat, others: Seat[] = []): string {
   // In Plays share the height, so each region is about half the table; in a
   // battle the block being fought in takes the height it needs (round 7,
   // ui/layout.ts shapeBoard). Your cards stay on the bottom half (axis 1).
-  return `<div class="lboard${b ? ' fighting' : ' idle'}" data-focus="${focus}"${fightSide}>
+  return `<div class="lboard${b ? ' fighting' : ' idle'}" data-focus="${focus}"${fightSide}${fold ? ` data-mpfold="${fold}"` : ''}>
       <div class="lback theirs a rc${tRegion}"></div><div class="lback theirs b rc${tRegion}"></div>
       <div class="lback mine a rc${yRegion}"></div><div class="lback mine b rc${yRegion}"></div>
       <div class="lseam"></div>
@@ -4632,7 +4640,7 @@ function lboardHtml(topSeat: Seat, botSeat: Seat, others: Seat[] = []): string {
       ${invaders('theirs', topSeat, t, tRegion)}
       ${play('mine', botSeat, y, yRegion)}
       ${info('mine', botSeat, y, yRegion)}
-      ${seenFloat(t)}${seenFloat(y)}
+      ${seenFloat(t)}${seenFloat(y)}${foldBtn}
     </div>`;
 }
 
@@ -4668,7 +4676,8 @@ function splitTop(seats: Seat[],
   const e = q();
   const cols = seats.map(p => ({ p, r: regionParts(p), region: e.homeRegion(p) }));
   return `<div class="mpsplit mpsplitinfo">${cols.map(c => `<div class="mpcol" style="--seat: var(--rgn${c.p})">${info('theirs', c.p, c.r, c.region)}</div>`).join('')}</div>
-    <div class="mpsplit mpsplitplay">${cols.map(c => `<div class="mpcol" style="--seat: var(--rgn${c.p})">${play('theirs', c.p, c.r, c.region)}</div>`).join('')}</div>`;
+    <div class="mpsplit mpsplitplay">${cols.map(c => `<div class="mpcol" style="--seat: var(--rgn${c.p})">${
+      tbl.seatHeadHtml(h.state, NET ? NET.seat : 0, c.p, NET?.peers ?? [])}${play('theirs', c.p, c.r, c.region)}</div>`).join('')}</div>`;
 }
 
 function lringHtml(botSeat: Seat): string {
@@ -6548,7 +6557,10 @@ function promptHtml(): string {
   // until it ends, so the bar says what you are watching and how to stop.
   if (playbackNow) return playbackBarHtml(playbackNow);
   const s = h.state;
-  const err = uiError ? `<span style="color:var(--danger)"> ✗ ${esc(uiError)}</span>` : '';
+  // spec 27: a refused move at a table always has a way on — the server makes a legal one
+  const unstick = (uiError || tbl.waitedLong(s, NET?.legal ?? [])) && NET && tbl.isTableGame(s) && NET.legal.some(a => a.type !== 'concede')
+    ? ' <button data-btn="tauto" title="the table makes a plain legal move for you: pass, done, keep home, no blocks">Let the game choose this move</button>' : '';
+  const err = (uiError ? `<span style="color:var(--danger)"> ✗ ${esc(uiError)}</span>` : '') + unstick;
   // spec 27: the free-for-all attack declaration (CR 905.2)
   if (NET && tbl.isTableGame(s) && s.phase === 'battle' && s.intents) {
     const wait = tbl.deciding(s, NET.seat);
@@ -8193,8 +8205,8 @@ function renderNow(): boolean {
         ${chrun.currentRun() ? chrun.meterHtml(chrun.currentRun()!) : ''}
         <div class="liveslot" id="shareslot"></div>
       </div>
-      ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat, NET?.peers ?? []) : ''}
-      ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }))
+      ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat, NET?.peers ?? [], tbl.onScreen(h.state, botSeat, topSeat, declaring)) : ''}
+      ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }), NET?.peers ?? [])
     : lboardHtml(topSeat, botSeat, tableGame ? tbl.opponentsInOrder(h.state, botSeat) : [])}
     </div>
     <!-- iPad, 2026-09-05: the "what to do next" bar — Pass, Confirm, every
@@ -10437,7 +10449,9 @@ function confirmActivation(): void {
 /** spec 27: the multiplayer board's own buttons; true when this took the click */
 function tableButton(btn: HTMLElement): boolean {
   const b = btn.dataset['btn'];
-  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tsend', 'tdrop', 'tlock', 'tready', 'tstart', 'tname', 'tdeck'].includes(b)) return false;
+  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tdrop', 'tlock', 'tready', 'tstart', 'tname', 'tdeck', 'tauto', 'tstage'].includes(b)) return false;
+  if (b === 'tstage') { if (h?.state) tbl.openStage(h.state); render(); return true; }
+  if (b === 'tauto') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'auto' }); render(); return true; }
   if (b === 'tdeck') { uiError = ''; NET?.sendJoin(true); return true; }
   if (b === 'tname') {
     const name = (document.getElementById('tname') as HTMLInputElement | null)?.value.trim() ?? '';
@@ -10450,7 +10464,6 @@ function tableButton(btn: HTMLElement): boolean {
   const me = NET.seat;
   if (b === 'tfocus') { tbl.pickFocus(Number(btn.dataset['p'])); render(); return true; }
   if (b === 'tcarry') { tbl.carry(Number(btn.dataset['id'])); render(); return true; }
-  if (b === 'tsend') { tbl.setIntent(h.state, me, Number(btn.dataset['id']), Number(btn.dataset['to'])); render(); return true; }
   if (b === 'tdrop') {
     const id = tbl.carried();
     if (id !== null) tbl.setIntent(h.state, me, id, Number(btn.dataset['to']));
@@ -10484,6 +10497,8 @@ function actBarClick(target: HTMLElement): boolean {
 let tapGoDropped = false;
 
 // spec 27: drag a unit into a neighbour's region to attack it
+// spec 27: the way on appears once a table has waited on this player a while (tbl.waitedLong)
+setInterval(() => { if (NET && h?.state && tbl.isTableGame(h.state) && tbl.waitedLong(h.state, NET.legal, true)) render(); }, 5000);
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.target as HTMLElement | null)?.id === 'tname') (document.querySelector('[data-btn="tname"]') as HTMLElement | null)?.click();
 });

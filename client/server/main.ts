@@ -118,7 +118,7 @@ import {
   setReady as setPregameReady, leavePregame, onReplaced as onPregameReplaced, renamePregame, type Pregame,
 } from './pregame.ts';
 import {
-  createTableRecord, getTable, joinTable, restoreTables, sweepTables, tickTables, setFullControl as setTableFullControl, setTableHooks, startWithBots,
+  createTableRecord, getTable, joinTable, restoreTables, sweepTables, tickTables, tableAutoMove, setFullControl as setTableFullControl, setTableHooks, startWithBots,
   tableAction, tableOfSocket, tableSocketClosed, tableUndo,
 } from './table.ts';
 import { CODE_ALPHABET } from './link.ts';
@@ -1536,7 +1536,12 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
     return true;   // nothing else is said in a ready-up room
   }
   if (!at) return false;
-  if (msg.t === 'table') { if (at.seat === at.table.host) startWithBots(at.table); return true; }
+  if (msg.t === 'table') {
+    if ((msg as { op?: unknown }).op === 'auto') {
+      try { tableAutoMove(ws); } catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not do that' }); }
+    } else if (at.seat === at.table.host) startWithBots(at.table);
+    return true;
+  }
   if (msg.t === 'fullcontrol') { setTableFullControl(ws, (msg as { on?: unknown }).on === true); return true; }
   if (msg.t === 'undo') {
     try { tableUndo(ws); }

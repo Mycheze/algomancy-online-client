@@ -305,6 +305,20 @@ function autoMove(t: Table): Action | null {
   return null;
 }
 
+/**
+ * Spec 27, the way out of any soft lock: a player whose screen cannot make the move the game
+ * is waiting for asks, and the table makes the plain one for them, as for a player who is away.
+ * Whatever the board offers, the game can always go on.
+ */
+export function tableAutoMove(ws: WebSocket): void {
+  const at = bySocket.get(ws);
+  if (!at || !at.table.state) throw new IllegalAction('join a table first');
+  const legal = legalActions(at.table.state, at.seat).filter(a => a.type !== 'concede');
+  if (!legal.length) throw new IllegalAction('there is nothing for you to do right now');
+  land(at.table, standInMove(legal));
+  settle(at.table);
+}
+
 /** spec §12: the least a seat can do for a player who is away — nothing anyone could call a choice */
 function standInMove(legal: Action[]): Action {
   const of = (type: Action['type']) => legal.filter(a => a.type === type);

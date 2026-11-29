@@ -171,3 +171,54 @@ test('spec 27 §12: a player gone past the grace period is played for, then conc
   assert.ok(t.state!.players[2]!.out, 'gone for the grace period twice over: conceded');
   assert.notEqual(t.state!.phase, 'gameover', 'and the game goes on for the other two');
 });
+
+// ── soft locks ──────────────────────────────────────────────────────────────
+
+/** a table played to the end by players who gang up on the weakest (so regions are shared),
+ * with every seat sometimes asking the table to move for it instead */
+async function playOut(code: string, seed: number, size: number, each: (t: Table) => void): Promise<Table> {
+  const { tableAutoMove } = await import('../table.ts');
+  const t = createTableRecord({ code, seed, size, bots: 0, mode: 'shared' });
+  const ws = Array.from({ length: size }, sock);
+  ws.forEach((w, i) => joinTable(t, w, `P${i}`, null));
+  let r = seed;
+  const rand = (): number => { r = (r * 1664525 + 1013904223) >>> 0; return r / 0x100000000; };
+  for (let guard = 0; guard < 3000 && t.state!.phase !== 'gameover' && t.state!.turn <= 10; guard++) {
+    each(t);
+    const s = t.state!;
+    const movers = s.players.map(p => p.seat).filter(x => legalActions(s, x).some(a => a.type !== 'concede'));
+    assert.ok(movers.length, `turn ${s.turn} ${s.phase} ${s.battle?.step ?? ''}: the game is waiting on nobody`);
+    const seat = movers[Math.floor(rand() * movers.length)]!;
+    if (rand() < 0.15) { tableAutoMove(ws[seat]!); continue; }
+    const legal = legalActions(s, seat).filter(a => a.type !== 'concede');
+    const live = s.players.filter(p => !p.out && p.seat !== seat).sort((a, z) => a.life - z.life);
+    const gang = legal.filter(a => a.type === 'declareIntents' && a.sends.length && a.sends.every(x => x.to === live[0]?.seat));
+    const a = gang.sort((x, y) => (y as { sends: unknown[] }).sends.length - (x as { sends: unknown[] }).sends.length)[0]
+      ?? legal.find(x => x.type === 'declareAttack') ?? grow(t, seat, legal);
+    tableAction(ws[seat]!, a);
+  }
+  assert.ok(t.state!.phase === 'gameover' || t.state!.turn > 10, 'the table played on to the end or ten turns');
+  return t;
+}
+
+test('spec 27: no soft lock — someone can always move, and "let the game choose" always lands', async () => {
+  let shared = 0;
+  for (const [i, size] of [[0, 3], [1, 4], [2, 3], [3, 4]] as const) {
+    await playOut(`LOCK${i}`, 60 + i, size, t => { if ((t.state!.battle?.attackers?.length ?? 0) > 1) shared++; });
+  }
+  assert.ok(shared > 0, 'positive control: regions were shared along the way');
+});
+
+test('CR 903.4: an attacker who brought one unit into a shared region is not asked to form it up', async () => {
+  for (const [i, size] of [[0, 3], [1, 4]] as const) {
+    await playOut(`ONE${i}`, 70 + i, size, t => {
+      const s = t.state!, b = s.battle;
+      if (!b?.attackers || b.step !== 'declare') return;
+      for (const x of b.attackers) {
+        if (b.declared?.includes(x)) continue;
+        const mine: unknown[] = Object.values(s.entities).filter(u => u.kind === 'unit' && u.controller === x && u.region === b.region && !u.allured);
+        if (mine.length <= 1) { assert.ok(!legalActions(s, x).some(a => a.type === 'declareAttack'), `seat ${x} is asked to form up ${mine.length} unit`); }
+      }
+    });
+  }
+});

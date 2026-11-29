@@ -67,6 +67,8 @@ export type ClientMsg =
   /** spec 27: the ready-up room — mark yourself ready, or (the host) start the game */
   | { t: 'table'; op: 'ready'; on: boolean }
   | { t: 'table'; op: 'start' }
+  /** spec 27: a stuck player asks the table to make a plain legal move for them */
+  | { t: 'table'; op: 'auto' }
   /** spec 27: the name you are shown by, set in the ready-up room */
   | { t: 'table'; op: 'name'; name: string }
   | { t: 'rematch'; want: boolean }

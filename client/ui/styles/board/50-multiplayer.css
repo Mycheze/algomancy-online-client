@@ -49,19 +49,14 @@
 .mpzone.armed, .mphome.armed { cursor: copy; box-shadow: 0 0 0 2px var(--glow); }
 .mpzonehead { display: flex; align-items: baseline; gap: var(--space-4); font-size: var(--text-14); }
 .mpzonemeta { color: var(--color-text-muted); font-size: var(--text-12); }
-.mptheirs { display: flex; flex-wrap: wrap; gap: var(--space-1); --cw: 46px; opacity: .85; }
-.mpmini .card { --cw: 46px; }
+.mptheirs { display: flex; flex-wrap: wrap; gap: var(--space-2); --cw: 62px; }
+.mpmini .card { --cw: 62px; }
+/* your attackers stand at the foot of the region you send them into, under what defends it */
+.mpzone .mpsent { margin-top: auto; align-content: flex-end; padding-top: var(--space-3);
+  border-top: 1px dashed color-mix(in srgb, var(--seat) 45%, transparent); min-height: calc(70px * 1.4 + var(--space-3)); }
 .mpsent { display: flex; flex-wrap: wrap; gap: var(--space-4); align-content: flex-start; --cw: 70px; }
 .mpunit { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); cursor: grab; }
 .mpunit.carrying .card { outline: 3px dashed var(--sel, #7fc0ff); outline-offset: 2px; }
-.mparrows { display: flex; gap: 2px; }
-.mparrow {
-  min-width: 24px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: rgba(12, 5, 18, .55);
-  color: var(--color-text-muted); font-size: var(--text-11); font-weight: 800; cursor: pointer;
-}
-.mparrow.on { background: var(--color-text); color: var(--color-text-on-accent); border-color: var(--color-text); }
-html.touch .mparrow { min-width: 36px; height: 30px; }
 .mpempty { color: var(--color-text-muted); font-size: var(--text-12); }
 
 /* ── the waiting table ─────────────────────────────────────────────── */
@@ -86,7 +81,7 @@ html.touch .mparrow { min-width: 36px; height: 30px; }
 .mpsplitinfo { grid-area: tinfo; }
 .mpsplitplay { grid-area: tplay; }
 .mpcol { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column;
-  border-left: 2px solid color-mix(in srgb, var(--seat) 70%, transparent);
+  border: 2px solid color-mix(in srgb, var(--seat) 70%, transparent);
   background: color-mix(in srgb, var(--seat) 8%, transparent); border-radius: 6px; }
 .mpcol > .linfo, .mpcol > .lplay { flex: 1 1 auto; min-width: 0; min-height: 0; }
 .mpdeck { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); align-items: flex-start; }
@@ -110,3 +105,23 @@ html.touch .mparrow { min-width: 36px; height: 30px; }
 .mpplaces { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
 .mpplace { padding: 1px 8px; border-radius: var(--radius-pill); border: 1px solid color-mix(in srgb, var(--seat) 60%, transparent); font-size: var(--text-12); }
 .mpplace.me { font-weight: 700; background: color-mix(in srgb, var(--seat) 18%, transparent); }
+/* a table's battle: the region being fought in takes the board, the other In Play folds to a
+   band with a button that opens it (ui/main.ts lboardHtml, data-mpfold) */
+.lboard.fighting[data-mpfold="mine"] {
+  grid-template-rows: var(--lint, var(--linh)) minmax(0, 1fr) auto minmax(0, 2.5fr) auto 34px var(--linh);
+}
+.lboard.fighting[data-mpfold="top"] {
+  grid-template-rows: var(--lint, var(--linh)) 34px auto minmax(0, 2.5fr) auto minmax(0, 1fr) var(--linh);
+}
+.lboard[data-mpfold="mine"] > .lplay.mine, .lboard[data-mpfold="top"] > .lplay.theirs { visibility: hidden; }
+.mpexpand { z-index: 2; align-self: center; justify-self: start; margin-left: var(--space-3);
+  font: inherit; font-size: var(--text-12); padding: 2px 10px; border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border); background: var(--color-bg); color: var(--color-text); cursor: pointer; }
+.mpexpand.mine { grid-area: yplay; }
+.mpexpand.top { grid-area: tplay; }
+/* each opponent is one box in their colour: info line and In Play joined, no left-edge rule */
+.mpsplitinfo .mpcol { border-bottom: 0; border-radius: 6px 6px 0 0; }
+.mpsplitplay .mpcol { border-top: 0; border-radius: 0 0 6px 6px; margin-top: calc(-1 * var(--gap)); position: relative; }
+.mphead { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-12); }
+.mpsplitplay .mphead { position: absolute; top: 4px; right: 6px; z-index: 2; }
+.mpzonehead .mphead { margin-left: auto; order: 9; }

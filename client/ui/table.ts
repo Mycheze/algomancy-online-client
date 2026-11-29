@@ -59,6 +59,12 @@ export function tableFocus(s: GameState, me: Seat): Seat {
   return leftOf(s, me);
 }
 
+/** the battle whose folded region was opened by its player (one battle at a time) */
+let openedFor = '';
+const stageKey = (s: GameState): string => `${s.turn}:${s.battle?.region ?? ''}`;
+export function stageOpen(s: GameState): boolean { return openedFor === stageKey(s); }
+export function openStage(s: GameState): void { openedFor = stageKey(s); }
+
 // ── the seat strip ───────────────────────────────────────────────────────
 
 /** a seat's region colour, for the pieces drawn in it (the board's --rgn0…3) */
@@ -94,17 +100,31 @@ function status(s: GameState, p: Seat): { txt: string; cls: string } {
   return { txt: '', cls: 'wait' };
 }
 
+/** spec §12: a player whose connection has gone is waited on for a while, then played for */
+function seatStatus(s: GameState, p: Seat, here: readonly boolean[]): { txt: string; cls: string } {
+  const pl = s.players[p]!;
+  return here[p] === false && !pl.out && s.phase !== 'gameover' ? { txt: `away · ${status(s, p).txt}`, cls: 'away' } : status(s, p);
+}
+
+/** what the seat strip would have said about a player who is on screen instead: where they
+ *  sit, the initiative, and what they are doing — for the head of their own column or region */
+export function seatHeadHtml(s: GameState, me: Seat, p: Seat, here: readonly boolean[] = []): string {
+  const st = seatStatus(s, p, here);
+  const ip = s.initiative === p ? '<span class="mpip" title="Initiative">initiative</span>' : '';
+  return `<span class="mphead" style="${seatVar(p)}"><span class="mpwhere">${where(s, me, p)}</span>${ip}<span class="mpst ${st.cls}">${esc(st.txt)}</span></span>`;
+}
+
 export function ordinal(n: number): string { return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`; }
 
 /** CR 900.4b: one panel per other player, clockwise from your left, the one in focus lit */
-export function seatStripHtml(s: GameState, me: Seat, focus: Seat, here: readonly boolean[] = []): string {
-  const others = ring(s, leftOf(s, me)).filter(p => p !== me);
+export function seatStripHtml(s: GameState, me: Seat, focus: Seat, here: readonly boolean[] = [], shown: readonly Seat[] = []): string {
+  // a player already on screen is not repeated here: the strip is for the ones who are not
+  const others = ring(s, leftOf(s, me)).filter(p => p !== me && !shown.includes(p));
   const outs = s.players.filter(p => p.out && p.seat !== me).map(p => p.seat);
+  if (!others.length && !outs.length) return '';
   const chip = (p: Seat): string => {
     const pl = s.players[p]!;
-    // spec §12: a player whose connection has gone is waited on for a while, then played for
-    const st = here[p] === false && !pl.out && s.phase !== 'gameover'
-      ? { txt: `away · ${status(s, p).txt}`, cls: 'away' } : status(s, p);
+    const st = seatStatus(s, p, here);
     const units = Object.values(s.entities).filter(u => u.kind === 'unit' && u.controller === p && !u.absent).length;
     const open = pl.resources.filter(r => r.state === 'open').length;
     const ip = s.initiative === p ? '<span class="mpip" title="Initiative">initiative</span>' : '';
@@ -124,6 +144,33 @@ export function seatStripHtml(s: GameState, me: Seat, focus: Seat, here: readonl
 export function placingsHtml(s: GameState, me: Seat): string {
   const rows = s.players.filter(p => p.place).sort((a, z) => a.place! - z.place!);
   return `<span class="mpplaces">${rows.map(p => `<span class="mpplace${p.seat === me ? ' me' : ''}" style="${seatVar(p.seat)}">${ordinal(p.place!)} ${esc(p.name)}${p.seat === me ? ' (you)' : ''}</span>`).join('')}</span>`;
+}
+
+/** how long a table may wait on you before the bar offers to make the move for you */
+const WAIT_HELP_MS = 30_000;
+let waitKey = '', waitSince = 0, waitShown = false;
+/**
+ * Spec 27: has this seat been the one the table waits on, with the same moves open, for long
+ * enough that its screen may be the problem? `edge` is true only the first time it turns true,
+ * so the caller repaints once.
+ */
+export function waitedLong(s: GameState, legal: readonly { type: string }[], edge = false): boolean {
+  const live = legal.filter(a => a.type !== 'concede');
+  const key = live.length ? `${s.actionCount}:${live.length}` : '';
+  if (key !== waitKey) { waitKey = key; waitSince = Date.now(); waitShown = false; }
+  const long = !!key && Date.now() - waitSince >= WAIT_HELP_MS;
+  if (!edge) return long;
+  if (long && !waitShown) { waitShown = true; return true; }
+  return false;
+}
+
+/** the opponents the board itself shows right now, so the strip need not repeat them: both
+ *  neighbours while declaring, everyone in the split top half, else the board in focus */
+export function onScreen(s: GameState, me: Seat, focus: Seat, declaring: boolean): Seat[] {
+  if (declaring) return [leftOf(s, me), rightOf(s, me)];
+  const b = s.phase === 'battle' || s.phase === 'gameover' ? s.battle : null;
+  const others = opponentsInOrder(s, me);
+  return others.length > 1 && !b ? others : [focus];
 }
 
 // ── intents: moving units into a neighbour's region ──────────────────────
@@ -206,24 +253,27 @@ export function deciding(s: GameState, me: Seat): string[] {
  * their units small for reading, your attackers large where you sent them;
  * below it, your own region with what stays home.
  */
-export function intentsBoardHtml(s: GameState, me: Seat, card: (u: Entity, carriedNow: boolean) => string): string {
+export function intentsBoardHtml(s: GameState, me: Seat, card: (u: Entity, carriedNow: boolean) => string, here: readonly boolean[] = []): string {
   tidy(s, me);
   const L = leftOf(s, me), R = rightOf(s, me);
   const targets = L === R ? [L] : [L, R];
+  // what defends there: their units and their spell tokens, read before you commit
   const theirs = (p: Seat): string => Object.values(s.entities)
-    .filter(u => u.kind === 'unit' && u.controller === p && !u.absent && u.region === s.regions.findIndex(r => r.owner === p))
+    .filter(u => (u.kind === 'unit' || u.kind === 'spellToken') && u.controller === p && !u.absent
+      && u.region === s.regions.findIndex(r => r.owner === p))
+    .sort((a, z) => (a.kind === z.kind ? a.id - z.id : a.kind === 'unit' ? -1 : 1))
     .map(u => `<div class="mpmini">${card(u, false)}</div>`).join('');
+  // pick a unit up (click or drag), put it down in a region; staying home is doing nothing
   const unit = (u: Entity): string =>
-    `<div class="mpunit${carrying === u.id ? ' carrying' : ''}" draggable="true" data-btn="tcarry" data-id="${u.id}">${card(u, carrying === u.id)}
-      <div class="mparrows">${targets.map(t => `<span class="mparrow${plan.get(u.id) === t ? ' on' : ''}" data-btn="tsend" data-id="${u.id}" data-to="${t}" title="Attack ${esc(s.players[t]!.name)}">${t === L ? '◀' : '▶'}</span>`).join('')}<span class="mparrow${plan.has(u.id) ? '' : ' on'}" data-btn="tsend" data-id="${u.id}" data-to="${me}" title="Stay home">•</span></div>
-    </div>`;
+    `<div class="mpunit${carrying === u.id ? ' carrying' : ''}" draggable="true" data-btn="tcarry" data-id="${u.id}"
+      title="${carrying === u.id ? 'now click a region to send it there' : 'click, then click a region (or drag it there)'}">${card(u, carrying === u.id)}</div>`;
   const zone = (p: Seat): string => {
     const sent = mine(s, me).filter(u => plan.get(u.id) === p);
     const pow = sent.filter(u => u.kind === 'unit').length;
     return `<section class="mpzone${carrying !== null ? ' armed' : ''}" style="${seatVar(p)}" data-btn="tdrop" data-to="${p}" aria-label="Attack ${esc(s.players[p]!.name)}">
-      <div class="mpzonehead"><span class="mpdot"></span><b>${p === L ? '◀ ' : ''}Attack ${esc(s.players[p]!.name)}${p === R && L !== R ? ' ▶' : ''}</b>
-        <span class="mpzonemeta">♥ ${s.players[p]!.life} · ${pow ? `${pow} of yours going` : 'drop units here'}</span></div>
-      <div class="mptheirs">${theirs(p) || '<span class="mpempty">no units</span>'}</div>
+      <div class="mpzonehead"><span class="mpdot"></span><b>${p === L ? '◀ ' : ''}${esc(s.players[p]!.name)}${p === R && L !== R ? ' ▶' : ''}</b>
+        ${seatHeadHtml(s, me, p, here)}<span class="mpzonemeta">♥ ${s.players[p]!.life} · ${pow ? `${pow} of yours attacking here` : carrying !== null ? 'click to attack here' : 'drop units here to attack'}</span></div>
+      <div class="mptheirs">${theirs(p) || '<span class="mpempty">nothing in play</span>'}</div>
       <div class="mpsent">${sent.map(unit).join('')}</div>
     </section>`;
   };
@@ -231,7 +281,7 @@ export function intentsBoardHtml(s: GameState, me: Seat, card: (u: Entity, carri
   return `<div class="mpintents">
     <div class="mpzones">${targets.map(zone).join('')}</div>
     <section class="mphome${carrying !== null ? ' armed' : ''}" style="${seatVar(me)}" data-btn="tdrop" data-to="${me}" aria-label="Stay home">
-      <div class="mpzonehead"><b>Stays home and blocks</b><span class="mpzonemeta">drag a unit up into a region to attack it, or click it then click the region</span></div>
+      <div class="mpzonehead"><b>Stays home and blocks</b><span class="mpzonemeta">${carrying !== null ? 'click here to keep it home' : 'click a unit, then a region above (or drag it there); anything left here stays home'}</span></div>
       <div class="mpsent">${home.map(unit).join('') || `<span class="mpempty">${mine(s, me).length ? 'everything is attacking' : 'you have no units to attack with'}</span>`}</div>
     </section>
   </div>`;

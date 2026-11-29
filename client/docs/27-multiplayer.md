@@ -575,6 +575,35 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
   and that they can watch to the end. The draft banner no longer says "your opponent drafts the
   rest" at a table.
 
+**The owner's second staging playtest** (relayed by the parent session), and what became of it:
+
+- **"The game absolutely CANNOT soft lock."** Three guards, each structural rather than per-bug:
+  at a table every action leaves under the player's own seat (`ui/main.ts act`), so a builder
+  that read the wrong seat can no longer produce a dead click; whenever the server refuses a move,
+  or the table has waited 30 s on a player with moves open, the bar offers **Let the game choose
+  this move**, and the server makes a plain legal move for that seat (`table.ts tableAutoMove`,
+  the same stand-in an away player gets); and server test 1711 plays 3- and 4-seat tables with
+  players ganging up (so regions are shared) and asserts at every step that someone can move and
+  that the stand-in always lands. The engine fuzzer already fails on a stuck state or a refused
+  legal move. One real engine lock was found on the way: in a shared region the declaration
+  demanded a lured unit that the formation rules refuse, so no legal declaration existed; a lured
+  unit is no longer owed to the formation.
+- **Spell tokens on the shared-region declare** are not lost: the intents reveal moves every sent
+  token into the region (`engine.ts revealIntents`); the declaration has nothing left to move.
+- **One unit, no choice:** an attacker who brought one unit (or none left) into a shared region is
+  formed up automatically (`apply.ts forcedAction`); no units at home skips the attack choice.
+- **Doubled top bar:** the seat strip lists only opponents the board is not already showing; an
+  opponent on screen carries where they sit, the initiative and their status in their own box.
+- **Attacks board:** no ◀ • ▶ buttons. Click or drag a unit, click or drop it on a region; what is
+  left at home stays. Your attackers stand at the foot of the region, under what defends it, and
+  the defender's spell tokens are shown there too, larger.
+- **The battle takes the board:** at a table the In Play that is not being fought in folds to a
+  band with a "Show … region" button.
+- **Borders:** each opponent is one box in their colour (info line and In Play joined), no left edge.
+- **Dragging:** drag-to-attack checked in a real browser; it works. The owner's "lots of features"
+  was not specific enough to find more; worth naming the ones that failed.
+- The ready-up room redesign belongs to the parent session.
+
 **Shown to be fine** (how):
 
 - **Redaction.** Every WebSocket frame each seat received, in 3- and 4-player Casual games, checked
