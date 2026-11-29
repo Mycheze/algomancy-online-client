@@ -56,6 +56,9 @@ export function tableFocus(s: GameState, me: Seat): Seat {
 
 // ── the seat strip ───────────────────────────────────────────────────────
 
+/** a seat's region colour, for the pieces drawn in it (the board's --rgn0…3) */
+const seatVar = (p: Seat): string => `--seat: var(--rgn${p})`;
+
 function where(s: GameState, me: Seat, p: Seat): string {
   const l = leftOf(s, me), r = rightOf(s, me);
   if (p === l && p === r) return 'neighbour';
@@ -98,9 +101,9 @@ export function seatStripHtml(s: GameState, me: Seat, focus: Seat): string {
     const units = Object.values(s.entities).filter(u => u.kind === 'unit' && u.controller === p && !u.absent).length;
     const open = pl.resources.filter(r => r.state === 'open').length;
     const ip = s.initiative === p ? '<span class="mpip" title="Initiative">initiative</span>' : '';
-    return `<button class="mpseat rc${p}${p === focus ? ' on' : ''}${pl.out ? ' gone' : ''}" data-btn="tfocus" data-p="${p}"
-        title="${pl.out ? '' : 'Show their board'}">
-      <span class="mpdot rc${p}"></span><span class="mpname">${esc(pl.name)}</span>
+    return `<button class="mpseat${p === focus ? ' on' : ''}${pl.out ? ' gone' : ''}" style="${seatVar(p)}" data-btn="tfocus" data-p="${p}"
+        aria-pressed="${p === focus}" title="${pl.out ? '' : 'Show their board'}">
+      <span class="mpdot"></span><span class="mpname">${esc(pl.name)}</span>
       <span class="mpwhere">${pl.out ? '' : where(s, me, p)}</span>${ip}
       <span class="mplife">♥ ${pl.life}</span>
       <span class="mpcount">${pl.hand.length} in hand · ${units} unit${units === 1 ? '' : 's'} · ${open} open</span>
@@ -204,8 +207,8 @@ export function intentsBoardHtml(s: GameState, me: Seat, card: (u: Entity, carri
   const zone = (p: Seat): string => {
     const sent = mine(s, me).filter(u => plan.get(u.id) === p);
     const pow = sent.filter(u => u.kind === 'unit').length;
-    return `<section class="mpzone rc${p}${carrying !== null ? ' armed' : ''}" data-btn="tdrop" data-to="${p}" aria-label="Attack ${esc(s.players[p]!.name)}">
-      <div class="mpzonehead"><span class="mpdot rc${p}"></span><b>${p === L ? '◀ ' : ''}Attack ${esc(s.players[p]!.name)}${p === R && L !== R ? ' ▶' : ''}</b>
+    return `<section class="mpzone${carrying !== null ? ' armed' : ''}" style="${seatVar(p)}" data-btn="tdrop" data-to="${p}" aria-label="Attack ${esc(s.players[p]!.name)}">
+      <div class="mpzonehead"><span class="mpdot"></span><b>${p === L ? '◀ ' : ''}Attack ${esc(s.players[p]!.name)}${p === R && L !== R ? ' ▶' : ''}</b>
         <span class="mpzonemeta">♥ ${s.players[p]!.life} · ${pow ? `${pow} of yours going` : 'drop units here'}</span></div>
       <div class="mptheirs">${theirs(p) || '<span class="mpempty">no units</span>'}</div>
       <div class="mpsent">${sent.map(unit).join('')}</div>
@@ -214,7 +217,7 @@ export function intentsBoardHtml(s: GameState, me: Seat, card: (u: Entity, carri
   const home = mine(s, me).filter(u => !plan.has(u.id));
   return `<div class="mpintents">
     <div class="mpzones">${targets.map(zone).join('')}</div>
-    <section class="mphome rc${me}${carrying !== null ? ' armed' : ''}" data-btn="tdrop" data-to="${me}" aria-label="Stay home">
+    <section class="mphome${carrying !== null ? ' armed' : ''}" style="${seatVar(me)}" data-btn="tdrop" data-to="${me}" aria-label="Stay home">
       <div class="mpzonehead"><b>Stays home and blocks</b><span class="mpzonemeta">drag a unit up into a region to attack it, or click it then click the region</span></div>
       <div class="mpsent">${home.map(unit).join('') || `<span class="mpempty">${mine(s, me).length ? 'everything is attacking' : 'you have no units to attack with'}</span>`}</div>
     </section>

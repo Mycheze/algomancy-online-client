@@ -213,7 +213,7 @@ import './pages/deckpicker.ts';   // boot order, as before BL-63 (pages/home.ts 
 import { handleHomeButton, homePick, paintHome, type HomeButtonHost } from './pages/home.ts';
 import { paintWaiting } from './pages/waiting.ts';
 import { paintQueue } from './pages/queue.ts';
-import { frameChromeView, setChromeSource } from './pages/frame.ts';
+import { frameChromeView, keepArt, setChromeSource } from './pages/frame.ts';
 import { revealHtml } from './pages/lobby.ts';
 import { postGameHtml, postGameView } from './pages/postgame.ts';
 const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
@@ -9547,7 +9547,8 @@ function renderWaiting(): void {
   if (dk.screen() || tt.screen()) return;
   dropBaselines();
   $app.classList.remove('board');
-  if (tbl.isTableLobby(NET!.waiting)) { $app.innerHTML = tbl.tableLobbyHtml(NET!.waiting); return; }
+  const lobby = NET!.waiting;
+  if (tbl.isTableLobby(lobby)) { keepArt($app, () => { $app.innerHTML = tbl.tableLobbyHtml(lobby); }); return; }
   paintWaiting($app, NET!, uiError, renderWaiting);
 }
 
@@ -10437,6 +10438,9 @@ function actBarClick(target: HTMLElement): boolean {
 /** this click put away a held CT-408 button — a handler that skips its
  * repaint must repaint after all, or the button stays drawn */
 let tapGoDropped = false;
+
+// spec 27: drag a unit into a neighbour's region to attack it
+tbl.installIntentDrag(() => (tbl.isTableGame(h?.state) ? h.state : null), () => NET?.seat ?? null, () => render());
 
 document.addEventListener('click', e => {
   tipClick(e.target as Element);   // a pinned info tip drops on any other click

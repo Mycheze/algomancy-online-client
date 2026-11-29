@@ -19,6 +19,7 @@ import { apply, createTable, forcedAction, IllegalAction, legalActions } from '.
 import { hiddenSegment } from '../engine/src/engine.ts';
 import type { Action, EngineEvent, Element, GameMode, GameState, Seat } from '../engine/src/types.ts';
 import { redactEvent, viewFor, visibleToSeat } from './view.ts';
+import { seatMsg } from './seatmsg.ts';
 
 export const TABLE_MIN = 3;
 export const TABLE_MAX = 4;
@@ -283,10 +284,13 @@ function linesFor(events: EngineEvent[], t: Table, seat: number): string[] {
 function pushLobby(t: Table): void {
   t.seats.forEach((ts, seat) => {
     if (!ts.socket) return;
-    hooks?.send(ts.socket, {
-      t: 'joined', room: t.code, seat, boot: hooks.boot(), build: hooks.build(),
-      waiting: lobbyInfo(t, seat), peers: t.seats.map(x => x.bot || !!x.socket), names: t.seats.map(x => x.name),
-    });
+    if (!hooks) return;
+    // a table's names and peers have one entry per seat (the protocol's Pair is the 1v1 shape)
+    const many = <T>(xs: T[]): [T, T] => xs as unknown as [T, T];
+    hooks.send(ts.socket, seatMsg('joined', {
+      room: t.code, seat, boot: hooks.boot(), build: hooks.build(),
+      waiting: lobbyInfo(t, seat), peers: many(t.seats.map(x => x.bot || !!x.socket)), names: many(t.seats.map(x => x.name)),
+    }));
   });
 }
 
@@ -303,14 +307,14 @@ function pushAll(t: Table, _events: EngineEvent[]): void {
   if (!t.state) return;
   t.seats.forEach((ts, seat) => {
     if (!ts.socket || !hooks) return;
+    const many = <T>(xs: T[]): [T, T] => xs as unknown as [T, T];
     const body = {
       view: viewFor(t.state!, seat, t.snapshot), legal: legalActions(t.state!, seat),
-      peers: t.seats.map(x => x.bot || !!x.socket), names: t.seats.map(x => x.name),
-      log: ts.log, table: { size: t.size, bots: t.seats.map(x => x.bot), code: t.code },
+      peers: many(t.seats.map(x => x.bot || !!x.socket)), names: many(t.seats.map(x => x.name)), log: ts.log,
     };
     hooks.send(ts.socket, ts.greeted
-      ? { t: 'update', ...body }
-      : { t: 'joined', room: t.code, seat, boot: hooks.boot(), build: hooks.build(), ...body });
+      ? seatMsg('update', body)
+      : seatMsg('joined', { room: t.code, seat, boot: hooks.boot(), build: hooks.build(), ...body }));
     ts.greeted = true;
   });
 }

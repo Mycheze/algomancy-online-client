@@ -17144,7 +17144,7 @@ export class E {
       const parts = [...byTarget].map(([to, n]) => `${n} unit(s) at ${this.pname(to)}`);
       this.ev('intentsRevealed', parts.length
         ? `${this.pname(seat)} attacks: ${parts.join(', ')}.`
-        : `${this.pname(seat)} does not attack.`, { seat, sends: sends.map(x => ({ id: x.id, to: x.to })) });
+        : `${this.pname(seat)} keeps every unit home.`, { seat, sends: sends.map(x => ({ id: x.id, to: x.to })) });
     }
     // CR 505.4a: clockwise, starting with the region to the left of the initiative player
     const queue: number[] = [];
@@ -17153,7 +17153,7 @@ export class E {
       if (this.ring().some(x => x !== seat && this.unitsOf(x, region).length)) queue.push(region);
     }
     this.s.battleQueue = queue;
-    if (!queue.length) this.ev('info', 'Nobody attacked — no battles this turn.');
+    if (!queue.length) this.ev('info', 'Every player kept their units home — the battle phase is over.');
     if (!this.nextRegionBattle()) { this.s.battleRound = 0; this.startRegroup(); }
   }
 

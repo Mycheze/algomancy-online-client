@@ -11,8 +11,6 @@
 #app.stackfree[data-ring="2"] .stackboard.live { border-color: var(--rgn2); }
 #app.stackfree[data-ring="3"] .stackboard.live { border-color: var(--rgn3); }
 
-.rc0 { --seat: var(--rgn0); } .rc1 { --seat: var(--rgn1); }
-.rc2 { --seat: var(--rgn2); } .rc3 { --seat: var(--rgn3); }
 
 /* ── the seat strip: one line per other player ─────────────────────── */
 .mpstrip { display: flex; gap: var(--space-2); padding: 0 0 var(--space-2); flex: 0 0 auto; min-width: 0; }

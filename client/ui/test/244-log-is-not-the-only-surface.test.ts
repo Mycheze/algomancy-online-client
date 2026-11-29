@@ -418,7 +418,10 @@ test('[CR D7.4] the type-level question is answerable and gives the wrong answer
   // 55 -> 56 on 2026-10-16: 'revealed' (CT-302, report #219) — a card's public
   // reveal off the top of a deck (Tides of the Cosmos, Big Glimpse Card), typed
   // so the other seat's client can draw the cards and not just the log line
-  assert.equal(union.length, 56, `EventType has ${union.length} members: ${union.join(' ')}`);
+  // 56 -> 58 on 2026-11-29: 'eliminated' and 'intentsRevealed' (spec 27, free-for-all):
+  // a player going out, and each seat's attacks turning face up. Both are drawn —
+  // the seat strip marks who is out, and the reveal moves the attackers on the board
+  assert.equal(union.length, 58, `EventType has ${union.length} members: ${union.join(' ')}`);
 
   // an event with an empty message is never a log line (src/harness.ts absorb,
   // and NetBackend.applyUpdate follows the same rule), so ANNOUNCING is the
@@ -429,7 +432,8 @@ test('[CR D7.4] the type-level question is answerable and gives the wrong answer
   const announcing = new Set([...all, ...cardSites].filter(s => s.msg).map(s => s.type));
   const silent = union.filter(u => !announcing.has(u));
   // 49 -> 50 on 2026-10-16: 'revealed' (CT-302) carries the card's log line
-  assert.equal(announcing.size, 50, `${announcing.size} announcing types`);
+  // 50 -> 52 on 2026-11-29: the two free-for-all types above both carry log lines
+  assert.equal(announcing.size, 52, `${announcing.size} announcing types`);
   assert.deepEqual(silent.sort(), [
     'cardPlayed', 'combatFaceDamage', 'grafted', 'handEntered', 'leftBin', 'stackFlash',
   ], 'the signal-only types, plus the one ("grafted") no ev() call site uses at all');
@@ -477,7 +481,9 @@ test('[CR D7.4] the type-level question is answerable and gives the wrong answer
   // 33 -> 34 on 2026-10-16: ui/reveal.ts `glimpseNotice` draws a 'revealed'
   // event (CT-302, report #219: Tides of the Cosmos showed its opponent eight
   // names in the log and no card). The new type arrived WITH its surface.
-  assert.equal(consumed.length, 34, `${consumed.length} announcing types have a ui consumer`);
+  // 34 -> 35 on 2026-11-29: 'eliminated' (spec 27) is a word ui/rules.ts already
+  // used, so the scan counts a consumer; the real surface is the seat strip's status.
+  assert.equal(consumed.length, 35, `${consumed.length} announcing types have a ui consumer`);
 });
 
 /** every card file's `ev()` sites — only the TYPES are used, so this is cheap.
@@ -711,7 +717,12 @@ test('[CR D7.4] the derivation itself is alive: every filter it uses matches som
   // 230 → 231 with CT-565 (owner 2026-11-16, "make it a draw"): E.endInDraw's
   // game-over for two players on the same total at 0 or less (CR 104.1b). The
   // game-over screen shows the draw, so it is not log-only.
-  assert.equal(sites.length, 231,`the engine and apply make ${sites.length} announcements`);
+  // 231 → 242 with free-for-all (spec 27, 2026-11-29): elimination (out of the game,
+  // conceded, out of cards), the multiplayer game-overs (deck run out, everyone fell
+  // together, last one standing), the intents step (opened, locked, revealed, nobody
+  // attacked), a region battle starting, and the last attacker gone. Each is drawn: the
+  // seat strip, the intents board and the battle board carry them.
+  assert.equal(sites.length, 242,`the engine and apply make ${sites.length} announcements`);
   assert.ok(sites.some(s => s.keys.includes('unit')), 'positive control: sites with a unit key exist');
   assert.ok(sites.some(s => !s.keys.length), 'and sites with no data at all');
   assert.ok(sites.some(s => ABSENCE.test(s.msg)), 'positive control: ABSENCE matches');

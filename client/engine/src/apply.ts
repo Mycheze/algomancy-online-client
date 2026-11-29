@@ -2593,7 +2593,7 @@ function doDeclareFormation(e: E, seat: Seat, columns: EntityId[][]): void {
   }
   delete b.pendingCols;
   b.happened = true;
-  if (!b.columns.length) e.ev('info', 'No attacking units are left here.');
+  if (!b.columns.length) e.ev('info', 'Every attacker here is gone.');
   for (const x of b.attackers!) {
     const n = b.colOwner.filter(o => o === x).length;
     if (!n) continue;
