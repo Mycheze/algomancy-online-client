@@ -125,6 +125,7 @@ import type {
   GameState, Phase, ResourceKind, Seat, StackItem, TargetRef,
 } from '../engine/src/types.ts';
 import * as tbl from './table.ts';
+import { battleBarHtml, markZoomOwner, noteBattle, ownerAttrs } from './battleclarity.ts';
 import * as acct from './account.ts';
 import { disputeAnswered, installReport, isReportOpen, openDispute, openReport, reportJustSent } from './report.ts';
 import { inboxListOpen, inboxUnread, installInbox, inviteOnArrival, onShareFriends, shareFriends } from './inbox.ts';
@@ -3589,7 +3590,8 @@ function unitHtml(u: Entity, opts: { selected?: boolean; clickable?: boolean; in
     modhost: !opts.inert && modHostCache.units.has(u.id),
     warn: opts.inert ? undefined : placeWarnCache.get(u.id),
     // inert (B2): absent "sent" units are not targets and take no clicks
-    data: opts.inert ? `data-previd="${u.id}"` : `data-act="unit" data-id="${u.id}" data-previd="${u.id}"`,
+    data: (opts.inert ? `data-previd="${u.id}"` : `data-act="unit" data-id="${u.id}" data-previd="${u.id}"`)
+      + ownerAttrs(h.state, u.controller, NET?.seat ?? null),
   });
 }
 
@@ -7426,7 +7428,7 @@ function stackBoardHtml(): string {
     const prevName = it.card ?? (it.sourceId !== undefined ? h.state.entities[it.sourceId]?.card : undefined);
     // a beat's drop-in continues across repaints rather than restarting
     const since = r.flashing && r.at !== undefined ? `;animation-delay:-${Math.max(0, now - r.at)}ms` : '';
-    return `<div class="${cls}" style="z-index:${i + 1}${since}"
+    return `<div class="${cls}" style="z-index:${i + 1}${since}"${ownerAttrs(h.state, it.controller, NET?.seat ?? null)}
       data-act="stackitem" data-id="${it.id}" data-prevstack="${it.id}" data-anim="s${it.id}"
       ${prevName ? `data-prev="${esc(prevName)}"` : ''}
       ${/* no tooltip of its own (owner, 2026-09-30): the zoom's caption says
@@ -8206,6 +8208,7 @@ function renderNow(): boolean {
         ${chrun.currentRun() ? chrun.meterHtml(chrun.currentRun()!) : ''}
         <div class="liveslot" id="shareslot"></div>
       </div>
+      ${tableGame ? battleBarHtml(h.state, NET?.seat ?? null) : ''}
       ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat, NET?.peers ?? [], tbl.onScreen(h.state, botSeat, topSeat, declaring)) : ''}
       ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }), NET?.peers ?? [])
     : lboardHtml(topSeat, botSeat, tableGame ? tbl.opponentsInOrder(h.state, botSeat) : [])}
@@ -8242,6 +8245,7 @@ function renderNow(): boolean {
     ${glimpseNoticeHtml()}
 `;
   restoreViewport(snap);
+  noteBattle(h.state, NET?.seat ?? null);
   // [142]: …and the hover, which is the other thing every paint used to
   // throw away. After restoreViewport, because "did the card move?" is a
   // question about the board in its final position.
@@ -10273,6 +10277,7 @@ function decorateZoom(src: HTMLElement, copy: HTMLElement): { extraH?: number } 
 }
 setZoomDecorator((src, copy) => {
   const r = decorateZoom(src, copy);
+  markZoomOwner(src, copy);
   if (readMenuArmed) hangReadMenu(src, copy);
   const panel = zoomPanelHtml(src);
   return { ...(r ?? {}), ...(panel ? { panel } : {}) };
