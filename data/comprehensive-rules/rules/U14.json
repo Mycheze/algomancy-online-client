@@ -1555,11 +1555,15 @@
     "key": "effects.casting.procedure.fixed-costs",
     "parent": "effects.casting.procedure",
     "order": 6,
-    "text": "Step 6: the player pays the card's fixed additional costs, after everything else has been declared.",
+    "text": "Step 6: the player pays the card's fixed additional costs, after everything else has been declared. A unit sacrificed to pay a cost cannot also be a target of the card: a unit the card targets cannot be chosen for the sacrifice, and a unit the sacrifice cannot be paid without cannot be declared as a target.",
     "examples": [
       {
         "text": "Sacrificial Burst asks for its target before its sacrifice; Trench Stalker asks for its formation spot before its two discards.",
         "test": "425-cr-casting-and-stack.test.ts::cr:effects.casting.procedure.fixed-costs — Sacrificial Burst asks for its target before its sacrifice, and Trench Stalker for its spot before its discards"
+      },
+      {
+        "text": "Sacrificial Burst aimed at one of your own units cannot sacrifice that unit to pay for itself.",
+        "test": "1627-cost-sacrifice-is-not-a-target.test.ts::Sacrificial Burst aimed at your own unit cannot sacrifice that unit to pay for it"
       }
     ],
     "see": [
@@ -1579,11 +1583,17 @@
           "quote": "Order, as in `collectTargets`: a VARIABLE cost before the target (it sizes",
           "adopted": "2026-10-09",
           "from": "register@72de434"
+        },
+        {
+          "quote": "Anything that sacrifices something as its cost can't also target that thing.",
+          "adopted": "2026-11-30",
+          "from": "owner, Discord 2026-11-30 (#steward, message 1577042361370939482: Sacrificial Burst aimed at the unit it sacrificed)"
         }
       ],
       "engine": [],
       "tests": [
-        "425-cr-casting-and-stack.test.ts"
+        "425-cr-casting-and-stack.test.ts",
+        "1627-cost-sacrifice-is-not-a-target.test.ts"
       ]
     },
     "basis": "owner",

@@ -276,11 +276,15 @@
     "key": "effects.activated.procedure.fixed-costs",
     "parent": "effects.activated.procedure",
     "order": 4,
-    "text": "Step 4: the player pays the rest of the cost: its mana, including any tax on activating abilities (rule 111.10f), and any life, debt, sacrifice or other fixed part.",
+    "text": "Step 4: the player pays the rest of the cost: its mana, including any tax on activating abilities (rule 111.10f), and any life, debt, sacrifice or other fixed part. A unit sacrificed to pay the cost cannot also be a target of the ability: a unit the ability targets cannot be chosen for the sacrifice, and neither the ability's source, when the cost sacrifices it, nor a unit the sacrifice cannot be paid without can be declared as a target.",
     "examples": [
       {
         "text": "Auric Ascendant's \"Recall another ally\" is paid before the ability is on the stack, so the opponent already knows which ally left.",
         "test": "167-variable-ability-costs.test.ts::the RECALL is a cost, named before the opponent answers"
+      },
+      {
+        "text": "Throwing Boulder's \"Sacrifice me\" ability cannot target Throwing Boulder.",
+        "test": "1627-cost-sacrifice-is-not-a-target.test.ts::Throwing Boulder cannot aim its \"Sacrifice me\" throw at itself"
       }
     ],
     "see": [
@@ -301,11 +305,17 @@
           "quote": "The precise scope: an **activated ability** pays its entire cost after",
           "adopted": "2026-08-19",
           "from": "register@72de434"
+        },
+        {
+          "quote": "Anything that sacrifices something as its cost can't also target that thing.",
+          "adopted": "2026-11-30",
+          "from": "owner, Discord 2026-11-30 (#steward, message 1577042361370939482: Sacrificial Burst aimed at the unit it sacrificed)"
         }
       ],
       "engine": [],
       "tests": [
-        "167-variable-ability-costs.test.ts"
+        "167-variable-ability-costs.test.ts",
+        "1627-cost-sacrifice-is-not-a-target.test.ts"
       ]
     },
     "basis": "owner",

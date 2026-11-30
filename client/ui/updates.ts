@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-11-30', kind: 'fix', text: 'A unit you sacrifice to pay for a spell or ability can no longer also be its target. Sacrificial Burst aimed at your own unit now asks you to sacrifice a different one, and Throwing Boulder can no longer throw itself.' },
   { date: '2026-11-28', kind: 'change', text: 'Pass all now lasts for the battle you click it in. Click it during the attack and you get priority back when the counterattack starts, so you can say "done with this battle" and still act in the next one.' },
   { date: '2026-11-28', kind: 'fix', text: 'In a draft, the elements badge on the game toolbar now puts an odd element centred under the pair above it, so three elements make a triangle instead of a square with a gap.' },
   { date: '2026-11-28', kind: 'fix', text: 'A "you may … If you do" trigger on the stack now keeps its "If you do": a Mindspore Fiend with no target reads "If you do, draw a card" instead of promising the draw, and Shoreline Specter\'s life loss reads the same way.' },

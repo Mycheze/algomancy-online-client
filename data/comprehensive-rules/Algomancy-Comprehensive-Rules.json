@@ -4,7 +4,7 @@
   "effective": "2026-10-10",
   "engineCommit": "76d01fa"
  },
- "generated_from": "sha256:2b2fd9be994bcd63",
+ "generated_from": "sha256:b41b7d1aa2a57bcd",
  "rules": [
   {
    "num": "100.1",
@@ -20558,12 +20558,13 @@
    "sectionTitle": "Casting Spells",
    "chapterTitle": "7. Spells, Abilities and Effects",
    "parent": "702.3",
-   "text": "Step 6: the player pays the card's fixed additional costs, after everything else has been declared.",
+   "text": "Step 6: the player pays the card's fixed additional costs, after everything else has been declared. A unit sacrificed to pay a cost cannot also be a target of the card: a unit the card targets cannot be chosen for the sacrifice, and a unit the sacrifice cannot be paid without cannot be declared as a target.",
    "see": [
     "111"
    ],
    "examples": [
-    "Sacrificial Burst asks for its target before its sacrifice; Trench Stalker asks for its formation spot before its two discards."
+    "Sacrificial Burst asks for its target before its sacrifice; Trench Stalker asks for its formation spot before its two discards.",
+    "Sacrificial Burst aimed at one of your own units cannot sacrifice that unit to pay for itself."
    ],
    "basis": "owner",
    "scope": "game",
@@ -22273,13 +22274,14 @@
    "sectionTitle": "Activated Abilities",
    "chapterTitle": "7. Spells, Abilities and Effects",
    "parent": "705.3",
-   "text": "Step 4: the player pays the rest of the cost: its mana, including any tax on activating abilities (rule 111.10f), and any life, debt, sacrifice or other fixed part.",
+   "text": "Step 4: the player pays the rest of the cost: its mana, including any tax on activating abilities (rule 111.10f), and any life, debt, sacrifice or other fixed part. A unit sacrificed to pay the cost cannot also be a target of the ability: a unit the ability targets cannot be chosen for the sacrifice, and neither the ability's source, when the cost sacrifices it, nor a unit the sacrifice cannot be paid without can be declared as a target.",
    "see": [
     "111.7",
     "111.10f"
    ],
    "examples": [
-    "Auric Ascendant's \"Recall another ally\" is paid before the ability is on the stack, so the opponent already knows which ally left."
+    "Auric Ascendant's \"Recall another ally\" is paid before the ability is on the stack, so the opponent already knows which ally left.",
+    "Throwing Boulder's \"Sacrifice me\" ability cannot target Throwing Boulder."
    ],
    "basis": "owner",
    "scope": "game",
