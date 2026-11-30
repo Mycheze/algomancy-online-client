@@ -177,9 +177,12 @@ open ticket and the next free ids.
 
 ## 1. Read the room (5 minutes, no more)
 
-- `cat $STEWARD_STATE/queue.txt`, `tail -40 $STEWARD_STATE/journal.jsonl`.
-- `git log --oneline -15` — what landed since the last night. Another session may
-  have fixed your item an hour ago.
+- One command, absolute paths (2026-11-28/29: three runs `cd repo`, then
+  `ls state/answers` — no such folder there, exit 2):
+  `S=$STEWARD_STATE; cat $S/queue.txt; tail -40 $S/journal.jsonl | cut -c1-600;
+  ls $S/answers $S/handoffs $S/inbox; git -C ~/algomancy-steward/repo log --oneline -15`
+  — the log is what landed since the last night. Another session may have fixed
+  your item an hour ago.
 - If the item has an `answers/` file, that answer is an **owner decision**: it
   settles the question it answers. Read the handoff it answers too. An answer
   often carries a **new request** beside it ("That reminds me too, …"): file
