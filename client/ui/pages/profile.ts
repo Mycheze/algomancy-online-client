@@ -25,7 +25,7 @@ import { compareFriends } from '../../shared/friend-order.ts';
 import { ICON_BASE } from '../assets.ts';
 import { button, icon, type IconName, segmented, settingRow, statusMessage } from '../components/index.ts';
 import { frameChromeView, frameHtml, paintFrame, type FrameChrome } from './frame.ts';
-import type { AchievementState, FriendView, LeaderRow, LeagueTrophy, LiveFriend, Me, MatchRow } from '../account.ts';
+import type { AchievementState, FriendView, LeaderRow, LeagueTrophy, LiveFriend, Me, MatchRow, TableRow } from '../account.ts';
 import type { PublicDeck } from '../meta.ts';
 import { elChip } from './signin.ts';
 
@@ -587,15 +587,32 @@ export function gameRowsHtml(history: readonly MatchRow[]): string {
 }
 
 function gamesTab(me: Me): string {
-  if (!me.history.length) return `<div class="pfpane"><div class="pfsurface"><p class="pfnone pfempty">No games yet.</p></div></div>`;
-  return `<div class="pfpane">
-    <div class="pfsurface pfscroll" data-scroll="acct-games">
+  const tables = me.tables?.recent ?? [];
+  if (!me.history.length && !tables.length) return `<div class="pfpane"><div class="pfsurface"><p class="pfnone pfempty">No games yet.</p></div></div>`;
+  const duels = me.history.length ? `
       <table class="pftable pfgames"><thead><tr>
         <th>Result</th><th>Opponent</th><th>Format</th><th>Elements</th>
         <th class="pfnum">Turns</th><th class="pfnum" title="your life – theirs, at the end">Life</th><th>Played</th><th><span class="srname">Replay</span></th>
-      </tr></thead><tbody>${gameRowsHtml(me.history)}</tbody></table>
+      </tr></thead><tbody>${gameRowsHtml(me.history)}</tbody></table>` : '';
+  return `<div class="pfpane">
+    <div class="pfsurface pfscroll" data-scroll="acct-games">${tables.length ? tableRowsHtml(tables) : ''}${duels}
     </div>
   </div>`;
+}
+
+const placeWord = (n: number | null): string => (n === null ? '–' : n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`);
+
+/** spec 27: the free-for-all tables, apart from the duels — your placing, and who was there */
+function tableRowsHtml(rows: readonly TableRow[]): string {
+  return `<h3 class="pfsub">Free-for-all</h3>
+    <table class="pftable pfgames pftables"><thead><tr>
+      <th>Placing</th><th>The table</th><th class="pfnum">Turns</th><th>Played</th>
+    </tr></thead><tbody>${rows.map(r => `<tr>
+      <td><b>${placeWord(r.place)}</b> of ${r.size}${r.outBy.length ? `<span class="pfdim"> · out to ${r.outBy.map(esc).join(' and ')}</span>` : ''}</td>
+      <td>${r.players.map(p => `${p.you ? '<b>you</b>' : esc(p.name)} <span class="pfdim">${placeWord(p.place)}</span>`).join(', ')}</td>
+      <td class="pfnum">${r.turns}</td>
+      <td class="pfdim">${shortDate(r.playedAt)}</td>
+    </tr>`).join('')}</tbody></table>`;
 }
 
 // ── Players ───────────────────────────────────────────────────────────

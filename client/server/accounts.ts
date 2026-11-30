@@ -16,6 +16,7 @@
  * Sessions live in the same file so a server restart does not log everyone out
  * (this box restarts on every deploy — see deploy/algomancy-game.service).
  */
+import { tablesFor } from './table-history.ts';
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, existsSync, ftruncateSync, openSync, statSync } from 'node:fs';
 import type { CardName, Element, GameMode, Seat } from '../engine/src/types.ts';
@@ -1351,6 +1352,8 @@ export const saveAccounts = persist;
 
 /** What anybody may see about an account: the stat sheet, no secrets. */
 export interface PublicView {
+  /** spec 27: the account's free-for-all tables — counted apart from every 1v1 number */
+  tables: ReturnType<typeof tablesFor>;
   id: string;
   username: string;
   createdAt: string;
@@ -1509,6 +1512,7 @@ export const admins = (): Account[] => store.accounts.filter(a => a.admin);
 export function publicView(account: Account): PublicView {
   const p = account.profile;
   return {
+    tables: tablesFor(account.id),
     id: account.id,
     username: account.username,
     createdAt: account.createdAt,

@@ -14,6 +14,7 @@ import { createTableRecord, joinTable, setTableHooks, tableAction, tableUndo } f
 setTableHooks({ send: () => {}, boot: () => 'test', build: () => null });
 // a table saves itself as it goes: never into var/
 process.env['ALGO_TABLES_DIR'] = mkdtempSync(join(tmpdir(), 'algo-tables-'));
+process.env['ALGO_TABLE_HISTORY_FILE'] = join(process.env['ALGO_TABLES_DIR'], 'history.jsonl');
 const sock = (): WebSocket => ({ readyState: 1 }) as unknown as WebSocket;
 
 test('spec 27: a player takes back their own move in the hidden planning step; the others\' stand', () => {

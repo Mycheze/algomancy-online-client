@@ -124,6 +124,14 @@ export interface MatchRow {
   match?: { id: string; game: number; bestOf?: 1 | 3 };
 }
 
+/** one free-for-all table on a profile: your placing and who was there */
+export interface TableRow {
+  code: string; playedAt: string; mode: string; competitive: boolean; turns: number;
+  place: number | null; size: number;
+  players: { name: string; place: number | null; you: boolean }[];
+  outBy: string[];
+}
+
 export interface Me {
   id: string; username: string; createdAt: string;
   favoriteElement: string | null;
@@ -136,6 +144,8 @@ export interface Me {
   /** the players this account blocked (absent from an older server) */
   blocked?: { id: string; username: string }[];
   history: MatchRow[];
+  /** spec 27: free-for-all tables, counted apart from every 1v1 number (server/table-history.ts) */
+  tables?: { games: number; wins: number; recent: TableRow[] };
   /** the decks this account has PUBLISHED — public only, so an unlisted deck
    * stays reachable by its link and by nothing else (server/publicdecks.ts) */
   decks?: PublicDeck[];

@@ -13,6 +13,7 @@ import { createTableRecord, joinTable, setTableHooks, tableAction, type Table } 
 setTableHooks({ send: () => {}, boot: () => 'test', build: () => null });
 // a table saves itself as it goes: never into var/
 process.env['ALGO_TABLES_DIR'] = mkdtempSync(join(tmpdir(), 'algo-tables-'));
+process.env['ALGO_TABLE_HISTORY_FILE'] = join(process.env['ALGO_TABLES_DIR'], 'history.jsonl');
 const sock = (): WebSocket => ({ readyState: 1 }) as unknown as WebSocket;
 
 /** a plain player: makes a resource a turn, and (if `plays`) plays what it can */
@@ -222,4 +223,34 @@ test('CR 903.4: an attacker who brought one unit into a shared region is not ask
       }
     });
   }
+});
+
+// ── the record ──────────────────────────────────────────────────────────────
+
+test('spec 27: a finished table is recorded for its signed-in players, apart from every 1v1 number', async () => {
+  const { tablesFor, resetTableHistory } = await import('../table-history.ts');
+  const { readFileSync } = await import('node:fs');
+  const t = createTableRecord({ code: 'REC1', seed: 81, size: 3, bots: 0, mode: 'shared' });
+  const ws = [sock(), sock(), sock()];
+  joinTable(t, ws[0]!, 'Ana', 'u-ana');
+  joinTable(t, ws[1]!, 'Bo', 'u-bo');
+  joinTable(t, ws[2]!, 'Guest', null);
+  // two concede: the third wins, and the game is over
+  tableAction(ws[2]!, { type: 'concede', seat: 2 });
+  assert.notEqual(t.state!.phase, 'gameover', 'one out of three: the game goes on');
+  tableAction(ws[1]!, { type: 'concede', seat: 1 });
+  assert.equal(t.state!.phase, 'gameover');
+  const ana = tablesFor('u-ana'), bo = tablesFor('u-bo');
+  assert.deepEqual([ana.games, ana.wins, bo.games, bo.wins], [1, 1, 1, 0], 'a game played for each account; the winner\'s win');
+  assert.equal(ana.recent[0]!.place, 1);
+  assert.equal(bo.recent[0]!.place, 2);
+  assert.deepEqual(bo.recent[0]!.players.map(p => p.name), ['Ana', 'Bo', 'Guest'], 'everyone at the table, by placing');
+  // a restart replays the end: it is not recorded twice
+  const { restoreTable } = await import('../table.ts');
+  restoreTable(JSON.parse(readFileSync(join(process.env['ALGO_TABLES_DIR']!, 'REC1.json'), 'utf8')));
+  resetTableHistory();
+  assert.equal(tablesFor('u-ana').games, 1, 'once, from the file too');
+  // and the 1v1 record never sees it: the table writes only its own file
+  const src = readFileSync(new URL('../table.ts', import.meta.url), 'utf8') + readFileSync(new URL('../table-history.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /from '\.\/accounts\.ts'|recordGame|historyFile\(/, 'no rating, ladder, deck, trio or card-stats fold can count a table');
 });

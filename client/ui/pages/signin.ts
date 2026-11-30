@@ -28,7 +28,7 @@ export interface IdentityBarView {
   resolving: boolean;
   /** the signed-in account's line, or null when signed out */
   me: { username: string; favoriteElement: string | null; games: number; wins: number; losses: number;
-    unresolved: number; streak: number } | null;
+    unresolved: number; streak: number; tables?: number } | null;
 }
 
 export function identityBarView(me: Me | null, resolving: boolean): IdentityBarView {
@@ -37,6 +37,7 @@ export function identityBarView(me: Me | null, resolving: boolean): IdentityBarV
     me: me && {
       username: me.username, favoriteElement: me.favoriteElement, games: me.profile.games, wins: me.profile.wins,
       losses: me.profile.losses, unresolved: me.profile.unresolved, streak: me.profile.streak,
+      tables: me.tables?.games ?? 0,
     },
   };
 }

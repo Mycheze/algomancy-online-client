@@ -23,6 +23,7 @@ import type { Action, CardName, EngineEvent, Element, GameMode, GameState, Seat 
 import { redactEvent, viewFor, visibleToSeat } from './view.ts';
 import { seatMsg } from './seatmsg.ts';
 import { tablesDir } from './statepaths.ts';
+import { recordTableGame } from './table-history.ts';
 
 export const TABLE_MIN = 3;
 export const TABLE_MAX = 4;
@@ -437,6 +438,7 @@ export function lobbyInfo(t: Table, seat: number): object {
 function pushAll(t: Table, _events: EngineEvent[]): void {
   if (!t.state) return;
   persist(t);
+  if (t.state.phase === 'gameover') recordFinished(t);
   t.seats.forEach((ts, seat) => {
     if (!ts.socket || !hooks) return;
     const many = <T>(xs: T[]): [T, T] => xs as unknown as [T, T];
@@ -461,6 +463,20 @@ export function sweepTables(now = Date.now(), idleMs = 2 * 3600_000): void {
       try { unlinkSync(fileOf(code)); } catch { /* never saved */ }
     }
   }
+}
+
+/** spec 27: a finished table counts as a game played for everyone signed in at it
+ *  (table-history.ts); recording twice (a restart replays the end) is a no-op there */
+function recordFinished(t: Table): void {
+  const s = t.state!;
+  recordTableGame({
+    code: t.code, playedAt: new Date(t.lastActionAt).toISOString(), mode: t.mode, competitive: t.sequential,
+    turns: s.turn, winner: s.winner ?? null,
+    seats: t.seats.map((ts, i) => {
+      const p = s.players[i]!;
+      return { name: ts.name, user: ts.bot ? null : ts.user, place: p.place ?? null, life: p.life, ...(p.outBy ? { outBy: p.outBy } : {}) };
+    }),
+  });
 }
 
 // ── persistence: a restart (every deploy is one) must not end a game ─────────

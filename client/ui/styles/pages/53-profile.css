@@ -190,3 +190,4 @@
   .pfoverview, .pfcols, .pfplayers, .pfsettings { display: flex; flex-direction: column; }
   .pfsurface, .pfcol, .pfscroll { overflow: visible; }
 }
+.pfsub { margin: var(--space-3) var(--space-3) var(--space-2); font-size: var(--text-14); text-transform: uppercase; letter-spacing: .06em; color: var(--color-text-muted); }

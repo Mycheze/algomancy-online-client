@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-11-30', kind: 'new', text: 'Free-for-all games you finish while signed in now count as games played: your profile lists each one with your placing and who was at the table. They stay out of your 1v1 record and the ladder.' },
   { date: '2026-11-30', kind: 'fix', text: 'Free-for-all: players outside a battle no longer get priority in it, nobody drafts from an empty pack after a knockout, and the end of a game shows everyone\'s placing with a rematch button.' },
   { date: '2026-11-30', kind: 'new', text: 'Free-for-all: everyone\'s cards glow in their own colour (hover one for its owner), a bar over the board shows who is fighting where and everyone\'s life, and each new battle opens with a quick look at who invades whom.' },
   { date: '2026-11-29', kind: 'change', text: 'Free-for-all: click or drag units into a region to attack, no arrow buttons. A lone unit forms up by itself and the battle takes the board.' },

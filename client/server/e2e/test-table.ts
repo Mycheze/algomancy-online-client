@@ -72,9 +72,14 @@ function choose(legal: Action[]): Action | null {
 async function main(): Promise<void> {
   const srv = await spawnServer();
   try {
+    // Ana plays signed in, so the finished table is recorded on her account (table-history.ts)
+    const base = `http://localhost:${srv.port}`;
+    const reg = await (await fetch(base + '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'Ana', password: 'a good password' }) })).json() as { ok?: boolean; token?: string };
+    ok(reg.ok && reg.token, 'Ana has an account');
     const a = new Client(srv.port), b = new Client(srv.port);
     await a.open(); await b.open();
-    a.send({ t: 'join', room: '', seat: null, name: 'Ana', on: false, mode: 'shared', table: { size: 4, bots: 2 } });
+    a.send({ t: 'join', room: '', seat: null, name: 'Ana', token: reg.token, on: false, mode: 'shared', table: { size: 4, bots: 2 } });
     ok(await until(() => a.msgs.some(m => m.t === 'joined' && m.waiting?.table)), 'the creator sits at a waiting table');
     const code = a.msgs.find(m => m.t === 'joined')!.room!;
     ok(/^[A-Z0-9]{4,}$/.test(code), `the table has a code (${code})`);
@@ -106,6 +111,11 @@ async function main(): Promise<void> {
     ok(a.leaks.length === 0 && b.leaks.length === 0, `no hidden information reached the wrong seat (${[...a.leaks, ...b.leaks].slice(0, 3).join('; ')})`);
     const illegal = [...a.errors, ...b.errors].filter(e => !/not your|do not have priority|already/.test(e));
     ok(illegal.length === 0, `no legal move was refused (${illegal.slice(0, 3).join('; ')})`);
+    const me = await (await fetch(base + '/api/me', { headers: { authorization: `Bearer ${reg.token}` } })).json() as
+      { me?: { tables?: { games: number; recent: { place: number | null; size: number }[] }; history?: unknown[] } };
+    ok(me.me?.tables?.games === 1, `the finished table is a game played on Ana's account (${me.me?.tables?.games})`);
+    ok(me.me?.tables?.recent[0]?.size === 4 && !!me.me?.tables?.recent[0]?.place, 'with her placing at a table of four');
+    ok((me.me?.history ?? []).length === 0, 'and it is not a 1v1 history row');
     a.ws.close(); b.ws.close();
   } finally {
     await srv.stop();

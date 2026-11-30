@@ -428,9 +428,11 @@ function accountHtml(a: IdentityBarView): string {
       <span class="homeav">${icon('signin')}</span>
       <span class="homeaccttext"><span class="homeacctname">Sign in</span><span class="homeacctrec">playing as a guest</span></span></button>`;
   }
+  // spec 27: free-for-all tables are counted beside the duel record, never in it
+  const ffa = me.tables ? `${me.tables} free-for-all` : '';
   const record = me.games
-    ? `${me.wins}W–${me.losses}L${me.unresolved ? ` · ${me.unresolved} unrecorded` : ''}`
-    : 'no games yet';
+    ? `${me.wins}W–${me.losses}L${me.unresolved ? ` · ${me.unresolved} unrecorded` : ''}${ffa ? ` · ${ffa}` : ''}`
+    : ffa || 'no games yet';
   const av = me.favoriteElement
     ? `<span class="homeav el ${esc(me.favoriteElement)}"><img src="${ICON_BASE}${esc(me.favoriteElement)}.webp" alt="" title="${favouriteTitle(me.favoriteElement)}"></span>`
     : `<span class="homeav">${esc(me.username.charAt(0).toUpperCase())}</span>`;

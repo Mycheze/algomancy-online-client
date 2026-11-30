@@ -634,6 +634,13 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
   planner still sizes cards for the duel's half-width fight (ui/fit.ts planBattleBoard); not done.
 - **Results:** a panel with placings, life, who knocked out whom (engine `outBy`), Rematch (opens a
   ready-up room and asks everyone at the table into it), Look at the board, Home.
+- **A finished table counted for nothing** ("no games played"). It is now recorded, for each
+  signed-in player, in its own file (`var/table-history.jsonl`, `server/table-history.ts`), read by
+  no 1v1 fold. What counts where: the account's home line and profile show free-for-all games
+  beside the duel record ("3W–1L · 2 free-for-all"), and the profile's Games tab lists each table
+  with your placing, who was there and who knocked you out. 1v1 wins/losses, streaks, ratings,
+  the ladder and leaderboard, deck win–loss, trio history and card stats do not count a table.
+  There is no replay of a table yet (its save is deleted an hour after the game ends).
 - **Not reproduced:** a knocked-out player being booted. Conceding, being knocked out, watching on
   and reloading all kept the player at the table with "You are out · 3rd". Need the exact moment.
 - **Not built:** "Propose a fix" at a table. The agreed-fix flow is built on a room's two seats;
