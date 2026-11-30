@@ -117,15 +117,21 @@ function battleText(s: GameState): string {
  */
 export function passLabel(s: GameState, seat: Seat): PassLabel {
   if (s.phase === 'planning') return { text: s.hasteDone ? 'To Battle' : 'Done Planning' };
-  if (s.phase === 'deploy') return { text: s.deployDone?.[other(seat)] ? 'End Turn' : 'Done Deploying' };
+  if (s.phase === 'deploy') {
+    const rest = s.players.length > 2 ? s.players.filter(p => p.seat !== seat && !p.out).map(p => p.seat) : [other(seat)];
+    return { text: rest.every(x => s.deployDone?.[x]) ? 'End Turn' : 'Done Deploying' };
+  }
   if (s.phase === 'battle') {
     const b = s.battle;
     if (b?.step === 'blocks') return { text: 'Confirm Blocks' };
     const text = battleText(s);
     // the first of the two passes: nothing happens unless the opponent passes too
-    return s.passes === 0
-      ? { text, note: `${s.players[other(seat)]!.name} can reply` }
-      : { text };
+    if (s.passes !== 0) return { text };
+    // spec 27, CR 903.6: at a table the ones who can reply are the others present in this region
+    const reply = s.players.length > 2 && b
+      ? s.players.filter(p => p.seat !== seat && !p.out && s.regions[b.region]?.presentSeats.includes(p.seat)).map(p => p.name)
+      : [s.players[other(seat)]!.name];
+    return reply.length ? { text, note: `${reply.join(' and ')} can reply` } : { text };
   }
   return { text: 'Pass' };
 }

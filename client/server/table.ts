@@ -70,6 +70,8 @@ export interface Table {
   segActions?: Action[];
   lastActionAt: number;
   created: number;
+  /** the room a rematch of this finished table was opened in, once someone asked */
+  again?: string;
 }
 
 interface Hooks {
@@ -276,22 +278,31 @@ export function tableUndo(ws: WebSocket): void {
  * push every seat its view.
  */
 function settle(t: Table): void {
+  // a move the engine refused (CR D2.1d: it would disturb a question someone else is answering)
+  // is not tried again until the board moves; the table never stops on one
+  let refused = new Set<string>();
   for (let step = 0; step < 2000 && t.state && t.state.phase !== 'gameover'; step++) {
     const forced = forcedAction(t.state);
-    if (forced) { land(t, forced); continue; }
-    const auto = autoMove(t);
-    if (auto) { land(t, auto); continue; }
-    break;
+    if (forced) { land(t, forced); refused = new Set(); continue; }
+    const auto = autoMove(t, refused);
+    if (!auto) break;
+    try { land(t, auto); refused = new Set(); }
+    catch (err) {
+      if (!(err instanceof IllegalAction)) throw err;
+      refused.add(JSON.stringify(auto));
+    }
   }
   pushAll(t, []);
 }
 
-/** the next move the table makes on a seat's behalf, or null to wait for a person */
-function autoMove(t: Table): Action | null {
+/** the next move the table makes on a seat's behalf, or null to wait for a person. The seat
+ *  being asked a question goes first: nothing else can land while it stands (CR D2.1). */
+function autoMove(t: Table, refused: Set<string> = new Set()): Action | null {
   const s = t.state!;
-  for (let seat = 0; seat < t.seats.length; seat++) {
+  const first = s.decision ? [s.decision.seat] : [];
+  for (const seat of [...first, ...t.seats.keys()]) {
     if (s.players[seat]?.out) continue;
-    const legal = legalActions(s, seat).filter(a => a.type !== 'concede');
+    const legal = legalActions(s, seat).filter(a => a.type !== 'concede' && !refused.has(JSON.stringify(a)));
     if (!legal.length) continue;
     const ts = t.seats[seat]!;
     if (ts.bot) return botMove(t, seat, legal);
@@ -305,22 +316,8 @@ function autoMove(t: Table): Action | null {
   return null;
 }
 
-/**
- * Spec 27, the way out of any soft lock: a player whose screen cannot make the move the game
- * is waiting for asks, and the table makes the plain one for them, as for a player who is away.
- * Whatever the board offers, the game can always go on.
- */
-export function tableAutoMove(ws: WebSocket): void {
-  const at = bySocket.get(ws);
-  if (!at || !at.table.state) throw new IllegalAction('join a table first');
-  const legal = legalActions(at.table.state, at.seat).filter(a => a.type !== 'concede');
-  if (!legal.length) throw new IllegalAction('there is nothing for you to do right now');
-  land(at.table, standInMove(legal));
-  settle(at.table);
-}
-
 /** spec §12: the least a seat can do for a player who is away — nothing anyone could call a choice */
-function standInMove(legal: Action[]): Action {
+export function standInMove(legal: Action[]): Action {
   const of = (type: Action['type']) => legal.filter(a => a.type === type);
   for (const type of ['passPriority', 'doneHaste', 'donePlanning', 'doneDeploying'] as const) if (of(type).length) return of(type)[0]!;
   const home = (of('declareIntents') as Extract<Action, { type: 'declareIntents' }>[]).find(a => !a.sends.length);

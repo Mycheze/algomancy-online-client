@@ -174,10 +174,10 @@ test('spec 27 §12: a player gone past the grace period is played for, then conc
 
 // ── soft locks ──────────────────────────────────────────────────────────────
 
-/** a table played to the end by players who gang up on the weakest (so regions are shared),
- * with every seat sometimes asking the table to move for it instead */
+/** a table played by players who gang up on the weakest (so regions are shared), every seat
+ * sometimes making the move the table would make for it while it is away */
 async function playOut(code: string, seed: number, size: number, each: (t: Table) => void): Promise<Table> {
-  const { tableAutoMove } = await import('../table.ts');
+  const { standInMove } = await import('../table.ts');
   const t = createTableRecord({ code, seed, size, bots: 0, mode: 'shared' });
   const ws = Array.from({ length: size }, sock);
   ws.forEach((w, i) => joinTable(t, w, `P${i}`, null));
@@ -189,7 +189,8 @@ async function playOut(code: string, seed: number, size: number, each: (t: Table
     const movers = s.players.map(p => p.seat).filter(x => legalActions(s, x).some(a => a.type !== 'concede'));
     assert.ok(movers.length, `turn ${s.turn} ${s.phase} ${s.battle?.step ?? ''}: the game is waiting on nobody`);
     const seat = movers[Math.floor(rand() * movers.length)]!;
-    if (rand() < 0.15) { tableAutoMove(ws[seat]!); continue; }
+    // the move the table makes for a player who is away must always be accepted
+    if (rand() < 0.15) { tableAction(ws[seat]!, standInMove(legalActions(s, seat).filter(a => a.type !== 'concede'))); continue; }
     const legal = legalActions(s, seat).filter(a => a.type !== 'concede');
     const live = s.players.filter(p => !p.out && p.seat !== seat).sort((a, z) => a.life - z.life);
     const gang = legal.filter(a => a.type === 'declareIntents' && a.sends.length && a.sends.every(x => x.to === live[0]?.seat));
@@ -201,7 +202,7 @@ async function playOut(code: string, seed: number, size: number, each: (t: Table
   return t;
 }
 
-test('spec 27: no soft lock — someone can always move, and "let the game choose" always lands', async () => {
+test('spec 27: no soft lock — someone can always move, and the stand-in for an away player always lands', async () => {
   let shared = 0;
   for (const [i, size] of [[0, 3], [1, 4], [2, 3], [3, 4]] as const) {
     await playOut(`LOCK${i}`, 60 + i, size, t => { if ((t.state!.battle?.attackers?.length ?? 0) > 1) shared++; });

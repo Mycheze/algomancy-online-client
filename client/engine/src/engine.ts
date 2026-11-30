@@ -5522,7 +5522,7 @@ export class E {
       loser = a.life < b.life ? a.seat : b.seat;
     }
     const winner = this.otherLiving(loser);
-    this.placeFinal(winner, loser);
+    this.placeFinal(winner, loser, !!this.s.battle);
     this.s.winner = winner;
     this.s.phase = 'gameover';
     this.s.resolving = null;   // nothing is resolving any more — the game is over
@@ -5623,8 +5623,9 @@ export class E {
   }
 
   /** multiplayer placings once a two-player end is reached: the loser is 2nd, the winner 1st */
-  private placeFinal(winner: Seat, loser: Seat): void {
+  private placeFinal(winner: Seat, loser: Seat, inBattle = false): void {
     if (!this.s.setup) return;
+    if (inBattle) this.player(loser).outBy = [winner];
     this.player(loser).place = 2;
     this.player(loser).out = true;
     this.player(winner).place = 1;
@@ -5690,6 +5691,11 @@ export class E {
     const order = [...seats].sort((a, z) => this.player(a).life - this.player(z).life);
     for (const seat of order) {
       const p = this.player(seat);
+      const b = this.s.battle;
+      if (why === 'life' && b) {
+        const by = b.defender === seat ? (b.attackers ?? [b.attacker]) : [b.defender];
+        if (by.length && !by.includes(seat)) p.outBy = by.slice();
+      }
       p.place = this.living().length;
       p.out = true;
       (this.s.outOrder ??= []).push(seat);
@@ -5715,6 +5721,14 @@ export class E {
     s.stack = s.stack.filter(it => it.controller !== seat);
     s.triggerQueue = s.triggerQueue.filter(t => t.controller !== seat);
     for (const r of s.regions) r.presentSeats = r.presentSeats.filter(x => x !== seat);
+    // spec 27 Q2: from here the cycle is the living players', counted from its last refresh
+    if (s.mode === 'draft') {
+      // the cycle's place as it stood with this seat still in it
+      const was = s.players.filter(p => !p.out || p.seat === seat).length;
+      const idx = s.packCycleFrom === undefined ? packCycle(s.turn, s.players.length).index
+        : packCycle(s.turn - s.packCycleFrom + 1, was).index;
+      s.packCycleFrom = s.turn - idx;
+    }
     // CR 409.5: their pack is recycled
     const pack = s.packs[seat];
     if (pack && pack.length) { for (const name of pack) this.recycleToBottom(seat, name); s.packs[seat] = []; }
@@ -13212,7 +13226,8 @@ export class E {
     const windowed = !item || !this.soloStacked(item);
     const restart = (): void => {
       if (windowed && this.s.phase === 'battle' && this.s.priority !== null) {
-        this.s.priority = this.s.initiative;
+        // CR 903.6: at a table the round starts with the present player nearest the initiative
+        this.s.priority = this.tableBattle ? (this.prioritySeats()[0] ?? this.s.initiative) : this.s.initiative;
         this.s.passes = 0;
       }
     };
@@ -15338,7 +15353,7 @@ export class E {
     this.s.battle!.step = step;
     this.s.priority = this.initiative;   // initiative acts first in every window
     // CR 903.6: with more players, the present player nearest the initiative player clockwise
-    if (this.ffa) this.s.priority = this.prioritySeats()[0] ?? this.initiative;
+    if (this.tableBattle) this.s.priority = this.prioritySeats()[0] ?? this.initiative;
     this.s.passes = 0;
   }
 
@@ -15346,10 +15361,18 @@ export class E {
    * receive it. Two players: both, initiative first. */
   prioritySeats(): Seat[] {
     const b = this.s.battle;
-    if (!this.ffa || !b) return this.ring().slice(0, 2);
-    const here = this.seatsHere(b.region);
-    return here.length ? here : this.ring().slice(0, 2);
+    if (!b || !this.tableBattle) return this.ring().slice(0, 2);
+    // a player not in this region never takes part, even once a knockout leaves two at the table
+    const present = this.s.regions[b.region]?.presentSeats ?? [];
+    const here = this.ring().filter(x => present.includes(x));
+    if (here.length) return here;
+    const left = [b.defender, ...(b.attackers ?? [])].filter(x => !this.player(x).out);
+    return left.length ? [left[0]!] : this.ring().slice(0, 1);
   }
+
+  /** CR 903.6: a battle that began at a table keeps the table's priority to its end; the 1v1
+   *  rules return only at the next turn (spec Q3) */
+  get tableBattle(): boolean { return this.ffa || !!this.s.battle?.attackers; }
 
   /** the seat that receives priority after `seat`: clockwise among those present */
   nextPriority(seat: Seat): Seat {
@@ -16920,7 +16943,17 @@ export class E {
    * are startTurn's; the +1 is the card's, fired from its own hook. */
   startDraftStep(): void {
     const n = this.s.players.length;
-    if (this.s.turn > 1 && packCycle(this.s.turn, n).index === 0) {
+    let refresh = false;
+    if (this.s.packCycleFrom === undefined) {
+      if (this.s.turn > 1 && packCycle(this.s.turn, n).index === 0) {
+        refresh = true;
+      }
+    } else if (this.s.turn > this.s.packCycleFrom && stateCycle(this.s).index === 0) {
+      // spec 27 Q2: a table that has lost a player refreshes on its living players' cycle
+      refresh = true;
+      this.s.packCycleFrom = this.s.turn;
+    }
+    if (refresh) {
       // CR 408.2a: a recycled pack goes PAST THE MARK like every other recycled
       // card (owner, 2026-09-16: everything that hits the bottom does), so it
       // is dealt again only once the deck has run out.
@@ -16953,12 +16986,28 @@ export class E {
     this.s.draftDone = null;
     const old = this.s.packs;
     const n = old.length;
+    if (this.s.players.some(p => p.out)) this.passPacksAmongLiving();
+    else {
     this.s.packs = old.map((_, seat) => old[(seat - 1 + n) % n]!);
     if (this.s.packMeta) {
       const oldMeta = this.s.packMeta;
       this.s.packMeta = oldMeta.map((_, seat) => oldMeta[(seat - 1 + n) % n] ?? null);
     }
+    }
     this.ev('draft', 'Everyone has drafted — the packs are passed on.');
+  }
+
+  /** CR 409.5, spec 27: once a player is out, a pack goes to the next LIVING player; a
+   *  knocked-out seat's pack was recycled and passes nowhere */
+  private passPacksAmongLiving(): void {
+    const live = this.s.players.filter(p => !p.out).map(p => p.seat);
+    const from = (seat: Seat): Seat => live[(live.indexOf(seat) - 1 + live.length) % live.length]!;
+    const old = this.s.packs;
+    this.s.packs = old.map((pack, seat) => (live.includes(seat) ? old[from(seat)]! : pack));
+    if (this.s.packMeta) {
+      const oldMeta = this.s.packMeta;
+      this.s.packMeta = oldMeta.map((m, seat) => (live.includes(seat) ? oldMeta[from(seat)] ?? null : m));
+    }
   }
 
   /**
@@ -17095,7 +17144,7 @@ export class E {
     this.s.battle = null;
     this.s.priority = null;
     this.s.intents = this.s.players.map(p => (p.out ? { sends: [] } : null));
-    this.ev('phase', 'Battle: everyone declares attacks at once — hidden until all have locked.', { step: 'intents' });
+    this.ev('phase', 'Battle: everyone declares their intent at once — hidden until all have declared.', { step: 'intents' });
   }
 
   /** CR 905.2: record `seat`'s intents; the last one to lock reveals them all */
@@ -17122,7 +17171,7 @@ export class E {
         'a spell token can only travel with a unit');
     }
     plans[seat] = { sends: sends.map(x => ({ id: x.id, to: x.to })) };
-    this.ev('info', `${this.pname(seat)} has locked their attacks.`, { seat, step: 'intents' });
+    this.ev('info', `${this.pname(seat)} has declared their intent.`, { seat, step: 'intents' });
     if (plans.every(Boolean)) this.revealIntents();
   }
 
@@ -17516,6 +17565,12 @@ export class E {
  * hate-drafting being worth a pick and being worth nothing (playtest,
  * 2026-08-20). One function, both callers.
  */
+/** the pack cycle `s` is in: every seat from turn 1, or (spec 27 Q2) the living from the last refresh */
+export function stateCycle(s: GameState): ReturnType<typeof packCycle> {
+  if (s.packCycleFrom === undefined) return packCycle(s.turn, s.players.length);
+  return packCycle(s.turn - s.packCycleFrom + 1, s.players.filter(p => !p.out).length);
+}
+
 export function packCycle(turn: number, players: number): {
   /** looks this pack gets before it is recycled (N+1) */
   total: number;

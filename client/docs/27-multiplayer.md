@@ -600,6 +600,45 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
   was not specific enough to find more; worth naming the ones that failed.
 - The ready-up room redesign belongs to the parent session.
 
+**The owner's third playtest** (Gember and the owner, relayed by the parent session):
+
+- **Priority to a player not in the battle** (engine): after anything resolved, priority restarted
+  at the initiative player wherever they were; and once a knockout left two at the table mid-battle,
+  the two-player rule handed priority to both living players. A battle that began at a table now
+  keeps the table's priority to its end, among the players present (CR 903.6, spec Q3). Engine test
+  1701 plays 3/4-seat draft tables and checks every priority window: 1,307 bad states before, none.
+- **Empty packs after a knockout** (engine): the knocked-out seat's recycled, empty pack kept
+  travelling. Packs now pass among the living, and the cycle counts the living from the last refresh
+  (spec Q2; `stateCycle`). 1701 checks no living player is ever handed an empty pack.
+- **"Gember can reply" after Gember died** (ui/nextstep.ts): the note named seat `1 − you`. At a
+  table it names the other players present in the region; "End Turn" waits only on the living.
+- **A server soft lock the gate turned up** (e2e test-table, 2 humans and 2 bots, one run in
+  several): a bot ahead of the seat being asked a question made a move that would disturb it; the
+  engine's refusal escaped `settle`, so nothing moved the table again and every later move hit the
+  same refusal. `settle` now asks the question's seat first and drops a refused automatic move
+  for another; it never stops on one.
+- **"Let the game decide" removed**, button and server op. The own-seat re-addressing and the
+  1711 invariant tests (someone can always move; the away stand-in always lands) stay.
+- **Wording:** "Declare intent", "Intent declared", status "declared".
+- **Your life while declaring attacks** is in the home panel's header.
+- **Shared-region formations** are grouped per attacker, apart, headed in the attacker's colour.
+- **Own units missing / drag not working when declaring**: the fold from the last round hid your
+  home region in a table battle down to two players, where you attack from home. The fold is only
+  for free-for-all battles now. Dragging from the tray into a slot checked in a browser.
+- **Mobile:** a tap on the attacks board picks up or puts down (no zoom first: one tap, not three).
+  On a phone your own resources had a 0-px column in the info line (a duel too): the phase strip
+  leaves the line at phone width and the resources take one tap again.
+- **Other boards in a battle:** clicking a player not in the battle now shows their board, with
+  "Back to the battle".
+- **iPad:** a free-for-all battle spans the board's width and takes most of its height. The battle
+  planner still sizes cards for the duel's half-width fight (ui/fit.ts planBattleBoard); not done.
+- **Results:** a panel with placings, life, who knocked out whom (engine `outBy`), Rematch (opens a
+  ready-up room and asks everyone at the table into it), Look at the board, Home.
+- **Not reproduced:** a knocked-out player being booted. Conceding, being knocked out, watching on
+  and reloading all kept the player at the table with "You are out · 3rd". Need the exact moment.
+- **Not built:** "Propose a fix" at a table. The agreed-fix flow is built on a room's two seats;
+  a table needs every living player to agree, which is its own piece of work.
+
 **Shown to be fine** (how):
 
 - **Redaction.** Every WebSocket frame each seat received, in 3- and 4-player Casual games, checked

@@ -69,8 +69,8 @@ export type ClientMsg =
   /** spec 27: the ready-up room — mark yourself ready, or (the host) start the game */
   | { t: 'table'; op: 'ready'; on: boolean }
   | { t: 'table'; op: 'start' }
-  /** spec 27: a stuck player asks the table to make a plain legal move for them */
-  | { t: 'table'; op: 'auto' }
+  /** spec 27: a rematch for a finished table: a new room the same players are asked into */
+  | { t: 'table'; op: 'again' }
   /** the host sets the room (everyone readies again) */
   | { t: 'table'; op: 'set'; key: 'mode' | 'rules' | 'clock' | 'method' | 'bestOf'; value: string | number | null }
   | { t: 'table'; op: 'hostels'; els: string[] }
@@ -180,6 +180,8 @@ type WatchingHead = { t: 'watching'; room: string; boot?: string; build?: string
 export type ServerMsg<P = Payloads> =
   | { t: 'error'; msg: string }
   | { t: 'kicked'; msg: string }
+  /** spec 27: a player at a finished table opened a new room for the same players */
+  | { t: 'tableagain'; room: string; by: string; seat: Seat; mode: string }
   | (JoinedHead & LobbyPush<P>)
   | (JoinedHead & GamePush<P> & {
     names: Pair<string>; log: string[];

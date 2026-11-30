@@ -101,10 +101,10 @@
 /* a table's battle: the region being fought in takes the board, the other In Play folds to a
    band with a button that opens it (ui/main.ts lboardHtml, data-mpfold) */
 .lboard.fighting[data-mpfold="mine"] {
-  grid-template-rows: var(--lint, var(--linh)) minmax(0, 1fr) auto minmax(0, 2.5fr) auto 34px var(--linh);
+  grid-template-rows: var(--lint, var(--linh)) minmax(90px, 1fr) auto minmax(0, 4fr) auto 34px var(--linh);
 }
 .lboard.fighting[data-mpfold="top"] {
-  grid-template-rows: var(--lint, var(--linh)) 34px auto minmax(0, 2.5fr) auto minmax(0, 1fr) var(--linh);
+  grid-template-rows: var(--lint, var(--linh)) 34px auto minmax(0, 4fr) auto minmax(90px, 1fr) var(--linh);
 }
 .lboard[data-mpfold="mine"] > .lplay.mine, .lboard[data-mpfold="top"] > .lplay.theirs { visibility: hidden; }
 .mpexpand { z-index: 2; align-self: center; justify-self: start; margin-left: var(--space-3);
@@ -118,3 +118,30 @@
 .mphead { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-12); }
 .mpsplitplay .mphead { position: absolute; top: 4px; right: 6px; z-index: 2; }
 .mpzonehead .mphead { margin-left: auto; order: 9; }
+.mpme { font-size: var(--text-14); }
+/* a shared region: each attacker's formation stands apart, underlined in their seat colour */
+.lboard .cols > .col.owned { border-top: 3px solid color-mix(in srgb, var(--seat) 80%, transparent); }
+.lboard .cols > .col.ownfirst { margin-left: 32px; }
+.collabel .ownname { color: var(--seat); }
+.mpseat.mpback { flex: 0 0 auto; --seat: var(--color-accent); font-weight: 700; }
+/* the results of a table (ui/table.ts resultsHtml) */
+.mpresults { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(10, 4, 16, .6); }
+.mpresbox { width: min(560px, calc(100vw - 32px)); padding: var(--space-5); border-radius: var(--radius-lg);
+  background: var(--color-surface, #2a1838); border: 1px solid var(--color-border); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.mpresbox h2 { margin: 0 0 var(--space-4); }
+.mpreslist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.mpres { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; grid-template-areas: "place name life" "place by by";
+  align-items: center; column-gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md, 8px);
+  border: 2px solid color-mix(in srgb, var(--seat) 60%, transparent); background: color-mix(in srgb, var(--seat) 8%, transparent); }
+.mpres.first { background: color-mix(in srgb, var(--seat) 22%, transparent); }
+.mpres.me { box-shadow: 0 0 0 2px var(--color-text); }
+.mpresplace { grid-area: place; font-size: var(--text-20, 20px); font-weight: 800; }
+.mpresname { grid-area: name; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpreslife { grid-area: life; font-variant-numeric: tabular-nums; }
+.mpresby { grid-area: by; color: var(--color-text-muted); font-size: var(--text-12); }
+.mpresbar { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-5); }
+/* a free-for-all battle has no counterattack column: the fight spans the board's width */
+.lboard[data-mpfold] > .lfight:not(.focus), .lboard[data-mpfold] > .linv, .lboard[data-mpfold] > .lseam,
+.lboard[data-mpfold] > .lback.b { display: none; }
+.lboard[data-mpfold] > .lfight.focus { grid-column: 1 / -1; grid-row: 3 / 6; }
+html.touch .mpresults button:not(:where(.ui-icon-button, .ui-button--link, .linkbtn)) { min-height: 44px; }

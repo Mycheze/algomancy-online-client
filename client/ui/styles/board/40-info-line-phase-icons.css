@@ -208,3 +208,14 @@
 .phicons .phpips > i.on { background: var(--accent); box-shadow: 0 0 3px var(--accent); }
 .phicons.over .phi { opacity: .2; }
 
+
+/* a phone: your own resources are what you tap every turn, so they get the line. The phase
+   strip steps out (the action bar names the step) and the bin and cache keep their labels only. */
+@media (max-width: 560px) {
+  .linfo.mine > .lin { grid-template-columns: minmax(0, 1fr) minmax(0, 55%); }
+  .linfo.mine .phicons { display: none; }
+  .linfo.mine .lend { gap: 6px; }
+  .linfo.mine .lbin, .linfo.mine .lcache { flex: 0 1 auto; min-width: 2.4rem; overflow: hidden; }
+  .linfo.mine .lend { overflow: hidden; }
+  .linfo.mine .lid .lname { display: none; }
+}

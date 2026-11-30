@@ -23,7 +23,7 @@
  * formations/battle, the battle stack, phase/turn, and each seat's own
  * everything.
  */
-import { packCycle } from '../engine/src/engine.ts';
+import { stateCycle } from '../engine/src/engine.ts';
 import type { Action, EarlierPick, EngineEvent, EntityId, GameState, Seat, StateFrame } from '../engine/src/types.ts';
 import { decisionBlocks, hiddenSegment, legalActions } from '../engine/src/apply.ts';
 import type { PlaybackFrame } from '../shared/protocol.ts';
@@ -460,7 +460,7 @@ export function viewFor(state: GameState, seat: Seat, frozenOpp?: GameState | nu
   if (state.mode === 'draft' && state.draftDone !== null) {
     const meta = state.packMeta?.[seat];
     if (meta) {
-      const cyc = packCycle(state.turn, state.players.length);
+      const cyc = stateCycle(state);
       v.packInfo = {
         packNumber: meta.serial,
         originalSize: meta.originalSize,

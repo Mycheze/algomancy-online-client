@@ -960,6 +960,16 @@ class NetBackend implements Backend {
       this.pumpPace();
       return;
     }
+    // spec 27: a rematch room opened for this table — its opener goes, everyone else is asked
+    if (m.t === 'tableagain') {
+      tableAgainRoom = { room: m.room, by: m.by, mode: m.mode };
+      if (m.seat === this.seat) {
+        location.search = `?ws=1&room=${encodeURIComponent(m.room)}&seat=0&mode=${encodeURIComponent(m.mode)}`;
+        return;
+      }
+      render();
+      return;
+    }
     if (m.t === 'kicked') {
       this.stopReconnecting();
       $app.classList.remove('board');   // back to normal flow for the notice
@@ -1151,6 +1161,8 @@ let liveSession = true;
 const NO_GAME: Backend = { state: createGame(0).state, log: [], do() { /* nothing to play */ } };
 let h: Backend = NO_GAME;
 let uiError = '';
+/** spec 27: the rematch room someone opened for this finished table */
+let tableAgainRoom: tbl.Again | null = null;
 /** the connecting screen's line while this page's game is on its way: a room
  * link waits for the server, a page that opens its game in the browser (a
  * replay, a lesson, a challenge, a rules question) says what it is loading */
@@ -4614,9 +4626,11 @@ function lboardHtml(topSeat: Seat, botSeat: Seat, others: Seat[] = []): string {
   // (right); style.css `.lboard[data-fight]` is that grid, and ui/layout.ts
   // shapeBoard sizes its tracks from the room there is
   const fightSide = b ? ` data-fight="${b.region === yRegion ? 'mine' : 'theirs'}"` : '';
-  // spec 27: at a table the region being fought in takes the board; the other In Play on
-  // screen (units there do not exist for this battle, CR 505.4b) folds to a band you can open
-  const fold = b && tbl.isTableGame(s) && s.phase === 'battle' && !tbl.stageOpen(s) ? (b.region === yRegion ? 'top' : 'mine') : null;
+  // spec 27: in a free-for-all battle the region being fought in takes the board; the other In
+  // Play on screen (units there do not exist for this battle, CR 505.4b) folds to a band you can
+  // open. A battle at a table down to two is the 1v1 kind, attacking out of home: nothing folds.
+  const fold = b?.attackers && tbl.isTableGame(s) && s.phase === 'battle' && !tbl.stageOpen(s)
+    ? (b.region === yRegion ? 'top' : 'mine') : null;
   const foldWho = fold === 'mine' ? (NET?.seat === botSeat ? 'your' : `${esc(s.players[botSeat]!.name)}'s`) : `${esc(s.players[topSeat]!.name)}'s`;
   const foldBtn = fold ? `<button class="mpexpand ${fold}" data-btn="tstage">Show ${foldWho} region ▾</button>` : '';
   // BOARD ROUND 8 (owner, 2026-10-27, after the first review: "you killed
@@ -5547,11 +5561,16 @@ function battleHtml(opts: { sendApart?: boolean } = {}): string {
     const blockedEmpty = b.step !== 'blocks' && Object.hasOwn(b.blocks, ci);
     const blkSide = blkDrop ? blockBuild + fsSlot(blkDrop)
       : (blockBuild || ghostSlotHtml(blockedEmpty ? 'blockgone' : 'through'));
+    // spec 27, Q7: in a shared region each attacker's columns are their own formation — grouped,
+    // apart from the next one, and headed with the attacker's name in their seat colour
     const owner = b.colOwner?.[ci];
-    const lane = owner !== undefined && b.colOwner!.length && new Set(b.colOwner).size > 1
-      ? `${esc(h.state.players[owner]!.name)} · ` : '';
+    const shared = owner !== undefined && !!b.colOwner!.length && new Set(b.colOwner).size > 1;
+    const first = shared && b.colOwner![ci - 1] !== owner;
+    const nth = shared ? b.colOwner!.slice(0, ci + 1).filter(o => o === owner).length : ci + 1;
+    const lane = first ? `<b class="ownname" style="--seat: var(--rgn${owner})">${esc(h.state.players[owner]!.name)}</b> · ` : '';
     return battleColHtml({
-      label: `${lane}column ${ci + 1}${sideCol ? ' · side-block' : ''}`, flip, atk: atkSide, blk: blkSide,
+      label: `${lane}column ${nth}${sideCol ? ' · side-block' : ''}`, flip, atk: atkSide, blk: blkSide,
+      ...(shared ? { cls: `owned${first && ci > 0 ? ' ownfirst' : ''}`, style: `--seat: var(--rgn${owner})` } : {}),
       blkPending: watchingBlocks && !!NET?.building?.cols[ci]?.length,
       sides: { atk: owner ?? b.attacker, blk: b.defender },
     });
@@ -5762,6 +5781,8 @@ function battleColHtml(o: {
   /** the half holds an UNCOMMITTED build (the opponent's, live) */
   atkPending?: boolean; blkPending?: boolean;
   cls?: string;
+  /** inline style on the column (a shared region's seat colour) */
+  style?: string;
   /** whose FORMATION each half is — marked on the half (`data-fside`) so an
    * arrow at `{formation: seat}` can land on it (targetSelectors) */
   sides?: { atk: Seat; blk: Seat };
@@ -5771,7 +5792,7 @@ function battleColHtml(o: {
   const topP = o.flip ? o.blkPending : o.atkPending;
   const botP = o.flip ? o.atkPending : o.blkPending;
   const side = (atk: boolean): string => (o.sides ? ` data-fside="${atk ? o.sides.atk : o.sides.blk}"` : '');
-  return `<div class="col${o.cls ? ` ${o.cls}` : ''}"><div class="collabel">${o.label}</div>
+  return `<div class="col${o.cls ? ` ${o.cls}` : ''}"${o.style ? ` style="${o.style}"` : ''}><div class="collabel">${o.label}</div>
       <div class="bhalf top${topP ? ' pending' : ''}"${side(!o.flip)}>${top}</div>
       <div class="vs" style="width:100%"></div>
       <div class="bhalf bot${botP ? ' pending' : ''}"${side(o.flip)}>${bot}</div>
@@ -6558,19 +6579,16 @@ function promptHtml(): string {
   // until it ends, so the bar says what you are watching and how to stop.
   if (playbackNow) return playbackBarHtml(playbackNow);
   const s = h.state;
-  // spec 27: a refused move at a table always has a way on — the server makes a legal one
-  const unstick = (uiError || tbl.waitedLong(s, NET?.legal ?? [])) && NET && tbl.isTableGame(s) && NET.legal.some(a => a.type !== 'concede')
-    ? ' <button data-btn="tauto" title="the table makes a plain legal move for you: pass, done, keep home, no blocks">Let the game choose this move</button>' : '';
-  const err = (uiError ? `<span style="color:var(--danger)"> ✗ ${esc(uiError)}</span>` : '') + unstick;
+  const err = uiError ? `<span style="color:var(--danger)"> ✗ ${esc(uiError)}</span>` : '';
   // spec 27: the free-for-all attack declaration (CR 905.2)
   if (NET && tbl.isTableGame(s) && s.phase === 'battle' && s.intents) {
     const wait = tbl.deciding(s, NET.seat);
     const waitTxt = wait.length ? ` Waiting on ${wait.map(esc).join(', ')}.` : '';
     if (tbl.intentsOpen(s, NET.seat)) {
-      return `<div class="promptbar"><span><b>Declare attacks</b> · hidden until everyone locks. ${tbl.intentsSummary(s, NET.seat)}${err}</span>
-        <button class="primary" data-btn="tlock">Lock attacks</button></div>`;
+      return `<div class="promptbar"><span><b>Your attacks</b> · hidden until everyone has declared. ${tbl.intentsSummary(s, NET.seat)}${err}</span>
+        <button class="primary" data-btn="tlock">Declare intent</button></div>`;
     }
-    return `<div class="promptbar"><span><b>Attacks locked.</b>${waitTxt} Everything is revealed when the last player locks.${err}</span></div>`;
+    return `<div class="promptbar"><span><b>Intent declared.</b>${waitTxt} Everyone's attacks are revealed when the last player declares.${err}</span></div>`;
   }
   // playtest: an irreversible activation that will not stop to ask for a
   // target asks here instead. Takes precedence over every other prompt — it is
@@ -6611,7 +6629,7 @@ function promptHtml(): string {
     const home = cube.homeButtonHtml(NET?.match?.cube?.event);
     if (NET) return `<div class="promptbar"><span class="who">${winner === NET.seat && !asQuestion() && !NET.spectating ? 'You win! 🎉'
         : won === null ? (s.phase === 'gameover' ? 'A draw.' : 'Game over.') : `${esc(won)} wins.`}</span>
-      ${tbl.isTableGame(s) ? tbl.placingsHtml(s, NET.seat) : postGame ? '<button data-btn="pg-reopen">Post-game summary</button>' : ''}${home}</div>`;
+      ${tbl.isTableGame(s) ? tbl.placingsHtml(s, NET.seat) + '<button data-btn="tresopen">Results</button>' : postGame ? '<button data-btn="pg-reopen">Post-game summary</button>' : ''}${home}</div>`;
     return `<div class="promptbar"><span class="who">${won === null ? (s.phase === 'gameover' ? 'A draw.' : 'Game over.') : `${esc(won)} wins!`}</span>${home}</div>`;
   }
   // Playtest 2026-08-20: "when a decision is pending for the other player I
@@ -8209,6 +8227,7 @@ function renderNow(): boolean {
       ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat, NET?.peers ?? [], tbl.onScreen(h.state, botSeat, topSeat, declaring)) : ''}
       ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }), NET?.peers ?? [])
     : lboardHtml(topSeat, botSeat, tableGame ? tbl.opponentsInOrder(h.state, botSeat) : [])}
+      ${tableGame && NET && tbl.resultsOpen(h.state) ? tbl.resultsHtml(h.state, NET.seat, tableAgainRoom) : ''}
     </div>
     <!-- iPad, 2026-09-05: the "what to do next" bar — Pass, Confirm, every
          decision — sits at the BOTTOM of the table's column, its own grid row
@@ -9829,6 +9848,8 @@ document.addEventListener('click', e => {
   // says nothing (owner, 2026-09-27: "no need to see them, but you click on
   // one every single turn")
   if (t.dataset['prev'] === DORMANT_FACE && t.dataset['previd'] === undefined) return;
+  // spec 27: on the attacks board a tap picks the unit up or puts it down; a hold still reads it
+  if (t.closest('[data-btn="tcarry"], [data-btn="tdrop"], .mphome')) return;
   const before = clickSig();
   // a mouse reads by the zoom, and its right-click is the card menu
   if (pointerCanHover()) return;
@@ -10448,14 +10469,16 @@ function confirmActivation(): void {
 /** spec 27: the multiplayer board's own buttons; true when this took the click */
 function tableButton(btn: HTMLElement): boolean {
   const b = btn.dataset['btn'];
-  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tdrop', 'tlock', 'tready', 'tstart', 'tauto', 'tstage'].includes(b)) return false;
+  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tdrop', 'tlock', 'tready', 'tstart', 'tstage', 'tagain', 'tresclose', 'tresopen'].includes(b)) return false;
+  if (b === 'tagain') { NET?.sendMsg({ t: 'table', op: 'again' }); return true; }
+  if (b === 'tresclose') { if (h?.state) tbl.shutResults(h.state); render(); return true; }
+  if (b === 'tresopen') { tbl.openResults(); render(); return true; }
   if (b === 'tstage') { if (h?.state) tbl.openStage(h.state); render(); return true; }
-  if (b === 'tauto') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'auto' }); render(); return true; }
   if (b === 'tready') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'ready', on: btn.dataset['on'] === '1' }); return true; }
   if (b === 'tstart') { uiError = ''; NET?.sendMsg({ t: 'table', op: 'start' }); return true; }
   if (!NET || !h.state) return true;
   const me = NET.seat;
-  if (b === 'tfocus') { tbl.pickFocus(Number(btn.dataset['p'])); render(); return true; }
+  if (b === 'tfocus') { tbl.pickFocus(Number(btn.dataset['p']), h.state); render(); return true; }
   if (b === 'tcarry') { tbl.carry(Number(btn.dataset['id'])); render(); return true; }
   if (b === 'tdrop') {
     const id = tbl.carried();
@@ -10490,8 +10513,6 @@ function actBarClick(target: HTMLElement): boolean {
 let tapGoDropped = false;
 
 // spec 27: drag a unit into a neighbour's region to attack it
-// spec 27: the way on appears once a table has waited on this player a while (tbl.waitedLong)
-setInterval(() => { if (NET && h?.state && tbl.isTableGame(h.state) && tbl.waitedLong(h.state, NET.legal, true)) render(); }, 5000);
 tbl.installIntentDrag(() => (tbl.isTableGame(h?.state) ? h.state : null), () => NET?.seat ?? null, () => render());
 
 document.addEventListener('click', e => {

@@ -212,6 +212,9 @@ export interface PlayerState {
   out?: boolean;
   /** their placing, 1 = winner, set as they go out (and for the winner at game over) */
   place?: number;
+  /** spec 27: who knocked them out — the other side of the battle they fell in; absent for a
+   *  concede, a deck-out, or a fall outside a battle */
+  outBy?: Seat[];
 }
 
 /**
@@ -2443,6 +2446,9 @@ export interface GameState {
    * originalSize = cards dealt into it; commits = how many hand↔pack merges
    * have been committed on this pack since it was dealt. */
   packMeta?: ({ serial: number; originalSize: number; commits: number } | null)[];
+  /** spec 27 Q2: once a draft table loses a player, the pack cycle is N+1 turns for the N still
+   *  living, counted from this turn (the last refresh). Absent: the cycle counts every seat from turn 1. */
+  packCycleFrom?: number;
   /** running counter behind packMeta serials (additive) */
   packSerial?: number;
   /** seenHand[viewer] = the opponent's hand as `viewer` last SAW it (a hand-

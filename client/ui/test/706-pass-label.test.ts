@@ -241,3 +241,16 @@ test('§4 planning: "Done Planning" on the doneplan button', () => {
   const html = ui.join(h.state, 0, legalActions(h.state, 0));
   assert.match(html, /data-btn="doneplan" data-p="0"[^>]*>[^<]*: Done Planning <span class="kh">\(enter\)<\/span><\/button>/);
 });
+
+test('706 spec 27: at a table "can reply" names the others present in the region, never the absent or the out', () => {
+  const table = (o: Over): GameState => st({
+    players: [{ name: 'Ana', seat: 0 }, { name: 'Bo', seat: 1, out: true }, { name: 'Cy', seat: 2 }, { name: 'Di', seat: 3 }] as GameState['players'],
+    regions: [{ owner: 0, presentSeats: [0] }, { owner: 1, presentSeats: [] }, { owner: 2, presentSeats: [2, 0] }, { owner: 3, presentSeats: [3] }] as GameState['regions'],
+    ...o,
+  });
+  const s = table({ battle: { step: 'attackWindow', region: 2, attacker: 0, defender: 2, attackers: [0] } });
+  assert.equal(passLabel(s, 0).note, 'Cy can reply', 'not Bo (out), not Di (not in this region)');
+  const deploying = table({ phase: 'deploy', battle: null, deployDone: [false, true, true, false] });
+  assert.equal(passLabel(deploying, 0).text, 'Done Deploying', 'Di is still deploying');
+  assert.equal(passLabel(table({ phase: 'deploy', battle: null, deployDone: [false, false, true, true] }), 0).text, 'End Turn', 'Bo is out: only the living are waited for');
+});

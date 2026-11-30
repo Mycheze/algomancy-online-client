@@ -44,13 +44,37 @@ export function opponentsInOrder(s: GameState, me: Seat): Seat[] {
 // ── focus ────────────────────────────────────────────────────────────────
 
 let picked: Seat | null = null;
-export function pickFocus(seat: Seat): void { picked = seat; }
+/** in a battle: the player outside it whose board you opened, for this battle only */
+let peek: { seat: Seat; key: string } | null = null;
+const battleKey = (s: GameState): string => `${s.turn}:${s.battle?.region ?? ''}`;
+const inBattle = (s: GameState, p: Seat): boolean => !!s.battle && (s.battle.defender === p || (s.battle.attackers ?? [s.battle.attacker]).includes(p));
+
+/** a click on a player's panel: outside a battle it brings their board up; in a battle it
+ *  opens the board of a player not in it (the same click, or -1, goes back to the battle) */
+export function pickFocus(seat: Seat, s?: GameState | null): void {
+  if (s?.phase === 'battle' && s.battle) {
+    peek = seat < 0 || inBattle(s, seat) || peek?.seat === seat ? null : { seat, key: battleKey(s) };
+    if (seat >= 0 && inBattle(s, seat)) picked = seat;
+    return;
+  }
+  peek = null;
+  if (seat >= 0) picked = seat;
+}
+
+/** the board of a player outside the battle, while you look at it */
+export function peeking(s: GameState): Seat | null {
+  if (!peek || s.phase !== 'battle' || peek.key !== battleKey(s) || s.players[peek.seat]?.out) return null;
+  return peek.seat;
+}
 
 /** whose board is in the top half: the battle's region when one is being
- * fought, else the player last clicked, else your left neighbour */
+ * fought (or a player outside it you opened), else the player last clicked,
+ * else your left neighbour */
 export function tableFocus(s: GameState, me: Seat): Seat {
   const b = s.phase === 'battle' ? s.battle : null;
   if (b) {
+    const look = peeking(s);
+    if (look !== null) return look;
     if (b.defender !== me) return b.defender;
     const atk = b.attackers ?? [b.attacker];
     return picked !== null && atk.includes(picked) ? picked : atk[0]!;
@@ -90,7 +114,7 @@ function status(s: GameState, p: Seat): { txt: string; cls: string } {
   }
   if (s.phase === 'deploy') return s.deployDone?.[p] ? { txt: 'done', cls: 'done' } : { txt: 'deploying', cls: 'wait' };
   if (s.phase === 'battle') {
-    if (s.intents) return s.intents[p] ? { txt: 'locked', cls: 'lock' } : { txt: 'deciding', cls: 'wait' };
+    if (s.intents) return s.intents[p] ? { txt: 'declared', cls: 'lock' } : { txt: 'deciding', cls: 'wait' };
     const b = s.battle;
     if (s.priority === p) return { txt: 'priority', cls: 'pri' };
     if (b?.defender === p) return { txt: 'defending', cls: 'wait' };
@@ -121,7 +145,9 @@ export function seatStripHtml(s: GameState, me: Seat, focus: Seat, here: readonl
   // a player already on screen is not repeated here: the strip is for the ones who are not
   const others = ring(s, leftOf(s, me)).filter(p => p !== me && !shown.includes(p));
   const outs = s.players.filter(p => p.out && p.seat !== me).map(p => p.seat);
-  if (!others.length && !outs.length) return '';
+  const back = peeking(s) !== null
+    ? '<button class="mpseat mpback" data-btn="tfocus" data-p="-1" title="Back to the battle">◀ Back to the battle</button>' : '';
+  if (!others.length && !outs.length && !back) return '';
   const chip = (p: Seat): string => {
     const pl = s.players[p]!;
     const st = seatStatus(s, p, here);
@@ -137,31 +163,13 @@ export function seatStripHtml(s: GameState, me: Seat, focus: Seat, here: readonl
       <span class="mpst ${st.cls}">${esc(st.txt)}</span>
     </button>`;
   };
-  return `<div class="mpstrip" role="group" aria-label="The other players">${[...others, ...outs].map(chip).join('')}</div>`;
+  return `<div class="mpstrip" role="group" aria-label="The other players">${back}${[...others, ...outs].map(chip).join('')}</div>`;
 }
 
 /** spec 27 §9: everyone's placing, first to last, you marked */
 export function placingsHtml(s: GameState, me: Seat): string {
   const rows = s.players.filter(p => p.place).sort((a, z) => a.place! - z.place!);
   return `<span class="mpplaces">${rows.map(p => `<span class="mpplace${p.seat === me ? ' me' : ''}" style="${seatVar(p.seat)}">${ordinal(p.place!)} ${esc(p.name)}${p.seat === me ? ' (you)' : ''}</span>`).join('')}</span>`;
-}
-
-/** how long a table may wait on you before the bar offers to make the move for you */
-const WAIT_HELP_MS = 30_000;
-let waitKey = '', waitSince = 0, waitShown = false;
-/**
- * Spec 27: has this seat been the one the table waits on, with the same moves open, for long
- * enough that its screen may be the problem? `edge` is true only the first time it turns true,
- * so the caller repaints once.
- */
-export function waitedLong(s: GameState, legal: readonly { type: string }[], edge = false): boolean {
-  const live = legal.filter(a => a.type !== 'concede');
-  const key = live.length ? `${s.actionCount}:${live.length}` : '';
-  if (key !== waitKey) { waitKey = key; waitSince = Date.now(); waitShown = false; }
-  const long = !!key && Date.now() - waitSince >= WAIT_HELP_MS;
-  if (!edge) return long;
-  if (long && !waitShown) { waitShown = true; return true; }
-  return false;
 }
 
 /** the opponents the board itself shows right now, so the strip need not repeat them: both
@@ -171,6 +179,43 @@ export function onScreen(s: GameState, me: Seat, focus: Seat, declaring: boolean
   const b = s.phase === 'battle' || s.phase === 'gameover' ? s.battle : null;
   const others = opponentsInOrder(s, me);
   return others.length > 1 && !b ? others : [focus];
+}
+
+// ── the results ───────────────────────────────────────────────────────────
+
+/** a rematch room someone opened for this table (server tableAgain) */
+export interface Again { room: string; by: string; mode: string }
+let resultsShut = '';
+export function shutResults(s: GameState): void { resultsShut = `${s.turn}:${s.actionCount}`; }
+export function openResults(): void { resultsShut = ''; }
+export function resultsOpen(s: GameState): boolean { return s.phase === 'gameover' && resultsShut !== `${s.turn}:${s.actionCount}`; }
+
+/** spec 27 §9: the end of a table — everyone's placing, who knocked out whom, and the way on */
+export function resultsHtml(s: GameState, me: Seat, again: Again | null): string {
+  const rows = s.players.slice().sort((a, z) => (a.place ?? 99) - (z.place ?? 99));
+  const won = s.winner !== null && s.winner !== undefined ? s.players[s.winner]! : null;
+  const by = (p: GameState['players'][number]): string => {
+    if (p.place === 1) return 'winner';
+    const who = (p.outBy ?? []).map(x => esc(s.players[x]!.name));
+    return who.length ? `knocked out by ${who.join(' and ')}` : 'out';
+  };
+  const line = (p: GameState['players'][number]): string =>
+    `<li class="mpres${p.seat === me ? ' me' : ''}${p.place === 1 ? ' first' : ''}" style="${seatVar(p.seat)}">
+      <span class="mpresplace">${p.place ? ordinal(p.place) : ''}</span>
+      <span class="mpresname">${esc(p.name)}${p.seat === me ? ' <span class="mptag">you</span>' : ''}</span>
+      <span class="mpreslife">♥ ${p.life}</span>
+      <span class="mpresby">${by(p)}</span></li>`;
+  const title = won ? (won.seat === me ? 'You win!' : `${esc(won.name)} wins`) : 'A draw';
+  const join = again
+    ? `<a class="btn primary" href="/?ws=1&room=${encodeURIComponent(again.room)}&mode=${encodeURIComponent(again.mode)}" data-btn="tagainjoin">Join ${esc(again.by)}'s rematch room</a>`
+    : '<button class="btn primary" data-btn="tagain">Rematch: open a room for this table</button>';
+  return `<div class="mpresults" role="dialog" aria-label="Results">
+    <div class="mpresbox">
+      <h2>${title}</h2>
+      <ol class="mpreslist">${rows.map(line).join('')}</ol>
+      <div class="mpresbar">${join}<button class="btn" data-btn="tresclose">Look at the board</button><button class="btn" data-btn="gohome">Home</button></div>
+    </div>
+  </div>`;
 }
 
 // ── intents: moving units into a neighbour's region ──────────────────────
@@ -281,7 +326,7 @@ export function intentsBoardHtml(s: GameState, me: Seat, card: (u: Entity, carri
   return `<div class="mpintents">
     <div class="mpzones">${targets.map(zone).join('')}</div>
     <section class="mphome${carrying !== null ? ' armed' : ''}" style="${seatVar(me)}" data-btn="tdrop" data-to="${me}" aria-label="Stay home">
-      <div class="mpzonehead"><b>Stays home and blocks</b><span class="mpzonemeta">${carrying !== null ? 'click here to keep it home' : 'click a unit, then a region above (or drag it there); anything left here stays home'}</span></div>
+      <div class="mpzonehead"><b>Stays home and blocks</b><span class="mplife mpme">You ♥ ${s.players[me]!.life}</span><span class="mpzonemeta">${carrying !== null ? 'click here to keep it home' : 'click a unit, then a region above (or drag it there); anything left here stays home'}</span></div>
       <div class="mpsent">${home.map(unit).join('') || `<span class="mpempty">${mine(s, me).length ? 'everything is attacking' : 'you have no units to attack with'}</span>`}</div>
     </section>
   </div>`;

@@ -120,7 +120,7 @@ import {
 } from './pregame.ts';
 import { resolveElements } from './elements.ts';
 import {
-  createTableRecord, getTable, joinTable, restoreTables, sweepTables, tickTables, tableAutoMove, setFullControl as setTableFullControl, setTableHooks, startWithBots,
+  createTableRecord, getTable, joinTable, restoreTables, sweepTables, tickTables, setFullControl as setTableFullControl, setTableHooks, startWithBots, type Table,
   tableAction, tableOfSocket, tableSocketClosed, tableUndo,
 } from './table.ts';
 import { CODE_ALPHABET } from './link.ts';
@@ -1521,6 +1521,21 @@ function pregameDeck(userId: string | null, m: { deckId?: unknown; deck?: unknow
 }
 
 /**
+ * Spec 27: a rematch for a finished table. The first to ask opens a fresh room made as the home
+ * page makes one (so it is a ready-up room); everyone at the table is told where it is.
+ */
+function tableAgain(t: Table, seat: number): void {
+  if (t.state?.phase !== 'gameover') return;
+  if (!t.again) {
+    t.again = freshRoomCode();
+    reserveRoomCode(t.again, undefined, undefined);
+    madeAtHome.add(t.again);
+  }
+  const mode = t.mode === 'constructed' ? 'constructed' : 'draft';
+  for (const ts of t.seats) if (ts.socket) send(ts.socket, { t: 'tableagain', room: t.again, by: t.seats[seat]!.name, seat, mode });
+}
+
+/**
  * Spec 27: a multiplayer table answers on the room protocol. A `join` to a
  * table's code, or one that creates a table, sits at the table; a socket at a
  * table sends it its actions. True when the message was the table's.
@@ -1605,9 +1620,8 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
   }
   if (!at) return false;
   if (msg.t === 'table') {
-    if ((msg as { op?: unknown }).op === 'auto') {
-      try { tableAutoMove(ws); } catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not do that' }); }
-    } else if (at.seat === at.table.host) startWithBots(at.table);
+    if ((msg as { op?: unknown }).op === 'again') { tableAgain(at.table, at.seat); return true; }
+    if (at.seat === at.table.host) startWithBots(at.table);
     return true;
   }
   if (msg.t === 'fullcontrol') { setTableFullControl(ws, (msg as { on?: unknown }).on === true); return true; }
