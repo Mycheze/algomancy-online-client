@@ -524,7 +524,7 @@ class NetBackend implements Backend {
         ? { ...(this.ccBestOf ? { cc: { bestOf: this.ccBestOf, ...(this.linkRules === 'casual' ? { casual: true } : {}) } } : {}), ...(this.ccDeck ? { deckId: this.ccDeck } : {}) }
         : this.single
         ? (this.singleArmed && card ? { single: card } : {})
-        : deck ? { deck: deck.cards, ...(deck.id ? { deckId: deck.id } : {}) } : {}),
+        : deck ? { deck: deck.cards, deckName: deck.name, ...(deck.id ? { deckId: deck.id } : {}) } : {}),
     });
   }
   /**

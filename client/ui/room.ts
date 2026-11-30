@@ -4,7 +4,7 @@
  * takes, and lets the host drag a player to another seat. */
 import * as acct from './account.ts';
 import { showToast } from './components/index.ts';
-import { chooseDeck, type ChosenDeck } from './util.ts';
+import { chooseDeck, chosenDeck, type ChosenDeck } from './util.ts';
 import { deckPickerView, wireDeckPicker } from './pages/deckpicker.ts';
 import { frameChromeView, keepArt } from './pages/frame.ts';
 import { roomHtml, type RoomDeck, type RoomView, type RoomWire } from './pages/room.ts';
@@ -27,7 +27,11 @@ function deckList(): (ChosenDeck & { key: string })[] | null {
 
 export function roomView(w: RoomWire, error: string): RoomView {
   const decks = w.settings.mode === 'constructed' ? deckList() : null;
-  const mine = decks?.find(d => (w.mine.deckId && d.id === w.mine.deckId) || (!w.mine.deckId && d.name === w.mine.deckName));
+  // the deck the server holds for me; a deck brought on the join without a saved id is the one this browser chose
+  const chosen = chosenDeck();
+  const me = w.players.find(p => p.you);
+  const mine = decks?.find(d => (w.mine.deckId && d.id === w.mine.deckId) || (!w.mine.deckId && !!w.mine.deckName && d.name === w.mine.deckName))
+    ?? (me?.done && chosen ? decks?.find(d => (!!chosen.id && d.id === chosen.id) || d.name === chosen.name) : undefined);
   return {
     room: w, chrome: frameChromeView(), friendsHtml: inviteOpen ? roomFriendsBody() : '', signedIn: !!acct.token(),
     inviteOpen: inviteOpen && w.players.length < w.capacity, menuFor: w.host ? menuFor : null,

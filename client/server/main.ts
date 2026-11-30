@@ -1505,9 +1505,9 @@ function startPregame(pg: Pregame, by: WebSocket): void {
 }
 
 /** a deck a player brings into a ready-up room: a saved one re-read from the account, or a list checked here */
-function pregameDeck(userId: string | null, m: { deckId?: unknown; deck?: unknown; name?: unknown }):
+function pregameDeck(userId: string | null, m: { deckId?: unknown; deck?: unknown }, deckName: unknown):
   { cards: CardName[]; id: string | null; name: string | null } | string {
-  const name = typeof m.name === 'string' ? m.name.slice(0, 60) : null;
+  const name = typeof deckName === 'string' ? deckName.slice(0, 60) : null;
   if (typeof m.deckId === 'string') {
     const saved = savedDeckNow(userId, m.deckId);
     if (saved?.ok) return { cards: saved.cards, id: m.deckId, name: saved.name ?? name };
@@ -1546,7 +1546,7 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
       && !getRoom(code) && !existing && peekReservation(code) !== undefined;
     if (pg || opens) {
       if (conns.has(ws)) { send(ws, { t: 'error', msg: 'you are already in a game on this connection' }); return true; }
-      const brought = m.deckId !== undefined || m.deck !== undefined ? pregameDeck(who?.id ?? null, m) : null;
+      const brought = m.deckId !== undefined || m.deck !== undefined ? pregameDeck(who?.id ?? null, m, (m as { deckName?: unknown }).deckName) : null;
       const deck = brought && typeof brought !== 'string' ? brought : null;
       if (!pg) madeAtHome.delete(code);
       const peek = peekReservation(code);
@@ -1590,7 +1590,7 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
         else if (m.op === 'hostels') setHostElements(ws, m.els);
         else if (m.op === 'choose') setChoice(ws, m.choice);
         else if (m.op === 'deck') {
-          const d = pregameDeck(waiting.players.find(p => p.ws === ws)?.user ?? null, m);
+          const d = pregameDeck(waiting.players.find(p => p.ws === ws)?.user ?? null, m, m.name);
           if (typeof d === 'string') throw new IllegalAction(d);
           setPregameDeck(ws, d);
         } else if (m.op === 'remove' || m.op === 'makehost' || m.op === 'shuffle' || m.op === 'move') {

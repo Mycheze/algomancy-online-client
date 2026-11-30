@@ -35,6 +35,8 @@ export type ClientMsg =
     /** full control and the report dialog's hold, re-asserted on every join */
     on: boolean; hold?: true;
     deck?: CardName[]; deckId?: string; single?: CardName;
+    /** spec 27: the brought deck's name, which the ready-up room shows selected */
+    deckName?: string;
     /** spec 27: the browser's join, which waits in a ready-up room before a casual room is dealt */
     pregame?: true;
     /** spec 27: the seat key a ready-up room handed this browser, which takes its place back */

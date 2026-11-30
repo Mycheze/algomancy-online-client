@@ -105,6 +105,15 @@ try {
   await settle(900);
   const tableView = [...c.msgs].reverse().find(m => (m['t'] === 'joined' || m['t'] === 'update') && m['view']?.players?.length === 3);
   ok(!!tableView, 'the third player is dealt into a three-seat game');
+
+  console.log('\n[§5 a deck chosen on the home page arrives with its name]');
+  const defaults = ((await (await fetch(`${base}/api/deck/defaults`)).json()) as J)['decks'] as J[];
+  const pick = defaults.find(d => !(d['problems'] as unknown[]).length)!;
+  const code5 = await mintRoom(server.port);
+  const d = await join1(code5, 'Dee', { mode: 'constructed', deck: pick['cards'], deckName: pick['name'], deckId: 'not-a-saved-id' });
+  const mine = d.room()?.mine;
+  ok(mine?.deckName === pick['name'], `the room holds the deck by its own name, not the player's (${JSON.stringify(mine?.deckName)})`);
+  ok(d.room()?.players?.[0]?.done === true, 'and counts the player as having a deck');
 } finally {
   for (const s of sockets) s.close();
   await server.stop();
