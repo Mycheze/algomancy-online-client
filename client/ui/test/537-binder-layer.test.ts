@@ -20,6 +20,7 @@
  *   §6 Escape closes a sheet (More filters), and the page stays
  *   §7 it fetches nothing, books no timers, and holds the deck-legal pool
  *   §8 a mouse click on a table card opens its menu; a click on the felt closes it
+ *   §9 `el:deck` reads the open deck's elements
  *
  * Seeds: none. The deck is real cards, served by the driver's fetch seam.
  */
@@ -48,6 +49,7 @@ g['__UI_DRIVER_FETCH'] = async (url: string) => {
   return new Promise(() => {});
 };
 const { home } = await import('./ui-driver.ts');
+const { rowFor } = await import('../cardindex.ts');
 const ui = home();
 const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
@@ -164,4 +166,18 @@ test('§8 a mouse click on a table card opens its menu; the felt closes it', () 
   html = ui.click({ btn: 'tt-to', 'tt-zone': 'end' });
   assert.doesNotMatch(html, /class="ttpop"/, 'a click on the felt closes it, and moves nothing');
   assert.equal(deckCount(html), 4);
+});
+
+test('§9 el:deck in the pool keeps the cards that fit the deck’s own elements', () => {
+  const html = ui.type('tt-q', 'el:deck');
+  const inDeck = new Set([...html.matchAll(/data-tt-src="pile\|[^"]*?\|([^"|]+)"/g)].map(m => m[1]!));
+  const els = new Set([...inDeck].flatMap(n => rowFor(n)?.factions ?? []));
+  assert.ok(inDeck.has('Good Whale') && els.size >= 2 && els.size < 7, `the deck's elements: ${[...els]}`);
+  const shown = [...poolOf(html).matchAll(/data-tt-src="binder\|([^"]+)"/g)].map(m => m[1]!);
+  assert.ok(shown.length > 0, 'the deck has cards that fit it');
+  for (const name of shown) {
+    assert.ok((rowFor(name)?.factions ?? []).every(e => els.has(e)), `${name} fits the deck`);
+  }
+  assert.ok(shown.some(n => rowFor(n)!.factions.includes('water')), 'Good Whale brings water in');
+  ui.click({ btn: 'tt-clear' });
 });

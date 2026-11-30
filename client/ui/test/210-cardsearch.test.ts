@@ -19,7 +19,7 @@ import '../../engine/src/cards/registry.ts';
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
 import { allRows, rowFor } from '../cardindex.ts';
 import {
-  FLAGS, KEYS, chipState, nextChipState, parseElements, parseQuery, search,
+  FLAGS, KEYS, chipState, deckElements, nextChipState, parseElements, parseQuery, search,
   stringifyQuery, withChip, withDisplay,
 } from '../cardsearch.ts';
 
@@ -442,6 +442,28 @@ test('in: and copies: answer from the open deck, and are empty without one', () 
   assert.deepEqual(search('copies>=2', { pool, ctx }).rows.map(r => r.name), ['Ignis Sprite']);
   assert.equal(search('-in:deck class:all', { pool, ctx }).total, pool.length - 2);
   assert.equal(search('in:deck', { pool }).total, 0, 'no deck open, nothing is in it');
+});
+
+test('el:deck keeps the cards whose elements fit inside the open deck\'s elements', () => {
+  const pool = allRows();
+  const ctx = (names: string[]) => ({ copies: () => 0, maybe: () => 0, elements: () => deckElements(names) });
+  const fire = pool.filter(r => r.factions.includes('fire')).find(r => r.factions.length === 1)!.name;
+  const wood = pool.filter(r => r.factions.includes('wood')).find(r => r.factions.length === 1)!.name;
+  const deck = [fire, wood];
+  assert.deepEqual(deckElements(deck).sort(), ['fire', 'wood']);
+
+  const hits = search('el:deck class:all', { pool, ctx: ctx(deck) }).rows;
+  assert.ok(hits.length > 0);
+  for (const r of hits) assert.ok(r.factions.every(e => e === 'fire' || e === 'wood'), `${r.name} is ${r.factions}`);
+  assert.equal(hits.length, search('el<=fire,wood class:all', { pool }).total, 'el:deck reads as el<=, the subset');
+  assert.ok(hits.some(r => r.factions.length === 0), 'a card with no element fits any deck');
+  assert.ok(hits.some(r => r.factions.length === 2), 'the fire/wood hybrids fit');
+
+  assert.equal(search('el=deck class:all', { pool, ctx: ctx(deck) }).total, search('el=fire,wood class:all', { pool }).total);
+  assert.equal(search('-el:deck class:all', { pool, ctx: ctx(deck) }).total, pool.length - hits.length);
+  assert.equal(search('e:deck class:all', { pool, ctx: ctx(deck) }).total, hits.length, 'the aliases read it too');
+  assert.equal(parseQuery('el:deck').errors.length, 0);
+  assert.equal(search('el:deck', { pool }).total, 0, 'no deck open, nothing to fit inside');
 });
 
 test('the pool can be narrowed by the caller without the query knowing', () => {

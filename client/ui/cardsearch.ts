@@ -37,7 +37,7 @@
  * silently searching for something you did not type.
  */
 import type { CardRow, Release } from './cardindex.ts';
-import { allRows } from './cardindex.ts';
+import { allRows, rowFor } from './cardindex.ts';
 import { ALL_ELEMENTS } from '../engine/src/apply.ts';
 import { ELEMENT_OF_PIP, printsStats } from '../engine/src/cards/dsl.ts';
 import { KEYWORD_MEANING } from './cardsynonyms.ts';
@@ -220,10 +220,19 @@ export interface Query {
   hasBare: boolean;
 }
 
-/** What the deck page lends the evaluator so `in:` / `copies:` can answer. */
+/** What the deck page lends the evaluator so `in:` / `copies:` / `el:deck` can answer. */
 export interface Ctx {
   copies?: (name: string) => number;
   maybe?: (name: string) => number;
+  /** the open deck's elements: every element any card in it has */
+  elements?: () => readonly string[];
+}
+
+/** Every element the named cards have between them — a deck's elements for `el:deck`. */
+export function deckElements(names: Iterable<string>): string[] {
+  const out = new Set<string>();
+  for (const n of names) for (const el of rowFor(n)?.factions ?? []) out.add(el);
+  return [...out];
 }
 
 /* ── tokenizer ─────────────────────────────────────────────────────────── */
@@ -533,13 +542,22 @@ export function parseElements(value: string): string[] | null {
  *   el=fire,wood   is exactly fire+wood
  *   el<=fire,wood  fits inside a fire/wood deck  (the deckbuilding one)
  *   el>=fire       superset of fire  (same as `:`)
+ *   el:deck        fits inside the open deck's elements, so `:` means `<=`
+ *                  here; the other operators compare with that set as written
  */
-function elementMatch(op: Op, have: string[], value: string): boolean {
+function elementMatch(op: Op, have: string[], value: string, ctx: Ctx): boolean {
   const v = value.toLowerCase().trim();
   if (v === 'mono') return have.length === 1;
   if (v === 'hybrid' || v === 'multi') return have.length > 1;
   if (v === 'none' || v === 'colorless' || v === 'colourless') return have.length === 0;
-  const want = parseElements(value) ?? [];
+  if (v === 'deck') {
+    if (!ctx.elements) return false;
+    return elementSetMatch(op === ':' ? '<=' : op, have, [...ctx.elements()]);
+  }
+  return elementSetMatch(op, have, parseElements(value) ?? []);
+}
+
+function elementSetMatch(op: Op, have: string[], want: string[]): boolean {
   const has = new Set(have);
   switch (op) {
     case '=': return have.length === want.length && want.every(e => has.has(e));
@@ -614,7 +632,7 @@ function termMatch(term: Term, r: CardRow, ctx: Ctx): boolean {
     case 'type': return textMatch(op, r.typeLc, r.type, value);
     case 'sub': return listMatch(op, r.subtypesLc, value);
     case 'super': return textMatch(op === ':' ? '=' : op, r.supertype.toLowerCase(), r.supertype, value);
-    case 'el': return elementMatch(op, r.factions, value);
+    case 'el': return elementMatch(op, r.factions, value, ctx);
     case 'pip': return pipMatch(op, r, value);
     case 'mana': {
       if (/^x$/i.test(value)) return op === '!=' ? !r.isX : r.isX;
