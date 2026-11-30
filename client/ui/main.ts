@@ -10474,8 +10474,12 @@ function confirmActivation(): void {
 /** spec 27: the multiplayer board's own buttons; true when this took the click */
 function tableButton(btn: HTMLElement): boolean {
   const b = btn.dataset['btn'];
-  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tdrop', 'tlock', 'tready', 'tstart', 'tstage', 'tagain', 'tresclose', 'tresopen'].includes(b)) return false;
+  if (!b || !b.startsWith('t') || !['tfocus', 'tcarry', 'tdrop', 'tlock', 'tready', 'tstart', 'tstage', 'tagain', 'tagainjoin', 'tresclose', 'tresopen'].includes(b)) return false;
   if (b === 'tagain') { NET?.sendMsg({ t: 'table', op: 'again' }); return true; }
+  if (b === 'tagainjoin') {
+    if (tableAgainRoom) location.search = `?ws=1&room=${encodeURIComponent(tableAgainRoom.room)}&mode=${encodeURIComponent(tableAgainRoom.mode)}`;
+    return true;
+  }
   if (b === 'tresclose') { if (h?.state) tbl.shutResults(h.state); render(); return true; }
   if (b === 'tresopen') { tbl.openResults(); render(); return true; }
   if (b === 'tstage') { if (h?.state) tbl.openStage(h.state); render(); return true; }

@@ -207,7 +207,7 @@ export function resultsHtml(s: GameState, me: Seat, again: Again | null): string
       <span class="mpresby">${by(p)}</span></li>`;
   const title = won ? (won.seat === me ? 'You win!' : `${esc(won.name)} wins`) : 'A draw';
   const join = again
-    ? `<a class="btn primary" href="/?ws=1&room=${encodeURIComponent(again.room)}&mode=${encodeURIComponent(again.mode)}" data-btn="tagainjoin">Join ${esc(again.by)}'s rematch room</a>`
+    ? `<button class="btn primary" data-btn="tagainjoin">Join ${esc(again.by)}'s rematch room</button>`
     : '<button class="btn primary" data-btn="tagain">Rematch: open a room for this table</button>';
   return `<div class="mpresults" role="dialog" aria-label="Results">
     <div class="mpresbox">
