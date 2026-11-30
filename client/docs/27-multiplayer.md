@@ -720,3 +720,19 @@ The design went through a canvas the owner approved the same day (the Artifact "
   room's settings and settled elements, dealt at once (`rooms.ts settleReservation`), so the duel is the
   one it always was, a match included. Three or four: a table.
 
+## 16. Who is fighting, and whose cards are whose
+
+Owner, 2026-11-30, after a playtest: "it's very hard to track who's combat it is, who's units are who's and
+what's going on." The design canvas "Battle clarity" offered three frames; the owner picked the owner
+marking (C, "but only have it show the name when hovered") and asked for the rest "as it is, but keep it
+simple" to judge on staging. Everything keys to each player's seat colour, `--rgn0..3`
+(`ui/battleclarity.ts`, `styles/board/51-battle-clarity.css`):
+
+- **Whose card.** At a table every unit and stack item glows in its controller's colour. Hovered, its zoom
+  wears the same glow and a tab with the controller's name. A duel is unchanged.
+- **The battle bar** over the board: whose region is being fought in, who invades it, which regions come
+  next this turn, and every player's life (yours ringed; players not in this battle dimmed).
+- **The moment between battles**: when a battle moves to a new region, about two seconds of the table from
+  above, the defender lit, an arrow from each invader, and one line ("Cy's region · Bo and you invade").
+  A click ends it. It shows only for a battle that reaches your screen.
+

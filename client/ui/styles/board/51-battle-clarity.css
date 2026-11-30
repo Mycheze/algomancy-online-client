@@ -1,0 +1,75 @@
+/* Spec 27 §16 (ui/battleclarity.ts): who is fighting, and whose cards are whose,
+   at a table of three or more. Each player's seat colour is --rgn0..3. */
+/* a unit or a stack item glows in its controller's colour (the seat colours,
+   --rgn0..3); its zoom names them. The colour is set on the card here, by seat. */
+#app [data-own="0"], #cardzoom [data-own="0"] { --own: var(--rgn0); }
+#app [data-own="1"], #cardzoom [data-own="1"] { --own: var(--rgn1); }
+#app [data-own="2"], #cardzoom [data-own="2"] { --own: var(--rgn2); }
+#app [data-own="3"], #cardzoom [data-own="3"] { --own: var(--rgn3); }
+#app .card[data-own], #app .stackcard[data-own], #cardzoom [data-own] {
+  filter: drop-shadow(0 0 1px var(--own)) drop-shadow(0 0 7px color-mix(in srgb, var(--own) 70%, transparent));
+}
+/* the zoomed copy names its owner in a tab on its top edge */
+.bcowntab {
+  position: absolute; left: 50%; top: 0; transform: translate(-50%, -100%); z-index: 4; white-space: nowrap;
+  padding: 3px 12px; border-radius: 8px 8px 0 0; background: var(--own); color: var(--color-text-on-accent);
+  font-size: var(--text-14); font-weight: 800;
+}
+
+/* the battle bar over the board */
+.bcbar {
+  display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; padding: var(--space-3) var(--space-5);
+  background: var(--color-surface-sunken); border-bottom: 1px solid var(--color-border);
+}
+.bcfight, .bcnext { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.bcvs, .bcnext { color: var(--color-text-muted); font-size: var(--text-13); }
+.bcchip {
+  display: inline-flex; align-items: center; height: 30px; padding: 0 var(--space-5); border-radius: var(--radius-pill);
+  border: 2px solid var(--own); background: color-mix(in srgb, var(--own) 16%, var(--color-surface-sunken));
+  color: var(--color-text); font-size: var(--text-14); font-weight: 700;
+}
+.bcchip.def { border-width: 3px; }
+.bcchip.nx { height: 24px; font-size: var(--text-12); font-weight: 600; }
+.bclives { display: flex; align-items: center; gap: var(--space-4); margin-left: auto; }
+.bclife { display: inline-flex; align-items: center; gap: var(--space-3); padding: 2px var(--space-4) 2px 2px; border-radius: var(--radius-pill); border: 2px solid transparent; }
+.bclife.me { border-color: var(--own); }
+.bclife.away { opacity: .45; }
+.bclife b { font-size: var(--text-16); }
+.bcav {
+  width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--own);
+  background: color-mix(in srgb, var(--own) 25%, var(--color-surface-sunken));
+  display: inline-flex; align-items: center; justify-content: center; font-size: var(--text-12); font-weight: 800;
+}
+
+/* the moment a new region's battle starts */
+.bcmoment {
+  position: fixed; inset: 0; z-index: var(--z-modal); display: flex; align-items: center; justify-content: center;
+  gap: var(--space-9); background: var(--color-scrim-strong); animation: bcin .2s ease both; cursor: pointer;
+}
+.bcmoment.leaving { animation: bcout .25s ease both; }
+html.touch .bcmoment button:not(:where(.ui-icon-button, .ui-button--link, .linkbtn)) { min-height: 36px; }
+.bcmap { position: relative; width: min(46vh, 420px); aspect-ratio: 1; }
+.bcmap::before {
+  content: ''; position: absolute; inset: 22%; border-radius: 50%;
+  background: var(--color-surface); border: 2px solid var(--color-border);
+}
+.bcmap svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bcarrow { stroke: var(--own); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: bcdraw .6s ease forwards; }
+.bcseat { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+.bcseat .bcav { width: 54px; height: 54px; font-size: var(--text-22); transition: all .3s; }
+.bcseat.def .bcav { width: 76px; height: 76px; border-width: 4px; box-shadow: 0 0 26px var(--own); }
+.bcseat.inv .bcav { box-shadow: 0 0 16px var(--own); }
+.bcseat.off, .bcseat.out { opacity: .35; }
+.bcname { font-weight: 700; font-size: var(--text-14); }
+.bcwords { display: flex; flex-direction: column; gap: var(--space-4); max-width: 420px; }
+.bcstep { font-size: var(--text-13); letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-muted); }
+.bcregion { font-family: var(--font-brand); font-size: 34px; line-height: 1.15; color: var(--own); }
+.bcinv { font-size: var(--text-22); }
+.bcinv b { color: var(--own); }
+@keyframes bcin { from { opacity: 0; } to { opacity: 1; } }
+@keyframes bcout { from { opacity: 1; } to { opacity: 0; } }
+@keyframes bcdraw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .bcmoment, .bcmoment.leaving, .bcarrow { animation: none; stroke-dashoffset: 0; }
+}
+@media (max-width: 760px) { .bcmoment { flex-direction: column; gap: var(--space-6); } }
