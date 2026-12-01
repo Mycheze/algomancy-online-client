@@ -134,6 +134,12 @@ export interface Flash {
    * held off the board.
    */
   life?: LifeResult[];
+  /**
+   * CR 703.7: the item was pushed, then something went on above it and resolved
+   * first — a deployment play under its own play trigger. Until this reading it
+   * is shown waiting, as the same play is in battle; see `waitBeneath`.
+   */
+  resolvesAt?: number;
 }
 
 /** one seat's life moving as part of a beat's resolution */
@@ -589,7 +595,58 @@ export function queueFlashes(
     // group with no same-source run this is STAGGER_MS × its length, as it was)
     at += off + STAGGER_MS;
   }
+  waitBeneath(out.slice(existing.length), events);
   return out;
+}
+
+/** where an item's resolution is in the batch: its `resolved` heading, or for a
+ * unit (which has none) the `spawned` of its own card; Infinity when the batch
+ * does not resolve it */
+function resolutionIndex(events: readonly EngineEvent[], item: StackItem, from: number): number {
+  const heading = events.findIndex(e => e.type === 'resolved' && e.data?.['id'] === item.id);
+  if (heading >= 0) return heading;
+  if (item.kind === 'unit' || item.kind === 'spellUnit' || item.kind === 'ambush') {
+    for (let i = from + 1; i < events.length; i++) {
+      const e = events[i]!;
+      if (e.type === 'spawned' && e.data?.['card'] === item.card && e.data?.['seat'] === item.controller) return i;
+    }
+  }
+  return Infinity;
+}
+
+/**
+ * CR 703.7: a deployment stack resolves top first, exactly as the battle stack
+ * does, so an item that something pushed above it outlasts that item on the
+ * strip: it waits (`resolvesAt`) until everything above has left, then resolves,
+ * and its results land then. Everything the batch pushes after that resolution
+ * moves back with it. Timing only: arrivals and grouping are untouched.
+ */
+function waitBeneath(added: Flash[], events: readonly EngineEvent[]): void {
+  const pushedAt = new Map<number, number>();
+  events.forEach((e, i) => {
+    const id = e.type === 'stackFlash' ? (e.data?.['item'] as StackItem | undefined)?.id : undefined;
+    if (typeof id === 'number' && !pushedAt.has(id)) pushedAt.set(id, i);
+  });
+  const timed = added.flatMap(f => {
+    const push = pushedAt.get(f.item.id);
+    return push === undefined ? [] : [{ f, push, res: resolutionIndex(events, f.item, push) }];
+  }).sort((a, b) => a.res - b.res);
+  for (const t of timed) {
+    if (t.res === Infinity) continue;
+    const above = timed.filter(u => u.push > t.push && u.res < t.res);
+    if (!above.length) continue;
+    const clear = Math.max(...above.map(u => u.f.until));
+    t.f.resolvesAt = clear;
+    const delta = clear + STAGGER_MS - t.f.until;
+    if (delta <= 0) continue;
+    t.f.until += delta;
+    for (const u of timed) {
+      if (u.push <= t.res) continue;
+      u.f.at += delta;
+      u.f.until += delta;
+      if (u.f.resolvesAt !== undefined) u.f.resolvesAt += delta;
+    }
+  }
 }
 
 /** the flashes on the visual stack at `now` */
@@ -655,7 +712,11 @@ export interface StackRow {
   fizzled: boolean;
   /** CR 704.6: the beat was reconstructed from `seen`, so the card itself is
    * really travelling. See `Flash.detached` and `censusFlashes`. */
-  detached: boolean;  /** a beat's arrival time (`Flash.at`). The strip is rebuilt on every paint,
+  detached: boolean;
+  /** CR 703.7: a beat whose item is still beneath one pushed above it
+   * (`Flash.resolvesAt`) — shown waiting, not resolved */
+  waiting?: boolean;
+  /** a beat's arrival time (`Flash.at`). The strip is rebuilt on every paint,
    * so its arrival animation is drawn with a negative delay of `now - at` —
    * a repaint carries on where the animation was instead of starting it again
    * (2026-10-03 rig: three to six paints per click, each one a fresh drop-in). */
@@ -688,7 +749,7 @@ export type RowState = 'resolving' | 'answered' | 'fizzled' | 'resolved' | 'wait
 
 export function rowState(row: StackRow): RowState {
   if (row.resolving) return 'resolving';
-  if (!row.flashing) return 'waiting';
+  if (!row.flashing || row.waiting) return 'waiting';
   if (row.item.negated) return 'answered';
   if (row.fizzled) return 'fizzled';
   return 'resolved';
@@ -734,6 +795,7 @@ export function stackRows(
     rows.push({
       item: f.item, flashing: true, top: false, resolving: false,
       fizzled: !!f.fizzled, detached: !!f.detached,
+      ...(f.resolvesAt !== undefined && now < f.resolvesAt ? { waiting: true } : {}),
       at: f.at,
     });
   }

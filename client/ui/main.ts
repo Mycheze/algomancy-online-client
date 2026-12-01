@@ -7411,7 +7411,7 @@ function stackBoardHtml(): string {
         ? '<div class="stackbolt pending">resolving…</div>'
         // CR D6.12: the state word IS the chip. It cannot disagree with the tag
         // above or the caption below, because all three read `rowState`.
-        : i === last && r.flashing
+        : i === last && r.flashing && st !== 'waiting'
           // a negation reads "fizzled" too (owner, 2026-09-30 — flash.ts VERB)
           ? `<div class="stackbolt ${st}">${st === 'answered' ? 'fizzled' : st}</div>`
           : ''}
