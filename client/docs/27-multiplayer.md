@@ -692,6 +692,13 @@ each page's own socket, and with tables of one browser and bots:
   moment's arrow could pass under the table disc; avatars of players sharing an initial (every
   "Bot …") were all "B"; a player knocked out while intents were open was told "Intent declared", and
   one knocked out mid-battle "Waiting for Cy…" — both now "You are out".
+- **The hunt, whole games in real browsers through the ready-up room:** four players Competitive draft
+  and three Casual draft to the end, and Rematch offered to every seat; three Casual with the moment
+  checked at every region battle; three- and four-seat tables with bots at the six tablet sizes.
+  Every WebSocket message each seat received, frames included, scanned for other seats' hands, any
+  deck, undeclared intents, pending formations and the seed: nothing. No page errors. Not re-run this
+  round: constructed through the room, each element method live (server test 1720 covers them), a
+  real iPad.
 - **"Booted" after a knockout, still not reproduced.** Tried, three people through the ready-up room
   and one with bots: conceded in planning, in deployment, with intents open and mid-battle; the host
   knocked out mid-battle; a reload after; the same seat at phone size; offline with the socket closed

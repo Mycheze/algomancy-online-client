@@ -53,6 +53,10 @@ test('spec 27 §16: a battle fought without you is played back to you, every reg
         for (const f of m.frames) {
           f.view.players.forEach((p, i) => { if (i !== me) assert.ok(p.hand.every(c => c === HIDDEN_CARD), 'no other hand'); });
           assert.ok(f.events.some(e => e.msg), 'a frame tells what happened');
+          // nobody else's formation still being set, nor their undeclared intents (CR 905.2)
+          assert.ok(Object.keys(f.view.battle?.pendingCols ?? {}).every(k => Number(k) === me), 'no other pending formation');
+          assert.ok((f.view.intents ?? []).every((p, i) => i === me || !p || (p as { hidden?: boolean }).hidden || p.sends.length === 0),
+            'no other intent');
         }
         const regions = new Set(m.frames.filter(f => f.view.battle).map(f => f.view.battle!.region));
         regionsSeen += regions.size;
