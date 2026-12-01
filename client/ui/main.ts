@@ -19,8 +19,8 @@ import {
   actionNeedsMenu, activatableUnits, activationBadge, activationNeedsConfirm,
   assignSplitStep, assignSplitStepper, assignSplitSubmit, autoHasteDone,
   blockPlanIssue, boardMenuEntries, cacheBlockReason, cardClasses, castableTokens, handBlockLine, handBlockReason,
-  counterAmountIndex, counterPickIndex, counterPickValue, counterStepper,
-  counterStepperCount,
+  counterAmountIndex, counterPickIndex, counterPickValue, counterPoolLine, counterStepper,
+  counterStepperCount, counterStopClass,
   dismissSeenCard, dismissSeenHand,
   erasedPileView, growCardLedger, handOfferBadge, handOffers,
   linkCardNames, modHostCount, modHostPhrase,
@@ -2652,6 +2652,8 @@ function counterStepperHtml(dec: Decision): string {
     `<button data-btn="${act}" title="${esc(title)}"${on ? '' : ' disabled'}>${txt}</button>`;
   // the 'amount' shape has no unit to click (the effect already fixed it), so
   // it needs a confirm of its own; the 'pick' shape's confirm IS the unit
+  // a pick sizes ONE unit; X can reach every unit's counters, a click each
+  const pool = counterPoolLine(dec);
   const take = v.mode === 'amount' && counterAmountIndex(dec, v.count) >= 0
     ? ` ${btn('ctrtake', `Take ${v.count}`, true, 'answer with this many')}` : '';
   // styled inline: ui/style.css belongs to another change in flight, and the
@@ -2660,7 +2662,8 @@ function counterStepperHtml(dec: Decision): string {
     v.hint ? `<span style="color:var(--dim)">${esc(v.hint)}</span> ` : ''}${
     btn('ctrdown', '−', v.canDown, 'one fewer')}<b style="min-width:1.2em;text-align:center">${v.count}</b>${
     btn('ctrup', '+', v.canUp, 'one more')}${
-    btn('ctrall', `All (${v.max})`, v.canAll, 'set the count to the most this can take — it does NOT submit')}${take}</span>`;
+    btn('ctrall', `All (${v.max})`, v.canAll, 'set the count to the most this can take — it does NOT submit')}${take}${
+    v.mode === 'pick' ? ` <span style="color:var(--dim)">per unit${pool ? ` · ${esc(pool)}` : ''}</span>` : ''}</span>`;
 }
 
 /* CT-34/CR D7.2e — the CR 608.6a elective damage-split ticker.
@@ -6333,7 +6336,7 @@ function decisionBarHtml(dec: Decision, err: string): string {
      */
     // report #206: and "No targets" — the stop of an up-to-N slot with nothing
     // picked yet — is an ordinary button too (inspect.ts declineButtonClass)
-    const declines = ramp ? '' : split.decline.map(i => optBtn(i, declineButtonClass(dec.options[i]!))).join(' ');
+    const declines = ramp ? '' : split.decline.map(i => optBtn(i, counterStopClass(dec, dec.options[i]!))).join(' ');
     // CR D2.8/BL-30: the misclick question stands in front of the pick it is
     // about — same bar, so the board underneath is untouched and the target
     // highlights are still there to look at while you answer.
