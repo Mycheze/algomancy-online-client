@@ -2737,7 +2737,7 @@
     "examples": [
       {
         "text": "Discharge with allies holding 8, 2, 8 and 1 counters: each ally shows a dial, and X can be set to any total up to 19 before paying.",
-        "test": "1628-discharge-counter-pool.test.ts::CT-580 #442: X reaches every counter — dials, the die, the unit itself — and Pay sends one answer"
+        "test": "1628-discharge-counter-pool.test.ts::CT-580 #442 #443: X reaches every counter — dials, the die, the unit itself — and Pay sends one answer"
       },
       {
         "text": "Soul Reaver removes counters only from itself: one dial, on Soul Reaver, and Pay stays off at 0.",

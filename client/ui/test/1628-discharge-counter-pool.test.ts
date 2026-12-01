@@ -55,7 +55,7 @@ test('CT-580 #442: every ally wears a dial at 0, and the bar pays X, not a stop'
   assert.doesNotMatch(html, /data-btn="ctrall"/, 'the old next-click dial is gone');
 });
 
-test('CT-580 #442: X reaches every counter — dials, the die, the unit itself — and Pay sends one answer', () => {
+test('CT-580 #442 #443: X reaches every counter — dials, the die, the unit itself — and Pay sends one answer', () => {
   const { h, A, allies } = discharge(16281);
   ui.join(h.state, A, []);
   ui.click({ btn: 'ctrtog', id: allies[0]! });             // the die: all 8

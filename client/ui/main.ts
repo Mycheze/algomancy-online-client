@@ -3358,9 +3358,9 @@ function ctrBoxHtml(u: Entity, p: number, t: number): string {
   const n = v.counts[i]!, cap = v.caps[i]!;
   const after = afterRemoval(p, t, u.damage, n);
   return `<div class="ctrbox${n ? ' on' : ''}">
-    <button data-btn="ctrsub" data-id="${u.id}" aria-label="one fewer"${n ? '' : ' disabled'}>−</button>
+    <button data-btn="ctrsub" data-id="${u.id}" aria-label="one fewer counter off ${esc(faceOf(u))}"${n ? '' : ' disabled'}>−</button>
     <button data-btn="ctrtog" data-id="${u.id}" class="ctrdie" title="${n} of ${cap} counters come off — tap for ${n >= cap ? 'none' : 'all'}">${dieHtml(n)}<small>of ${cap}</small></button>
-    <button data-btn="ctradd" data-id="${u.id}" aria-label="one more"${n < cap ? '' : ' disabled'}>+</button>
+    <button data-btn="ctradd" data-id="${u.id}" aria-label="one more counter off ${esc(faceOf(u))}"${n < cap ? '' : ' disabled'}>+</button>
     ${n ? `<div class="ctrafter${after.dies ? ' dies' : ''}">→ ${after.p}/${after.t}${after.dies ? ' · dies' : ''}</div>` : ''}
   </div>`;
 }
@@ -6382,7 +6382,7 @@ function decisionBarHtml(dec: Decision, err: string): string {
     // CT-181: an imposed cost says what it is (ui/boardpick.ts imposedCost)
     const asked0 = imposedCost(dec, h.state)?.prompt ?? dec.prompt;
     // the dials say what to do; the engine's click instruction is for the old menu
-    const asked = ctrSplit.active ? asked0.replace(/ — click a unit to take counters off it$/, '') : asked0;
+    const asked = ctrSplit.active ? asked0.replace(/ — \w+ a unit to take counters off it$/, '') : asked0;
     return `<div class="promptbar pending"><span class="who">${who}:</span>
         ${barMsg(iconizeText(asked) + (ctrSplit.active ? '' : boardHint))}
         ${stepperHtml}
