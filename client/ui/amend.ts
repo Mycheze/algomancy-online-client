@@ -35,6 +35,9 @@ export interface ProposalView {
   takeBack?: boolean;
   /** ms left to answer, when it was sent */
   left: number;
+  /** spec 27, a table: who has still to agree, and that you already have */
+  waitingOn?: string[];
+  agreed?: boolean;
 }
 /** what every push of a room that takes fixes carries (server/rooms.ts fixInfo) */
 export interface FixInfo { proposal?: ProposalView; cooldown?: number }
@@ -51,7 +54,7 @@ export interface AmendCtx {
   /** put a message on the wire */
   send(msg: ClientMsg): void;
   /** the board this seat is looking at, or null when there is no game */
-  view(): { state: GameState; seat: Seat; names: [string, string] } | null;
+  view(): { state: GameState; seat: Seat; names: readonly string[] } | null;
   /** the dialog opened or closed — main.ts holds the standing auto-pass */
   openChanged(open: boolean): void;
   /** the proposal appeared or went — main.ts re-plans its auto-pass */
@@ -63,8 +66,8 @@ export interface AmendCtx {
 
 type Kind = 'life' | 'drawCards' | 'move' | 'unit' | 'rewind';
 const KINDS: readonly [Kind, string, string][] = [
-  ['life', 'Life', "set either player's life total"],
-  ['drawCards', 'Draw', 'either player draws cards'],
+  ['life', 'Life', "set a player's life total"],
+  ['drawCards', 'Draw', 'a player draws cards'],
   ['move', 'Move a card', 'one of your cards between hand, bin, cache and the deck'],
   ['unit', 'Unit off the board', 'take a unit off the board, quietly'],
   ['rewind', 'Rewind', 'go back to before a recent action, or to the start of a step'],
@@ -131,6 +134,15 @@ function showToast(msg: string): void {
 
 const nameOf = (p: Seat): string => ctx?.view()?.names[p] ?? `Player ${p + 1}`;
 
+/** spec 27: at a table a fix needs every other living player, not one opponent */
+const atTable = (): boolean => (ctx?.view()?.state.players.length ?? 2) > 2;
+/** who has to agree, in words: the opponent's name, or "everyone else" at a table */
+function agreeers(): string {
+  const v = ctx?.view();
+  if (!v) return 'your opponent';
+  return atTable() ? 'everyone else' : nameOf((v.seat === 0 ? 1 : 0) as Seat);
+}
+
 /** your own cards a move may name, as `zone:index` → label */
 function myCards(): [string, string][] {
   const v = ctx?.view();
@@ -158,8 +170,12 @@ const option = (value: string, label: string, picked: string): string =>
 function seatSelect(field: string, picked: Seat): string {
   const v = ctx?.view();
   const me = v?.seat ?? 0;
-  const them = (me === 0 ? 1 : 0) as Seat;
-  return `<select data-amendfield="${field}" aria-label="${field === 'drawTarget' ? 'Who draws' : 'Whose life total'}">${option(String(me), `${nameOf(me)} (you)`, String(picked))}${option(String(them), nameOf(them), String(picked))}</select>`;
+  const seats = (v?.state.players ?? [{}, {}]).map((p, i) => ({ i: i as Seat, out: !!(p as { out?: boolean }).out }))
+    .filter(x => !x.out || x.i === me);
+  // you first, then everyone else at the table in seat order
+  const order = [...seats.filter(x => x.i === me), ...seats.filter(x => x.i !== me)];
+  return `<select data-amendfield="${field}" aria-label="${field === 'drawTarget' ? 'Who draws' : 'Whose life total'}">${order.map(x =>
+    option(String(x.i), x.i === me ? `${nameOf(x.i)} (you)` : nameOf(x.i), String(picked))).join('')}</select>`;
 }
 
 function fieldsHtml(): string {
@@ -182,7 +198,7 @@ function fieldsHtml(): string {
     if (moveTo === from) moveTo = (DESTS.find(([d]) => d !== from)![0]);
     return `<div class="amendrow"><select data-amendfield="moveCard" aria-label="Card to move">${cards.map(([k, l]) => option(k, l, moveCard)).join('')}</select>
       <span>to</span><select data-amendfield="moveTo" aria-label="Where it goes">${DESTS.filter(([d]) => d !== from).map(([d, l]) => option(d, l, moveTo)).join('')}</select></div>
-      <div class="hint">Your opponent sees which card it is.</div>`;
+      <div class="hint">${atTable() ? "Everyone at the table sees" : "Your opponent sees"} which card it is.</div>`;
   }
   if (kind === 'unit') {
     const list = units();
@@ -240,11 +256,11 @@ const complete = (): boolean => (takeBack || reason.trim().length >= 3)
 
 function dialogHtml(): string {
   const v = ctx?.view();
-  const them = v ? nameOf((v.seat === 0 ? 1 : 0) as Seat) : 'your opponent';
+  const them = v ? agreeers() : 'your opponent';
   const cool = info?.cooldown ? Math.ceil(info.cooldown / 1000) : 0;
   return `<div class="amendscrim" id="amendscrim"><div class="overlaybox amendbox" role="dialog" aria-label="Propose a fix">
     <h3>🛠 Propose a fix <span class="betatag">beta</span></h3>
-    <div class="hint">For when the game got something wrong, or to take something back. ${esc(them)} has to agree. The fix is shown in the log and filed as a bug report, or as a take-back when you tick the box.</div>
+    <div class="hint">For when the game got something wrong, or to take something back. ${atTable() ? 'Everyone else at the table has' : `${esc(them)} has`} to agree. The fix is shown in the log and filed as a bug report, or as a take-back when you tick the box.</div>
     <div class="reportfield">
       <div class="reportlabel">The fix</div>
       <div class="reportchoices" role="radiogroup">${KINDS.map(([k, label, why]) => {
@@ -274,9 +290,14 @@ function barHtml(): string {
   const v = ctx?.view();
   if (!p || !v) return '';
   const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  const waiting = p.waitingOn?.length ? p.waitingOn.join(', ') : agreeers();
   if (p.seat === v.seat) {
-    return `<div class="amendbar mine" role="status">🛠 Waiting for ${esc(nameOf((v.seat === 0 ? 1 : 0) as Seat))} to agree: <b>${esc(p.what)}</b>
+    return `<div class="amendbar mine" role="status">🛠 Waiting for ${esc(waiting)} to agree: <b>${esc(p.what)}</b>
       <span class="amendleft">${left}s</span> <button data-amend="cancel">Withdraw</button></div>`;
+  }
+  if (p.agreed) {
+    return `<div class="amendbar mine" role="status">🛠 You agreed to ${esc(nameOf(p.seat))}'s fix: <b>${esc(p.what)}</b>.
+      Waiting for ${esc(waiting)}. <span class="amendleft">${left}s</span></div>`;
   }
   return `<div class="amendbar" role="alertdialog" aria-label="A fix is proposed">🛠 <b>${esc(nameOf(p.seat))} proposes a fix:</b> ${esc(p.what)}.
     <span class="amendwhy">${p.takeBack ? `Not a bug, just taking it back${p.reason ? `: ${esc(p.reason)}` : '.'}` : `Why: ${esc(p.reason)}`}</span> <span class="amendleft">${left}s</span>
@@ -398,7 +419,8 @@ export function setFixInfo(next: FixInfo | null, how?: string): void {
     takeBack = false;
   }
   if (had && !next?.proposal) {
-    if (how === 'declined' && mine) showToast(`${nameOf((v!.seat === 0 ? 1 : 0) as Seat)} declined your fix`);
+    if (how === 'declined' && mine) showToast(atTable() ? 'your fix was declined' : `${nameOf((v!.seat === 0 ? 1 : 0) as Seat)} declined your fix`);
+    else if (how === 'declined') showToast(`${nameOf(had.seat)}'s fix was declined`);
     else if (how === 'expired') showToast('the proposed fix ran out of time');
     else if (how === 'cancelled' && !mine) showToast(`${nameOf(had.seat)} withdrew the fix`);
     else if (how === 'applied') showToast('fix applied');

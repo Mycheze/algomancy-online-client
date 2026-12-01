@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GameState, Seat } from '../../engine/src/types.ts';
-import { battleBarHtml, momentHtml, ownerAttrs } from '../battleclarity.ts';
+import { avatarMarks, battleBarHtml, momentHtml, ownerAttrs } from '../battleclarity.ts';
 
 const table = (o: Partial<GameState> = {}): GameState => ({
   turn: 3, phase: 'battle',
@@ -28,7 +28,9 @@ test('spec 27 §16: the battle bar names the defender, the invaders, what comes 
   const html = battleBarHtml(table(), 0 as Seat);
   assert.match(html, /data-own="2"[^>]*>Cy&#39;s region/);
   assert.match(html, /invaded by[\s\S]*data-own="1"[^>]*>Bo[\s\S]*data-own="0"[^>]*>You/);
-  assert.match(html, /then[\s\S]*data-own="0"[^>]*>yours/, 'your region comes next');
+  assert.match(html, /then[\s\S]*data-own="0"[^>]*>your region/, 'your region comes next');
+  // the next region is named as a region, never as a player (it read "invaded by Bo then Bo")
+  assert.match(battleBarHtml(table({ battleQueue: [2, 1] }), 0 as Seat), /then[\s\S]*data-own="1"[^>]*>Bo&#39;s</);
   assert.equal((html.match(/class="bclife/g) ?? []).length, 4);
   assert.match(html, /class="bclife away" data-own="3"/, 'Dee is not in this battle');
   assert.match(html, /class="bclife me" data-own="0"[\s\S]*?<b>18<\/b>/, 'your own life is on the bar');
@@ -46,4 +48,12 @@ test('spec 27 §16: the moment lights the defender and draws one arrow per invad
   assert.match(html, /Bo<\/b> and <b data-own="0"[^>]*>you<\/b> invade/);
   assert.match(html, /1 more after this/);
   assert.match(momentHtml(table({ battleQueue: [2] }), 0 as Seat), /Last battle this turn/);
+});
+
+test('spec 27 §16: avatars that share an initial are told apart', () => {
+  assert.deepEqual(avatarMarks(['Ana', 'Bo', 'Cy']), ['A', 'B', 'C']);
+  assert.deepEqual(avatarMarks(['Ana', 'Bot Ash', 'Bot Brine', 'Bot Cinder']), ['A', 'BA', 'BB', 'BC']);
+  assert.deepEqual(avatarMarks(['Bo', 'Ben', 'Cy']), ['BO', 'BE', 'C']);
+  const marks = avatarMarks(['Sam', 'Sam', 'Sue']);
+  assert.equal(new Set(marks.slice(1)).size, 2, 'Sue is not mistaken for a Sam');
 });

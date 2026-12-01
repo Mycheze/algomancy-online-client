@@ -52,7 +52,7 @@
  * board under a log written for a different one.
  */
 import type { Action, CardName, Element, EngineEvent, GameMode, GameRules, GameState, Seat } from '../engine/src/types.ts';
-import { apply, createGame, hiddenSegment, IllegalAction } from '../engine/src/apply.ts';
+import { apply, createGame, createTable, hiddenSegment, IllegalAction } from '../engine/src/apply.ts';
 import type { DraftDeal } from '../engine/src/draftdeal.ts';
 import type { LessonDeal } from '../engine/src/lessondeal.ts';
 import { redactLog, spectatorView, viewFor } from '../server/view.ts';
@@ -65,9 +65,9 @@ export interface ReplayFile {
   seed: number;
   mode?: GameMode;
   els?: Element[];
-  names?: [string, string];
+  names?: readonly string[];
   actions: Action[];
-  decks?: [CardName[] | null, CardName[] | null];
+  decks?: readonly (CardName[] | null)[];
   scenario?: string;
   custom?: { deal?: unknown } | null;
   winner?: number | null;
@@ -77,6 +77,9 @@ export interface ReplayFile {
    * 2-3's chosen initiative. Part of the deal: without it game 2 replays under
    * the house rules with the ROLLED initiative, a different game. */
   rules?: GameRules;
+  /** spec 27: a multiplayer table (server/table.ts TableReplayFile), every seat's name in `names` */
+  table?: true;
+  sequential?: boolean;
 }
 
 type SegKey = ReturnType<typeof hiddenSegment>;
@@ -108,7 +111,7 @@ const CHECKPOINT = 25;
 
 export class ReplayServer {
   readonly file: ReplayFile;
-  readonly names: [string, string];
+  readonly names: [string, string];   // a table's has one name per seat (the protocol's Pair is the duel's shape)
   /** the seat whose view is served while `omniscient` is off */
   seat: Seat;
   /** both hands, the full log — what a live spectator gets */
@@ -141,13 +144,16 @@ export class ReplayServer {
   constructor(file: ReplayFile, seat: Seat, omniscient: boolean, dealt?: Dealt) {
     if (file.scenario) throw new Error('a scenario room cannot be replayed in the browser');
     this.file = file;
-    this.names = file.names ?? ['Player 1', 'Player 2'];
+    this.names = (file.names ?? ['Player 1', 'Player 2']) as [string, string];
     this.seat = seat;
     this.omniscient = omniscient;
     this.dealt = dealt;
     const r = dealt
       ? { state: structuredClone(dealt.state), events: dealt.events }
-      : createGame(
+      : file.table
+        ? createTable(file.seed, [...this.names], file.mode ?? 'shared', file.els,
+          file.mode === 'constructed' ? file.decks?.map(d => d ?? []) : undefined, undefined, file.sequential ? { sequential: true } : undefined)
+        : createGame(
         file.seed, this.names, file.mode ?? 'shared', file.els,
         decksOf(file), file.custom?.deal as DraftDeal | undefined, file.lesson, file.rules,
       );
@@ -301,7 +307,7 @@ export class ReplayServer {
       view: this.view(),
       log: this.log(),
       names: this.names,
-      peers: [true, true],
+      peers: this.names.map(() => true) as [boolean, boolean],
       watchers: 0,
     });
     this.onChange?.();

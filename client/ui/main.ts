@@ -125,7 +125,7 @@ import type {
   GameState, Phase, ResourceKind, Seat, StackItem, TargetRef,
 } from '../engine/src/types.ts';
 import * as tbl from './table.ts';
-import { battleBarHtml, markZoomOwner, noteBattle, ownerAttrs } from './battleclarity.ts';
+import { battleBarHtml, markZoomOwner, MOMENT_MS, noteBattle, ownerAttrs } from './battleclarity.ts';
 import * as acct from './account.ts';
 import { disputeAnswered, installReport, isReportOpen, openDispute, openReport, reportJustSent } from './report.ts';
 import { inboxListOpen, inboxUnread, installInbox, inviteOnArrival, onShareFriends, shareFriends } from './inbox.ts';
@@ -623,6 +623,7 @@ class NetBackend implements Backend {
     const back: QueuedUpdate = { t: 'update', view: this.state, legal: this.legal, events: [] };
     const steps = playbackSteps(back, lastPlayback.frames, lastPlayback.step, true);
     const gaps = playbackGaps(steps);
+    gaps.splice(0, gaps.length, ...momentHolds(steps, gaps));
     // back to the board before the step first, in the same instant as frame 1
     // (both gaps 0), so the first move is an arrival, not a card already there
     if (lastPlayback.before) {
@@ -914,9 +915,11 @@ class NetBackend implements Backend {
       if (m.frames?.length && m.view) {
         this.mineInFlight = false;
         this.serverPlayback = true;
-        const steps = playbackSteps(m, m.frames, m.step === 'haste' ? 'haste' : 'deploy', false);
+        const step = playbackStepOf(m.step);
+        const steps = playbackSteps(m, m.frames, step, false);
         this.paced = paceSequence(this.paced, steps, playbackGaps(steps), Date.now(), playbackStops(steps));
-        lastPlayback = { frames: m.frames, step: m.step === 'haste' ? 'haste' : 'deploy', turn: m.view.turn, before: this.state };
+        if (step === 'battle') this.paced = holdMoments(this.paced, steps);
+        lastPlayback = { frames: m.frames, step, turn: m.view.turn, before: this.state };
         this.pumpPace();
         return;
       }
@@ -1438,11 +1441,16 @@ let ui: UiState = freshUi();
  * their card leaves their hand, has its beat on the stack, lands in their
  * region. The end of turn that closes a deployment plays the same way.
  */
+/** which step a playback shows: a duel's closed hidden step, or (spec 27 §16) a
+ * table's battle that moved on without this seat */
+type PlaybackStep = 'haste' | 'deploy' | 'battle';
+const playbackStepOf = (step: string | undefined): PlaybackStep =>
+  (step === 'haste' || step === 'battle' ? step : 'deploy');
 interface Playback {
   /** which step closed */
-  step: 'haste' | 'deploy';
-  /** whose frame: the opponent's move, or the step's closing resolutions */
-  kind: 'opp' | 'tail';
+  step: PlaybackStep;
+  /** whose frame: the opponent's move, the step's closing resolutions, or a table's battle move */
+  kind: 'opp' | 'tail' | 'battle';
   /** 1-based, of `n` */
   i: number;
   n: number;
@@ -1455,7 +1463,7 @@ interface Playback {
 let playbackNow: Playback | null = null;
 /** the last playback, kept for "watch again" until the turn moves on */
 let lastPlayback: {
-  frames: PlaybackFrame[]; step: 'haste' | 'deploy'; turn: number;
+  frames: PlaybackFrame[]; step: PlaybackStep; turn: number;
   /** the board as it stood before the step closed — a "watch again" starts
    * there, or its first frame would be told against a board that already has it */
   before: GameState | null;
@@ -1464,7 +1472,7 @@ let lastPlayback: {
 /** A playback as pace-queue messages: one per frame (no legal actions, the
  * board is not the player's to touch), then `last` — the real update, or for
  * a "watch again" the board as it stood when the button was pressed. */
-function playbackSteps(last: QueuedUpdate, frames: PlaybackFrame[], step: 'haste' | 'deploy', replay: boolean): QueuedUpdate[] {
+function playbackSteps(last: QueuedUpdate, frames: PlaybackFrame[], step: PlaybackStep, replay: boolean): QueuedUpdate[] {
   const n = frames.length;
   return [
     ...frames.map((f, i): QueuedUpdate => ({
@@ -1482,6 +1490,30 @@ function playbackSteps(last: QueuedUpdate, frames: PlaybackFrame[], step: 'haste
  * through here. */
 function playbackGaps(steps: readonly QueuedUpdate[]): number[] {
   return playbackGapsOf(steps.map(m => flashBatches(m.events ?? [])));
+}
+
+/** the queued playback `steps` (the queue's tail), each step moved later by what `momentHolds`
+ *  adds before it and every step before it */
+function holdMoments(q: PaceQueue<QueuedUpdate>, steps: readonly QueuedUpdate[]): PaceQueue<QueuedUpdate> {
+  const base = playbackGaps(steps), held = momentHolds(steps, base);
+  const first = q.queue.length - steps.length;
+  let shift = 0;
+  return { ...q, queue: q.queue.map((p, i) => {
+    if (i < first) return p;
+    shift += held[i - first]! - base[i - first]!;
+    return shift ? { ...p, at: p.at + shift } : p;
+  }) };
+}
+
+/** spec 27 §16: in a table's battle playback, a frame that opens a new region's battle holds
+ *  long enough for that battle's moment (ui/battleclarity.ts) before the next one */
+function momentHolds(steps: readonly QueuedUpdate[], gaps: number[]): number[] {
+  const regionOf = (m: QueuedUpdate | undefined): number | undefined =>
+    (m?.playback?.kind === 'battle' && m.view?.phase === 'battle' ? m.view.battle?.region : undefined);
+  return gaps.map((g, i) => {
+    const opened = regionOf(steps[i - 1]);
+    return i > 0 && opened !== undefined && (i === 1 || regionOf(steps[i - 2]) !== opened) ? Math.max(g, MOMENT_MS + PACE_MS / 2) : g;
+  });
 }
 
 /** Report #198: where the playback waits for Space / Enter / Continue — the
@@ -6556,7 +6588,8 @@ function decisionBarHtml(dec: Decision, err: string): string {
  * and the way out. Text first — the board is doing the showing. */
 function playbackBarHtml(p: Playback): string {
   const opp = NET ? h.state.players[foe()]?.name ?? 'Your opponent' : 'Your opponent';
-  const what = p.kind === 'tail'
+  const what = p.step === 'battle' ? battlePlaybackTitle(h.state, NET?.seat ?? null)
+    : p.kind === 'tail'
     ? (p.step === 'deploy' ? 'End of turn' : 'End of the haste step')
     : `${opp}'s ${p.step === 'haste' ? 'haste step' : 'deployment'}`;
   // report #198: at a stop the part has played out and waits to be confirmed
@@ -6569,10 +6602,18 @@ function playbackBarHtml(p: Playback): string {
     ${btn}</div>`;
 }
 
+/** a table's battle playback, by whose region the frame shows */
+function battlePlaybackTitle(s: GameState, me: Seat | null): string {
+  const r = s.phase === 'battle' ? s.battle?.region : undefined;
+  const owner = r === undefined ? null : s.regions[r]?.owner ?? null;
+  if (owner === null || owner === undefined) return 'The battle';
+  return owner === me ? 'The battle in your region' : `The battle in ${s.players[owner]?.name ?? 'their'}'s region`;
+}
+
 /** ↺ the last playback, for as long as it is this turn's news */
 function watchAgainHtml(): string {
   if (!NET || !lastPlayback || playbackNow || lastPlayback.turn !== h.state.turn) return '';
-  const what = lastPlayback.step === 'haste' ? 'their haste step' : 'their deployment';
+  const what = lastPlayback.step === 'battle' ? 'the battle' : lastPlayback.step === 'haste' ? 'their haste step' : 'their deployment';
   return `<button data-btn="playagain" title="watch ${what} again">↺<span class="lbl"> watch again</span></button>`;
 }
 
@@ -6582,6 +6623,12 @@ function promptHtml(): string {
   if (playbackNow) return playbackBarHtml(playbackNow);
   const s = h.state;
   const err = uiError ? `<span style="color:var(--danger)"> ✗ ${esc(uiError)}</span>` : '';
+  // spec 27 §9: out of a game that goes on — they watch the rest from their seat, and nothing
+  // they were doing (a standing pass, an intent) is theirs to wait on any more
+  if (NET && tbl.isTableGame(s) && s.phase !== 'gameover' && s.players[NET.seat]?.out) {
+    return `<div class="promptbar"><span class="who">You are out${s.players[NET.seat]!.place ? ` · ${tbl.ordinal(s.players[NET.seat]!.place!)}` : ''}.</span>
+      <span style="color:var(--dim)">The game goes on; you can watch it to the end from here.</span>${cube.homeButtonHtml(NET.match?.cube?.event)}</div>`;
+  }
   // spec 27: the free-for-all attack declaration (CR 905.2)
   if (NET && tbl.isTableGame(s) && s.phase === 'battle' && s.intents) {
     const wait = tbl.deciding(s, NET.seat);
@@ -6612,11 +6659,6 @@ function promptHtml(): string {
   }
   // #324: a game lost on time is over too, though its state never says so —
   // its winner is the post-game payload's
-  // spec 27 §9: out of a game that goes on — they watch the rest from their seat
-  if (NET && tbl.isTableGame(s) && s.phase !== 'gameover' && s.players[NET.seat]?.out) {
-    return `<div class="promptbar"><span class="who">You are out${s.players[NET.seat]!.place ? ` · ${tbl.ordinal(s.players[NET.seat]!.place!)}` : ''}.</span>
-      <span style="color:var(--dim)">The game goes on; you can watch it to the end from here.</span>${cube.homeButtonHtml(NET.match?.cube?.event)}</div>`;
-  }
   if (gameIsOver()) {
     const winner = s.phase === 'gameover' ? s.winner : postGame?.winner ?? null;
     const won = winner === null ? null : s.players[winner]!.name;
@@ -8064,10 +8106,20 @@ function handDockTucked(): boolean {
  * label still opens it. A desktop keeps its dock: the owner tuned that frame
  * on a 768px laptop, and a mouse has the hover to peek with.
  */
+/** spec 27: a table battle is being fought that this seat has no part in */
+function notInBattle(): boolean {
+  const s = h.state, b = s.phase === 'battle' ? s.battle : null;
+  return !!NET && !!b?.attackers && tbl.isTableGame(s) && b.defender !== NET.seat && !b.attackers.includes(NET.seat);
+}
+
 function buildTucksHand(): boolean {
-  if (!touchSeen() || typeof innerHeight !== 'number' || innerHeight >= 820 || !NET) return false;
+  if (typeof innerHeight !== 'number' || !NET) return false;
   const s = h.state, b = s.phase === 'battle' ? s.battle : null;
   if (!b || s.decision) return false;
+  // spec 27: at a table, a battle you are not in gives you nothing to play (priority goes only to
+  // the players present, CR 903.6), so on a short screen the dock makes way for the fight
+  if (innerHeight < 900 && notInBattle()) return true;
+  if (!touchSeen() || innerHeight >= 820) return false;
   return declaringNow(NET.seat) || (b.step === 'blocks' && b.defender === NET.seat);
 }
 
@@ -8230,7 +8282,8 @@ function renderNow(): boolean {
       ${tableGame ? tbl.seatStripHtml(h.state, botSeat, topSeat, NET?.peers ?? [], tbl.onScreen(h.state, botSeat, topSeat, declaring)) : ''}
       ${declaring ? tbl.intentsBoardHtml(h.state, botSeat, u => unitHtml(u, { inert: true }), NET?.peers ?? [])
     : lboardHtml(topSeat, botSeat, tableGame ? tbl.opponentsInOrder(h.state, botSeat) : [])}
-      ${tableGame && NET && tbl.resultsOpen(h.state) ? tbl.resultsHtml(h.state, NET.seat, tableAgainRoom) : ''}
+      ${tableGame && NET && tbl.resultsOpen(h.state) ? tbl.resultsHtml(h.state, NET.seat, tableAgainRoom,
+        acct.currentUser() && !NET.spectating && !replayActive() ? pg.replayLink(NET.room) : null) : ''}
     </div>
     <!-- iPad, 2026-09-05: the "what to do next" bar — Pass, Confirm, every
          decision — sits at the BOTTOM of the table's column, its own grid row
@@ -8242,7 +8295,7 @@ function renderNow(): boolean {
       ${promptWithNotice()}
     </div>
     ${toolbarHtml({ canUndo, autoPref, bluffPref, fullPref })}
-    ${NET ? `<div class="handdock${handDockTucked() ? ' tucked' : ''}"><div class="zonelabel">${handLabel('Your hand', h.state.players[botSeat]!.hand.length)}${handDockTucked() ? ' — tucked away while you choose; <span class="mouseonly">hover</span><span class="touchonly">tap here</span> to look' : ''}</div>
+    ${NET ? `<div class="handdock${handDockTucked() ? ' tucked' : ''}"><div class="zonelabel">${handLabel('Your hand', h.state.players[botSeat]!.hand.length)}${handDockTucked() ? ` — tucked away ${notInBattle() ? 'during a battle you are not in' : 'while you choose'}; <span class="mouseonly">hover</span><span class="touchonly">tap here</span> to look` : ''}</div>
       <div class="zone" data-animzone="hand:${botSeat}">${handZoneHtml(botSeat)}</div></div>` : ''}
     ${lringHtml(botSeat)}
     ${stackBoardHtml()}
@@ -12924,7 +12977,8 @@ if (params.has('room') && params.get('room')!.trim()) {
     };
     // the seat you played; an admin did not play it and opens omniscient,
     // which is what they came for (Bena, 2026-09-23)
-    const seat: Seat = r.mySeat === 1 ? 1 : 0;
+    // (spec 27: a table's seat is any of its seats)
+    const seat: Seat = typeof r.mySeat === 'number' && r.mySeat > 0 ? r.mySeat : 0;
     if (meta.verdict === 'unreplayable') {
       // nothing to drive: the file never recorded its own deal. The bar says
       // so rather than the page simply failing to open.

@@ -29,7 +29,8 @@ const DEST_WORDS: Record<string, string> = {
   deckTop: 'the top of the deck', deckBottom: 'the bottom of the deck',
 };
 
-const isSeat = (s: unknown): s is Seat => s === 0 || s === 1;
+/** a seat of this game: 0 or 1 in a duel, any seat at a table (spec 27) */
+const isSeatOf = (st: GameState, s: unknown): s is Seat => typeof s === 'number' && Number.isInteger(s) && s >= 0 && s < Math.max(2, st.players.length);
 
 /** the cards a `move` may name: the proposer's own zone */
 function zoneOf(s: GameState, seat: Seat, from: string): readonly string[] {
@@ -50,15 +51,17 @@ export function amendProblem(s: GameState, seat: Seat, edit: AmendEdit): string 
   if (!edit || typeof edit !== 'object') return 'no fix given';
   switch (edit.kind) {
     case 'life': {
-      if (!isSeat(edit.target)) return 'whose life?';
+      if (!isSeatOf(s, edit.target)) return 'whose life?';
       const n = edit.life;
       if (typeof n !== 'number' || !Number.isInteger(n)) return 'life must be a whole number';
       if (n < 1 || n > AMEND_MAX_LIFE) return `life must be between 1 and ${AMEND_MAX_LIFE} — to end the game, concede`;
+      if (s.players[edit.target]!.out) return 'that player is out of the game';
       if (s.players[edit.target]!.life === n) return 'that is already the life total';
       return null;
     }
     case 'drawCards': {
-      if (!isSeat(edit.target)) return 'who draws?';
+      if (!isSeatOf(s, edit.target)) return 'who draws?';
+      if (s.players[edit.target]!.out) return 'that player is out of the game';
       const n = edit.n;
       if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > AMEND_MAX_DRAW) {
         return `draw between 1 and ${AMEND_MAX_DRAW} cards`;

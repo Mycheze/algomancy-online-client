@@ -9,7 +9,7 @@ import type {
   Action, ActivateVia, AmendEdit, ApplyResult, CardName, Decision, EffectPart, Element, EngineEvent, Entity,
   EntityId, FormationSpot, GameMode, GameRules, GameState, ResourceKind, Seat, StackItem, TargetRef,
 } from './types.ts';
-import { ACTIVATIONS_PER_TURN, E, GameEnded, IllegalAction, STACK_VIRUS_HOSTS, Suspended, hiddenSegment, nthUseKey, other, planningStep, type ChainRest, type CostOpts } from './engine.ts';
+import { ACTIVATIONS_PER_TURN, E, GameEnded, IllegalAction, PICKED, STACK_VIRUS_HOSTS, Suspended, hiddenSegment, nthUseKey, other, planningStep, type ChainRest, type CostOpts } from './engine.ts';
 import {
   affinityPips, ambushEffect, canonicalCardName, costAmount, effectByKey, getCard, graftCauseIndex, isAugment, isGraftable,
   registerSynthetic, requiresTargets, specForSlot, type AbilityCost, type ActivatedAbility, type CardDef,
@@ -846,6 +846,7 @@ function doConcede(e: E, seat: Seat): void {
   e.need(e.s.phase !== 'gameover', 'the game is already over');
   e.ev('info', `${e.pname(seat)} concedes.`, { seat });
   e.concede(seat);
+  e.closeStepsLeft();
 }
 
 function doDonePlanning(e: E, seat: Seat): void {
@@ -3431,6 +3432,12 @@ function doDecide(e: E, seat: Seat, choice: number | number[]): void {
   // CR D7.2a: `decisionValue` — an index for every kind but 'number', where the
   // answer IS the number and `options` is empty.
   sus.answers[sus.pendingKey] = decisionValue(e, dec, choice);
+  // …and, at a table, which option it was: the replay re-creates what the part made with ids one
+  // higher (E.resumeResolve), so a picked id can name nothing by then; the place in the list still
+  // does. A duel's state stays as its saved games recorded it (the 800 drift guard).
+  if (e.s.players.length > 2 && dec.kind !== 'number' && typeof choice === 'number') {
+    sus.answers[`${PICKED}${sus.pendingKey}`] = choice;
+  }
   const shown = e.resumeResolve(sus);
   // the rest of the cast chain this item heads (a {Burst} token's siblings),
   // handed back to the replay so a SECOND question from the same item keeps
@@ -3754,8 +3761,15 @@ function doSandboxAdvance(e: E, seat: Seat): void {
 
 /** Apply an agreed fix. */
 function doAmend(e: E, seat: Seat, by: Seat, edit: AmendEdit): void {
-  e.need(seat === 0 || seat === 1, 'no such seat');
-  e.need(by === other(seat), 'a fix is agreed by the other player');
+  if (e.s.players.length > 2) {
+    // spec 27: a table's fix is agreed by every other living player, the last of whom is `by`
+    // (server/table-fix.ts)
+    e.need(Number.isInteger(seat) && !!e.s.players[seat], 'no such seat');
+    e.need(by !== seat && !!e.s.players[by] && !e.s.players[by]!.out, 'a fix is agreed by the other players');
+  } else {
+    e.need(seat === 0 || seat === 1, 'no such seat');
+    e.need(by === other(seat), 'a fix is agreed by the other player');
+  }
   // the owner's timing: never while a question is open, for EITHER seat — the
   // answer re-runs a part from a snapshot the fix would not be in. The hidden
   // planning / haste / deploy steps were refused too at first, and the owner

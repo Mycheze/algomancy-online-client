@@ -611,7 +611,7 @@ function tableRowsHtml(rows: readonly TableRow[]): string {
       <td><b>${placeWord(r.place)}</b> of ${r.size}${r.outBy.length ? `<span class="pfdim"> · out to ${r.outBy.map(esc).join(' and ')}</span>` : ''}</td>
       <td>${r.players.map(p => `${p.you ? '<b>you</b>' : esc(p.name)} <span class="pfdim">${placeWord(p.place)}</span>`).join(', ')}</td>
       <td class="pfnum">${r.turns}</td>
-      <td class="pfdim">${shortDate(r.playedAt)}</td>
+      <td class="pfdim">${shortDate(r.playedAt)}${r.replay ? ` · <a href="?replay=${encodeURIComponent(r.code)}">watch</a>` : ''}</td>
     </tr>`).join('')}</tbody></table>`;
 }
 

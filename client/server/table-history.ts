@@ -10,9 +10,9 @@
  * table that had at least one signed-in player; read once at boot.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { GameMode } from '../engine/src/types.ts';
-import { tableHistoryFile } from './statepaths.ts';
+import { tableHistoryFile, tableReplaysDir } from './statepaths.ts';
 
 export interface TableSeatRow {
   name: string;
@@ -42,6 +42,8 @@ export interface TableRow {
   players: { name: string; place: number | null; you: boolean }[];
   /** the names of who knocked this account out, when it fell in a battle */
   outBy: string[];
+  /** the table was kept to be watched again (table.ts keepReplay) */
+  replay?: true;
 }
 
 let rows: TableRecord[] | null = null;
@@ -87,6 +89,7 @@ export function tablesFor(userId: string, limit = 25): { games: number; wins: nu
         players: r.seats.map((s, i) => ({ name: s.name, place: s.place, you: i === me }))
           .sort((a, z) => (a.place ?? 99) - (z.place ?? 99)),
         outBy: (r.seats[me]!.outBy ?? []).map(i => r.seats[i]?.name ?? '').filter(Boolean),
+        ...(existsSync(join(tableReplaysDir(), `${r.code}.json`)) ? { replay: true as const } : {}),
       };
     }),
   };

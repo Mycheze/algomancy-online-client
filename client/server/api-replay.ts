@@ -47,6 +47,8 @@ import { gamesDir } from './statepaths.ts';
 import { analyze, unreplayableReason, versionsOf, type RoomFile } from './replay-room.ts';
 import { engineVersion } from './engine-version.ts';
 import { CANT_TELL, cardsChangedSince, changedIn, stringsIn, type CardsChanged } from './card-history.ts';
+import { readTableReplay } from './table.ts';
+import { apply, createTable, IllegalAction } from '../engine/src/apply.ts';
 import type { Seat } from '../engine/src/types.ts';
 
 /** the 404 every refusal answers with — byte-identical to main.ts's own */
@@ -204,6 +206,33 @@ async function cardsChangedIn(raw: RoomFile, seen: Set<string>): Promise<CardsCh
 /** Testing seam: forget every cached verdict. Never called by the server. */
 export function resetReplayCache(): void { cache.clear(); }
 
+/**
+ * Spec 27: a finished multiplayer table, watched again from its kept file (table.ts keepReplay).
+ * The same rule as a duel's: its players and an admin, everyone else "no such game". A table
+ * records no fingerprints, so the best it can say is `unverified`, with where this engine first
+ * refuses a move, if it does.
+ */
+function tableReplay(res: ServerResponse, code: string, me: string, admin: boolean): true {
+  const file = readTableReplay(code);
+  if (!file) return notFound(res);
+  const seat = file.users.indexOf(me);
+  if (seat === -1 && !admin) return notFound(res);
+  let refusedAt: number | null = null;
+  try {
+    const decks = file.mode === 'constructed' ? file.decks?.map(d => d ?? []) : undefined;
+    let st = createTable(file.seed, file.names, file.mode, file.els, decks, undefined, file.sequential ? { sequential: true } : undefined).state;
+    for (let i = 0; i < file.actions.length; i++) {
+      try { st = apply(st, file.actions[i]!).state; }
+      catch (err) { if (!(err instanceof IllegalAction)) throw err; refusedAt ??= i; }
+    }
+  } catch { refusedAt = 0; }
+  json(res, {
+    ok: true, file, code, verdict: 'unverified', forked: false, partedAt: null, refusedAt,
+    mySeat: seat === -1 ? null : seat, asAdmin: admin && seat === -1, cardsChanged: CANT_TELL,
+  });
+  return true;
+}
+
 /* ── the route ────────────────────────────────────────────────────────── */
 
 const CODE = /^[A-Z0-9]{2,8}$/;
@@ -233,7 +262,7 @@ export async function replayRoutes(
   if (!me) return notFound(res);        // signed out: nothing here for you
 
   const raw = readGame(code);
-  if (!raw) return notFound(res);
+  if (!raw) return tableReplay(res, code, me.id, !!adminFor(req));
 
   const admin = !!adminFor(req);
   const seats = Array.isArray(raw.users) ? raw.users : [null, null];

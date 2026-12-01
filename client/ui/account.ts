@@ -130,6 +130,8 @@ export interface TableRow {
   place: number | null; size: number;
   players: { name: string; place: number | null; you: boolean }[];
   outBy: string[];
+  /** it can be watched again (`?replay=`) */
+  replay?: boolean;
 }
 
 export interface Me {

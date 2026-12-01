@@ -36,6 +36,27 @@ export function markZoomOwner(src: HTMLElement, copy: HTMLElement): void {
   copy.appendChild(tab);
 }
 
+/**
+ * Each player's mark on an avatar: their initial, or, where two share one ("Bo" and "Ben",
+ * every "Bot …"), the initials of their words, then their first two letters — whatever tells
+ * them apart.
+ */
+export function avatarMarks(names: readonly string[]): string[] {
+  const clean = names.map(n => (n || '?').trim() || '?');
+  const ways: ((n: string) => string)[] = [
+    n => n.charAt(0),
+    n => n.split(/\s+/).filter(Boolean).map(w => w.charAt(0)).join('').slice(0, 2),
+    n => n.replace(/\s+/g, '').slice(0, 2),
+  ];
+  const out = clean.map(n => ways[0]!(n).toUpperCase());
+  for (const way of ways.slice(1)) {
+    // everyone in a clash moves on together, so "Bo" and "Ben" become BO and BE, not BO and B
+    const clashing = out.map((m, i) => out.some((x, j) => j !== i && x === m));
+    clean.forEach((n, i) => { if (clashing[i]) out[i] = way(n).toUpperCase(); });
+  }
+  return out;
+}
+
 /** whose home region `region` is */
 const ownerOfRegion = (s: GameState, region: number): Seat | null => (s.regions[region]?.owner ?? null) as Seat | null;
 
@@ -52,19 +73,23 @@ export function battleBarHtml(s: GameState, me: Seat | null): string {
     const next = (s.battleQueue ?? []).filter(r => r !== b.region).map(r => ownerOfRegion(s, r)).filter((x): x is Seat => x !== null);
     fight = `<span class="bcfight">${chip(def, 'def', `${esc(def === me ? 'Your' : `${nameOf(s, def, me)}'s`)} region`)}
       ${invaders.length ? `<span class="bcvs">invaded by</span>${invaders.map(x => chip(x, 'inv', esc(nameOf(s, x, me)))).join('')}` : ''}</span>
-      ${next.length ? `<span class="bcnext">then ${next.map(x => chip(x, 'nx', esc(x === me ? 'yours' : nameOf(s, x, me)))).join('')}</span>` : ''}`;
+      ${next.length ? `<span class="bcnext">then ${next.map(x => chip(x, 'nx', esc(x === me ? 'your region' : `${nameOf(s, x, me)}'s`))).join('')}</span>` : ''}`;
   }
   const present = b ? new Set<number>([b.defender, ...(b.attackers ?? [b.attacker])]) : null;
+  const marks = avatarMarks(s.players.map(p => p.name));
   const lives = s.players.map((p, i) => {
     const seat = i as Seat;
     const away = p.out || (present !== null && !present.has(seat));
     return `<span class="bclife${seat === me ? ' me' : ''}${away ? ' away' : ''}"${own(seat)} title=""${esc(nameOf(s, seat, me))}${p.out ? ' · out' : ''}">
-      <span class="bcav">${esc((p.name || '?').charAt(0).toUpperCase())}</span><b>${p.out ? '—' : p.life}</b></span>`;
+      <span class="bcav">${esc(marks[i]!)}</span><b>${p.out ? '—' : p.life}</b></span>`;
   }).join('');
   return `<div class="bcbar">${fight}<span class="bclives" aria-label="Life">${lives}</span></div>`;
 }
 
 // ── the moment between battles ─────────────────────────────────────────────
+
+/** how long the moment stands before it goes by itself */
+export const MOMENT_MS = 2400;
 
 let lastKey = '';
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -83,12 +108,13 @@ export function momentHtml(s: GameState, me: Seat): string {
   const invaders = (b.attackers ?? [b.attacker]).filter(x => x !== def);
   const rest = (s.battleQueue ?? []).filter(r => r !== b.region).length;
   const d = spot(s, def, me);
+  const marks = avatarMarks(s.players.map(p => p.name));
   const seats = s.players.map((p, i) => {
     const seat = i as Seat;
     const at = spot(s, seat, me);
     const role = seat === def ? ' def' : invaders.includes(seat) ? ' inv' : ' off';
     return `<span class="bcseat${role}${p.out ? ' out' : ''}"${own(seat, `left:${at.x.toFixed(1)}%;top:${at.y.toFixed(1)}%`)}>
-      <span class="bcav">${esc((p.name || '?').charAt(0).toUpperCase())}</span><span class="bcname">${esc(nameOf(s, seat, me))}</span></span>`;
+      <span class="bcav">${esc(marks[i]!)}</span><span class="bcname">${esc(nameOf(s, seat, me))}</span></span>`;
   }).join('');
   const arrows = invaders.map((x, i) => {
     const a = spot(s, x, me);
@@ -124,5 +150,5 @@ export function noteBattle(s: GameState | null | undefined, me: Seat | null): vo
   const end = (): void => { el.classList.add('leaving'); setTimeout(() => el.remove(), 250); };
   el.addEventListener('pointerdown', end, { once: true });
   if (hideTimer) clearTimeout(hideTimer);
-  hideTimer = setTimeout(end, 2400);
+  hideTimer = setTimeout(end, MOMENT_MS);
 }

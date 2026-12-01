@@ -646,6 +646,58 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
 - **Not built:** "Propose a fix" at a table. The agreed-fix flow is built on a room's two seats;
   a table needs every living player to agree, which is its own piece of work.
 
+**The next round** (2026-12-01, brief `27b-multiplayer-next-round.md`). Checked with three and four real
+browsers through the ready-up room (home → Create room → names, picks, Ready → Start), moves made through
+each page's own socket, and with tables of one browser and bots:
+
+- **Battles you are not in are seen.** A battle move the table makes by itself (a bot, a stand-in, the
+  fast defaults' passes) is a frame for every person at the table (`server/table.ts noteFrame`), sent
+  with the next push as the duel's hidden-step playback (`ui/main.ts playbackSteps`, step `battle`): a
+  board per move, each region's battle opening with its §16 moment, no stop to confirm, Skip as ever.
+  A player's own move alone is just the update. A battle is never a hidden step, so a frame is the
+  seat's plain view. Server test 1712. Live, three browsers: every browser saw the moment and the
+  playback for every region battle of the game, its own and the others'.
+- **Propose a fix at a table** (`server/table-fix.ts`): every other living person must agree (a bot
+  has no say, so a table of one person and bots takes no fixes; a player who is out has no say). An
+  edit lands as an `amend` action, whose seat checks now take any seat at a table. A rewind cuts the
+  log and deals and replays the table; it is offered only at a board everyone saw (outside a hidden
+  step, or a hidden step's first board), labelled with that move's public line. A move made while a
+  fix waits drops it. Server test 1713.
+- **Table replays.** A finished table keeps its file (`var/table-replays/<code>.json`,
+  `table.ts keepReplay`); `/api/replay/<code>` serves it to its players and an admin, `unverified`
+  (a table records no fingerprints), and the browser viewer deals it with `createTable`. "Watch it
+  again" on the results (signed in), "watch" on the profile's table rows. Server test 1714.
+- **A concede froze the game** (engine): a player who left was marked done in every step taken at
+  once, but the step was never closed, so when they were the last one it waited on (two players done
+  planning, the third concedes) nobody had a legal move. `E.closeStepsLeft` closes it as their own
+  "done" would have: resource step, haste, deployment, intents. Engine test 1702.
+- **The fuzzer at 3 and 4 seats** (400 games, shared and draft) found one engine crash: a resolution
+  that stops for a question is replayed from its boundary with what it made renumbered one higher, so
+  an answer naming one of those (Tides of the Cosmos playing The World Shepherd as a Virus onto the
+  Umbral Decay it had just put on the stack) named nothing. The answer keeps its place in the list,
+  and the replay takes that place when the id is gone (`engine.ts replayedAnswer`). Not a table bug;
+  four seats made it likely. Engine test 1703.
+- **Tablets.** A table battle's open In Play stands at the band the planner gives its units (a thin
+  one when empty) and the fight takes the rest (`--lmpband`); a seat not in the battle being fought
+  tucks its hand dock under 900 px (nothing in it can be played there); the counterattack tray stands
+  beside the columns when that makes the cards larger. Measured in live table battles on touch
+  browsers at Safari's real heights: 1024×690 43 px (it was 40 and cut off), 1180×740 61 px (44),
+  1366×950 100 px (79–91); portrait 66–100 px; nothing clipped at any size. Outside a battle the split
+  top half wraps each opponent's line on a tablet so their resources stay in view (they were cut to
+  "5 m").
+- **Small things:** the battle bar said "invaded by Cy then Cy" (it means "then Cy's region"); the
+  moment's arrow could pass under the table disc; avatars of players sharing an initial (every
+  "Bot …") were all "B"; a player knocked out while intents were open was told "Intent declared", and
+  one knocked out mid-battle "Waiting for Cy…" — both now "You are out".
+- **"Booted" after a knockout, still not reproduced.** Tried, three people through the ready-up room
+  and one with bots: conceded in planning, in deployment, with intents open and mid-battle; the host
+  knocked out mid-battle; a reload after; the same seat at phone size; offline with the socket closed
+  for 100 s (past the 90 s grace) while the others played on, then back; to the end of the game. Every
+  time the player kept their seat and watched to the results. The concede freeze above is the closest
+  thing found: the game stopping dead for everyone could read as being thrown out. Not tried: a
+  knockout by combat damage itself (a concede mid-battle stood in for it), a signed-in player, a real
+  iPad.
+
 **Shown to be fine** (how):
 
 - **Redaction.** Every WebSocket frame each seat received, in 3- and 4-player Casual games, checked
@@ -665,9 +717,9 @@ flow: home → Create room → `/?room=CODE` → Ready → Start), by the engine
   buttons and the players ganging up so two attackers share a region, each to a winner with attacks into shared regions and eliminations. Fuzzer: 160
   games at 3 and 4 seats (shared and draft), every one to game over, no refused move.
 
-**Still not built:** spectating a table; rematch at a table; 3+ games are not recorded, so they do
-not count toward stats, the ladder or replays (deliberately left out for now); teams; parallel
-rounds; clocks; the region-order strip, attack map, priority ring and elimination tombstone.
+**Still not built:** spectating a table; teams; parallel rounds; clocks; editing custom rules
+inside the room; the region-order strip, attack map, priority ring and elimination tombstone. (Rematch,
+the record of finished tables and their replays are built.)
 
 ### 14.6 Order of work
 
@@ -741,5 +793,9 @@ simple" to judge on staging. Everything keys to each player's seat colour, `--rg
   next this turn, and every player's life (yours ringed; players not in this battle dimmed).
 - **The moment between battles**: when a battle moves to a new region, about two seconds of the table from
   above, the defender lit, an arrow from each invader, and one line ("Cy's region · Bo and you invade").
-  A click ends it. It shows only for a battle that reaches your screen.
+  A click ends it. Every region battle reaches every screen now, the ones a player is not in as a
+  playback (§14.5b, the next round), so the moment fires for each; the playback holds on a new region
+  long enough for it. Checked live with three browsers.
+- **Who is who**: an avatar is a player's initial, or, where two share one, the initials of their words
+  or their first two letters ("BA", "BB" for Bot Ash and Bot Brine).
 

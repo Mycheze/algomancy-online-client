@@ -299,9 +299,10 @@ export function paceSequence<T>(
  * deployment"), and the hand-over (the end of whatever played last). A
  * playback of nothing but the hand-over has nothing to confirm. `kinds` is
  * one entry per step; the last is the hand-over's and is not read. */
-export function playbackStopsOf(kinds: readonly ('opp' | 'tail' | undefined)[]): number[] {
+export function playbackStopsOf(kinds: readonly ('opp' | 'tail' | 'battle' | undefined)[]): number[] {
   const last = kinds.length - 1;
-  if (last < 1) return [];
+  // spec 27 §16: a table's battle plays through to the live board; the player may be next to act
+  if (last < 1 || kinds.includes('battle')) return [];
   const firstTail = kinds.findIndex(k => k === 'tail');
   return [...(firstTail > 0 && kinds[firstTail - 1] === 'opp' ? [firstTail] : []), last];
 }

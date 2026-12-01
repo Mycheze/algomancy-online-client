@@ -455,6 +455,15 @@ function shapeBoard(root: ParentNode, baseCw: number): void {
   lb.style.setProperty('--lidle', `${plan.idle}px`);
   lb.style.setProperty('--lbandt', `${plan.bandTop}px`);
   lb.style.setProperty('--lbandb', `${plan.bandBot}px`);
+  // spec 27: a table's battle folds one In Play and spans the width; the other In Play keeps the
+  // band the plan gives its units, or the least band when it has none, and the fight the rest
+  // (only the folded grids read --lmpband, so a board that stops folding needs nothing undone)
+  const fold = lb.dataset['mpfold'];
+  if (fold) {
+    const open = fold === 'mine' ? 'theirs' : 'mine';
+    const units = cardsIn(lb, `.lplay.${open} .regionmain .card`).length;
+    lb.style.setProperty('--lmpband', `${units ? (open === 'theirs' ? plan.bandTop : plan.bandBot) : BAND.least}px`);
+  }
 }
 
 /** the tallest unit in each In Play band, over a plain card, for
@@ -536,9 +545,17 @@ function stagePlan(el: HTMLElement, stage: HTMLElement, n: number, o: Parameters
   if (!wrap) return null;
   const under = { w: wrap.w, h: wrap.h - STAGE_CHROME };
   const fitsUnder = fitBattle(n, 2, 1, under, { ...o, floor: 1 }).cw >= FLOOR;
+  const trayCols = Math.max(1, Math.ceil(Number(stage.dataset['pool'] ?? 1) / 2));
+  // spec 27: a table's battle spans the board's width, so the tray stands wherever its cards
+  // come out larger; a duel keeps the owner's row underneath whenever it stands
+  if (el.closest('.lboard[data-mpfold]')) {
+    const below = fitBattle(n, 2, 1, under, o), beside = fitBattle(n + trayCols, 2, 0, wrap, o);
+    const side = beside.mode === 'grid' && beside.cw > below.cw;
+    el.dataset['stage'] = side ? 'beside' : 'below';
+    return side ? beside : below;
+  }
   el.dataset['stage'] = fitsUnder ? 'below' : 'beside';
   if (fitsUnder) return fitBattle(n, 2, 1, under, o);
-  const trayCols = Math.max(1, Math.ceil(Number(stage.dataset['pool'] ?? 1) / 2));
   return fitBattle(n + trayCols, 2, 0, wrap, o);
 }
 

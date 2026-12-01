@@ -191,7 +191,7 @@ export function openResults(): void { resultsShut = ''; }
 export function resultsOpen(s: GameState): boolean { return s.phase === 'gameover' && resultsShut !== `${s.turn}:${s.actionCount}`; }
 
 /** spec 27 §9: the end of a table — everyone's placing, who knocked out whom, and the way on */
-export function resultsHtml(s: GameState, me: Seat, again: Again | null): string {
+export function resultsHtml(s: GameState, me: Seat, again: Again | null, replay: string | null = null): string {
   const rows = s.players.slice().sort((a, z) => (a.place ?? 99) - (z.place ?? 99));
   const won = s.winner !== null && s.winner !== undefined ? s.players[s.winner]! : null;
   const by = (p: GameState['players'][number]): string => {
@@ -213,7 +213,8 @@ export function resultsHtml(s: GameState, me: Seat, again: Again | null): string
     <div class="mpresbox">
       <h2>${title}</h2>
       <ol class="mpreslist">${rows.map(line).join('')}</ol>
-      <div class="mpresbar">${join}<button class="btn" data-btn="tresclose">Look at the board</button><button class="btn" data-btn="gohome">Home</button></div>
+      <div class="mpresbar">${join}<button class="btn" data-btn="tresclose">Look at the board</button>${replay
+        ? `<a class="btn" href="${esc(replay)}">Watch it again</a>` : ''}<button class="btn" data-btn="gohome">Home</button></div>
     </div>
   </div>`;
 }

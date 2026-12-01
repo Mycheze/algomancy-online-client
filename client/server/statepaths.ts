@@ -52,6 +52,9 @@ export const tableHistoryFile = (): string => process.env['ALGO_TABLE_HISTORY_FI
 /** spec 27: live multiplayer tables, one JSON per table code, restored by replay at boot (table.ts) */
 export const tablesDir = (): string => process.env['ALGO_TABLES_DIR'] ?? join(varDir(), 'tables');
 
+/** spec 27: every finished table, kept to be watched again (api-replay.ts), one JSON per code */
+export const tableReplaysDir = (): string => process.env['ALGO_TABLE_REPLAYS_DIR'] ?? join(varDir(), 'table-replays');
+
 /** the account store: password hashes, session tokens, every player's stats */
 export const accountsFile = (): string =>
   process.env['ALGO_ACCOUNTS_FILE'] ?? join(varDir(), 'accounts', 'accounts.json');

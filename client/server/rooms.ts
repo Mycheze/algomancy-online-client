@@ -2278,6 +2278,8 @@ export interface Proposal {
 /** what a seat is shown of the open proposal (and of nothing else) */
 export interface ProposalView {
   id: number; seat: Seat; kind: 'edit' | 'rewind'; what: string; reason: string;
+  /** spec 27, a table: who has still to agree, and that this seat already has */
+  waitingOn?: string[]; agreed?: true;
   /** the proposer says it is a take-back, not a bug */
   takeBack?: true;
   /** ms left to answer */
@@ -2487,10 +2489,10 @@ export function rewindOptions(room: Room, seat: Seat): RewindOption[] {
 }
 
 /** the edit as a client sent it, rebuilt from known fields only — or null */
-function sanitizeEdit(raw: unknown): AmendEdit | null {
+export function sanitizeEdit(raw: unknown, seats = 2): AmendEdit | null {
   const r = raw as Record<string, unknown> | null;
   if (!r || typeof r !== 'object') return null;
-  const seat = (v: unknown): Seat | null => v === 0 || v === 1 ? v : null;
+  const seat = (v: unknown): Seat | null => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < seats ? v as Seat : null;
   const int = (v: unknown): number | null => typeof v === 'number' && Number.isInteger(v) ? v : null;
   const str = (v: unknown): string | null => typeof v === 'string' && v.length <= 80 ? v : null;
   switch (r['kind']) {

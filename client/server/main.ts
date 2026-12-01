@@ -36,6 +36,7 @@ import { CARD_RANKED_AFTER, cardLadder, isDuelResult } from './cardladder.ts';
 import { other, playbackFrames, spectatorView, viewFor, redactEvent, redactLog, visibleToSeat } from './view.ts';
 import type { HeldFrame, SegmentClose } from './view.ts';
 import { playbackBudget, PLAYBACK_MAX_MS } from './playback-budget.ts';   // how long a seat watching a playback is off the clock
+import { answerTableFix, proposeTableFix, tableFixInfo, tableFixOptions, tableProposalExpired } from './table-fix.ts';
 import { seatMsg, type SeatMsg } from './seatmsg.ts';   // CT-179: every 'joined' and 'update' is built there
 import { parseClientMsg, type ServerMsg } from '../shared/protocol.ts';
 import { bundleBuild } from './build-stamp.ts';
@@ -121,7 +122,7 @@ import {
 import { resolveElements } from './elements.ts';
 import {
   createTableRecord, getTable, joinTable, restoreTables, sweepTables, tickTables, setFullControl as setTableFullControl, setTableHooks, startWithBots, type Table,
-  tableAction, tableOfSocket, tableSocketClosed, tableUndo,
+  tableAction, tableOfSocket, tableSocketClosed, tableUndo, allTables,
 } from './table.ts';
 import { CODE_ALPHABET } from './link.ts';
 import { deckForPlay, savedDeckNow } from './collection.ts';
@@ -1625,6 +1626,43 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
     return true;
   }
   if (msg.t === 'fullcontrol') { setTableFullControl(ws, (msg as { on?: unknown }).on === true); return true; }
+  // spec 27: "Propose a fix" at a table, agreed by every other living player (table-fix.ts)
+  if (msg.t === 'amend') {
+    const t = at.table;
+    const m = msg as unknown as { op?: unknown; id?: unknown; edit?: unknown; rewind?: unknown; reason?: unknown; takeBack?: unknown };
+    if (m.op === 'options') { send(ws, { t: 'amendopts', ...tableFixOptions(t, at.seat) } as ServerMsg); return true; }
+    if (m.op === 'propose') {
+      const out = proposeTableFix(t, at.seat, { edit: m.edit, rewind: m.rewind, reason: m.reason, takeBack: m.takeBack });
+      if (!out.ok) { send(ws, { t: 'amenderr', msg: out.why }); return true; }
+      console.log(`[fix] table ${t.code}: seat ${at.seat} proposes: ${t.proposal!.what}`);
+      broadcastTableFix(t, 'proposed');
+      return true;
+    }
+    if (m.op === 'accept' || m.op === 'decline' || m.op === 'cancel') {
+      let out: ReturnType<typeof answerTableFix>;
+      try { out = answerTableFix(t, at.seat, m.op, m.id); }
+      catch (err) {
+        if (!(err instanceof IllegalAction)) throw err;
+        t.proposal = null;
+        broadcastTableFix(t, 'moved');
+        send(ws, { t: 'amenderr', msg: `the fix could not be applied: ${err.message}` });
+        return true;
+      }
+      if (!out.ok) { broadcastTableFix(t, 'moved'); send(ws, { t: 'amenderr', msg: out.why }); return true; }
+      broadcastTableFix(t, out.how);
+      if (out.how === 'applied') {
+        const p = out.proposal;
+        console.log(`[fix] table ${t.code}: everyone agreed to seat ${p.seat}'s fix: ${p.what}`);
+        void fileFixReport({ code: t.code, users: t.seats.map(s => s.user) as unknown as Room['users'] }, {
+          from: p.at, at: p.at, fixes: [{ kind: p.kind, at: p.kind === 'rewind' ? p.to! : p.at, seat: p.seat, by: at.seat, what: p.what,
+            reason: p.reason, ...(p.takeBack ? { takeBack: true as const } : {}), when: new Date().toISOString(), ...(p.edit ? { edit: p.edit } : {}) }],
+        });
+      }
+      return true;
+    }
+    send(ws, { t: 'amenderr', msg: 'unknown fix message' });
+    return true;
+  }
   if (msg.t === 'undo') {
     try { tableUndo(ws); }
     catch (err) { send(ws, { t: 'error', msg: err instanceof Error ? err.message : 'could not take that back' }); }
@@ -2682,7 +2720,20 @@ installLeagueMatchHooks([m => cubeMatchEnded(m)]);
 // the controller's pushes go out through api-cube.ts's subscriber map
 setCodeTakenAlso(code => cubeCodeTaken(code) || !!getTable(code));
 onPregameReplaced(ws => send(ws, { t: 'kicked', msg: 'You opened this room somewhere else.' }));
-setTableHooks({ send: (ws, obj) => send(ws, obj as ServerMsg), boot: () => BOOT_ID, build: servedBuild });
+setTableHooks({
+  send: (ws, obj) => send(ws, obj as ServerMsg), boot: () => BOOT_ID, build: servedBuild,
+  fixMoved: t => broadcastTableFix(t, 'moved'), fixInfo: (t, seat) => tableFixInfo(t, seat) ?? null,
+});
+
+/** spec 27: where a table's proposed fix stands, to every seat (the duel's broadcastFix) */
+function broadcastTableFix(t: Table, how: 'proposed' | 'agreed' | 'declined' | 'cancelled' | 'expired' | 'moved' | 'applied'): void {
+  t.seats.forEach((ts, seat) => { if (ts.socket) send(ts.socket, { t: 'amend', how, fix: (tableFixInfo(t, seat) ?? null) as never }); });
+}
+
+/** a table's proposals past their minute */
+function sweepTableFixes(): void {
+  for (const t of allTables()) if (tableProposalExpired(t)) broadcastTableFix(t, 'expired');
+}
 setCubeHooks({
   eventCode: () => freshRoomCode(),
   roomCode: () => { const c = freshRoomCode(); reserveRoomCode(c); return c; },
@@ -4151,7 +4202,7 @@ function sweepCc(): void {
 function sweepCube(): void {
   try { sweepCubes(Date.now()); } catch (err) { console.error('[cube] sweep failed:', err); }
 }
-const expiryTimer = setInterval(() => { sweepExpiry(); sweepPassAll(); sweepWatchHold(); sweepFixes(); sweepQueue(); sweepFinished(); sweepIdle(); sweepCc(); sweepCube(); sweepLeague(); sweepChallengeWeeks(); sweepTables(); sweepPregames(); tickTables(); }, EXPIRY_TICK_MS);
+const expiryTimer = setInterval(() => { sweepExpiry(); sweepPassAll(); sweepWatchHold(); sweepFixes(); sweepQueue(); sweepFinished(); sweepIdle(); sweepCc(); sweepCube(); sweepLeague(); sweepChallengeWeeks(); sweepTables(); sweepPregames(); tickTables(); sweepTableFixes(); }, EXPIRY_TICK_MS);
 expiryTimer.unref();
 
 // The stores that are the only copy of what they hold load first, and one that

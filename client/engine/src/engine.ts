@@ -171,6 +171,23 @@ class PartChoice {
   }
 }
 
+/** the key, beside an answer's own, under which doDecide keeps which option was picked */
+export const PICKED = '#picked:';
+
+/**
+ * CR D6.3b: an answer, as a part's replay reads it. The replay re-creates what the part made
+ * before the question with ids one higher (`E.resumeResolve`), so a picked id the question was
+ * asked with can name nothing now, or something else. When the answer is no longer among the
+ * options asked again, the option at the same place in the list is the one that was picked.
+ * Only at a table (spec 27): a duel's saved games are part of the replay contract and replay the
+ * answer as it was given.
+ */
+function replayedAnswer(dec: PartChoice['dec'], value: unknown, at: unknown): unknown {
+  const same = JSON.stringify(value);
+  if (dec.options.some(o => JSON.stringify(o.value) === same)) return value;
+  return typeof at === 'number' && dec.options[at] ? dec.options[at]!.value : value;
+}
+
 /**
  * CR 102.3b: what a later chooser in the same effect is told about one answer
  * already given. An OPEN question's pick is copied whole (its option, so a
@@ -5709,6 +5726,30 @@ export class E {
       const w = left[0]!;
       this.endMulti(w, `*** ${this.pname(w)} wins! ***`, {});
     }
+  }
+
+  /**
+   * CR 104.3: a player who leaves is done in every step taken at once (`vacate`). When they
+   * were the last one that step waited on, it closes now, as their own "done" would have closed
+   * it; otherwise nobody left could ever close it.
+   */
+  closeStepsLeft(): void {
+    const s = this.s;
+    if (s.phase === 'gameover' || s.decision) return;
+    if (s.phase === 'planning') {
+      if (s.draftDone?.every(Boolean)) { this.passPacks(); return; }
+      if (s.bottomDone?.every(Boolean)) s.bottomDone = null;
+      if (s.hasteDone) { if (s.hasteDone.every(Boolean)) this.startBattlePhase(); return; }
+      if (!s.draftDone && !s.bottomDone && s.planningDone.every(Boolean)) this.startHasteStep();
+      return;
+    }
+    if (s.phase === 'deploy' && s.deployDone?.every(Boolean)) {
+      s.deployDone = null;
+      s.deployPlayer = null;
+      this.endTurn();
+      return;
+    }
+    if (s.phase === 'battle' && s.intents?.every(Boolean)) this.revealIntents();
   }
 
   /** take an eliminated seat off the table (CR 104.3) */
@@ -13700,8 +13741,10 @@ export class E {
           // pick that may be dead instead of asking again.
           const k = `${pi}:${key}`;
           if (k in answers) {
-            made.push(earlierPick(dec, answers[k]));   // CR 102.3b
-            return answers[k];
+            // a duel's saved games replay their answers as they were given (the 800 drift guard)
+            const v = this.s.players.length > 2 ? replayedAnswer(dec, answers[k], answers[`${PICKED}${k}`]) : answers[k];
+            made.push(earlierPick(dec, v));   // CR 102.3b
+            return v;
           }
           throw new PartChoice(k, { ...dec, options: dec.options }, made.slice());
         },

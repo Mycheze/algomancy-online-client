@@ -20,9 +20,10 @@ import type { WebSocket } from 'ws';
 import { apply, createTable, forcedAction, IllegalAction, legalActions } from '../engine/src/apply.ts';
 import { hiddenSegment } from '../engine/src/engine.ts';
 import type { Action, CardName, EngineEvent, Element, GameMode, GameState, Seat } from '../engine/src/types.ts';
+import type { PlaybackFrame } from '../shared/protocol.ts';
 import { redactEvent, viewFor, visibleToSeat } from './view.ts';
 import { seatMsg } from './seatmsg.ts';
-import { tablesDir } from './statepaths.ts';
+import { tableReplaysDir, tablesDir } from './statepaths.ts';
 import { recordTableGame } from './table-history.ts';
 
 export const TABLE_MIN = 3;
@@ -51,6 +52,11 @@ export interface TableSeat {
   awaySince?: number;
   /** gone past the grace period: the table makes their moves for them until they are back */
   standIn?: boolean;
+  /** spec 27 §16: the battle as the table moved it without this seat, a board per move, played
+   *  back before the next push lands (the 1v1 hidden-step playback, ui/main.ts playbackSteps) */
+  frames?: PlaybackFrame[];
+  /** lines of moves too small for a frame of their own, told with the next frame */
+  carry?: EngineEvent[];
 }
 
 export interface Table {
@@ -73,10 +79,41 @@ export interface Table {
   created: number;
   /** the room a rematch of this finished table was opened in, once someone asked */
   again?: string;
+  /** each seat's frame count after a player's own move, before the table moved on (noteFrame) */
+  frameMark?: number[];
+  /** an agreed fix waiting for everyone's yes (table-fix.ts) */
+  proposal?: TableProposal | null;
+  /** per seat, until when a proposal is refused after a decline (ms since the epoch) */
+  fixCooldown?: number[];
+  /** the next push is a whole fresh board: an agreed rewind cut the log */
+  rewound?: boolean;
+}
+
+/** spec 27: a fix proposed at a table, landed only once every other living player agrees */
+export interface TableProposal {
+  id: number;
+  seat: Seat;
+  kind: 'edit' | 'rewind';
+  edit?: import('../engine/src/types.ts').AmendEdit;
+  /** 'rewind': the log length it goes back to */
+  to?: number;
+  /** the fix in one sentence, as every seat reads it (a cut is only ever offered at a public board) */
+  what: string;
+  reason: string;
+  takeBack?: true;
+  /** `actions.length` when it was made: an answer to a different board is refused */
+  at: number;
+  expires: number;
+  /** the seats that have said yes */
+  agreed: number[];
 }
 
 interface Hooks {
   send: (ws: WebSocket, obj: unknown) => void;
+  /** an open fix proposal was dropped because the board moved (main.ts tells the table) */
+  fixMoved?: (t: Table) => void;
+  /** where a table's fix stands, to each seat (table-fix.ts tableFixInfo) */
+  fixInfo?: (t: Table, seat: number) => unknown;
   boot: () => string;
   build: () => string | null;
 }
@@ -89,6 +126,7 @@ const bySocket = new WeakMap<WebSocket, { table: Table; seat: number }>();
 export function getTable(code: string): Table | undefined { return tables.get(code.toUpperCase()); }
 export function tableOfSocket(ws: WebSocket): { table: Table; seat: number } | undefined { return bySocket.get(ws); }
 export function tableCount(): number { return tables.size; }
+export function allTables(): IterableIterator<Table> { return tables.values(); }
 
 const BOT_NAMES = ['Bot Ash', 'Bot Brine', 'Bot Cinder', 'Bot Dune', 'Bot Ember'];
 
@@ -161,13 +199,51 @@ export function startWithBots(t: Table): void {
 function start(t: Table): void {
   // bySocket keys are re-pointed: inserting humans before bots shifted seat numbers
   t.seats.forEach((s, i) => { if (s.socket) bySocket.set(s.socket, { table: t, seat: i }); });
-  const decks = t.mode === 'constructed' ? t.seats.map(s => s.deck ?? []) : undefined;
-  const r = createTable(t.seed, t.seats.map(s => s.name), t.mode, t.els, decks, undefined,
-    t.sequential ? { sequential: true } : undefined);
-  t.state = r.state;
-  deliver(t, r.events, null);
+  deal(t);
   settle(t);
 }
+
+/** the table's opening board, from its seed and seats */
+function dealt(t: Table): { state: GameState; events: EngineEvent[] } {
+  const decks = t.mode === 'constructed' ? t.seats.map(s => s.deck ?? []) : undefined;
+  return createTable(t.seed, t.seats.map(s => s.name), t.mode, t.els, decks, undefined,
+    t.sequential ? { sequential: true } : undefined);
+}
+export const openingBoard = (t: Table): GameState => dealt(t).state;
+
+function deal(t: Table): void {
+  const r = dealt(t);
+  t.state = r.state;
+  deliver(t, r.events, null);
+}
+
+/**
+ * An agreed rewind (table-fix.ts): the table dealt again and only its first `n`
+ * actions replayed, every seat's log rebuilt from that replay, and every seat
+ * sent the whole board afresh. The table then moves on as after any action.
+ */
+export function rewindTable(t: Table, n: number, line: string): void {
+  const keep = t.actions.slice(0, n);
+  t.actions = [];
+  t.snapshot = null;
+  t.segKey = null;
+  t.segActions = [];
+  for (const ts of t.seats) { ts.log = []; ts.held = []; ts.frames = []; ts.carry = []; ts.greeted = false; }
+  deal(t);
+  for (const a of keep) land(t, a);
+  for (const ts of t.seats) ts.log.push(line);
+  t.rewound = true;
+  settle(t);
+}
+
+/** an agreed edit (table-fix.ts): the `amend` action lands through the one door every action takes */
+export function landFix(t: Table, action: Action, line: string): void {
+  land(t, action);
+  for (const ts of t.seats) ts.log.push(line);
+  settle(t);
+}
+
+
 
 export function tableSocketClosed(ws: WebSocket): void {
   const at = bySocket.get(ws);
@@ -220,11 +296,17 @@ export function tableAction(ws: WebSocket, action: Action): void {
   const t = at.table;
   if (!t.state) throw new IllegalAction('the table has not started');
   if (action.seat !== at.seat) throw new IllegalAction(`you are seat ${at.seat}, not seat ${action.seat}`);
-  land(t, action);
+  if (action.type === 'amend') throw new IllegalAction('a fix is proposed, and lands only when everyone agrees');
+  // the board a proposed fix was about is moving
+  if (t.proposal) { t.proposal = null; hooks?.fixMoved?.(t); }
+  // the player's own battle move opens the playback, kept only if the table moves on from it by itself
+  noteFrame(t, land(t, action));
+  t.frameMark = t.seats.map(ts => ts.frames?.length ?? 0);
   settle(t);
 }
 
-function land(t: Table, action: Action): void {
+function land(t: Table, action: Action): EngineEvent[] {
+  const fighting = !!t.state!.battle;
   const r = apply(t.state!, action);
   t.state = r.state;
   t.actions.push(action);
@@ -232,6 +314,33 @@ function land(t: Table, action: Action): void {
   const before = t.segKey;
   deliver(t, r.events, action.seat);
   if (t.segKey !== null && t.segKey === before) (t.segActions ??= []).push(action);
+  // a region battle's moves: the ones that frame a playback (noteFrame)
+  return fighting || r.state.battle ? r.events : [];
+}
+
+/** a playback longer than this is cut to its last frames: the board is never far behind */
+export const TABLE_FRAMES_MAX = 40;
+
+/**
+ * Spec 27 §16: a battle move the table made by itself (a bot's, a stand-in's, a
+ * pass for a seat with nothing to do) becomes a frame for every person at the
+ * table, so a region battle nobody had to think about is still seen, a board at
+ * a time, and not jumped over. A battle is never a hidden step, so each frame
+ * is the plain view of that seat (view.ts viewFor) and says nothing the next
+ * push would not.
+ */
+function noteFrame(t: Table, events: EngineEvent[]): void {
+  if (!events.length || t.segKey !== null || !t.state) return;
+  const names = t.seats.map(s => s.name);
+  t.seats.forEach((ts, seat) => {
+    if (ts.bot) return;
+    const evs = [...(ts.carry ?? []), ...events.filter(e => visibleToSeat(e, seat)).map(e => redactEvent(e, seat, names))];
+    // a move that says nothing on the board (a pass) is not a frame; its lines ride with the next
+    if (!evs.some(e => e.msg && e.type !== 'phase')) { ts.carry = evs; return; }
+    ts.carry = [];
+    (ts.frames ??= []).push({ view: viewFor(t.state!, seat, null), events: evs, kind: 'battle' });
+    if (ts.frames.length > TABLE_FRAMES_MAX) ts.frames.splice(0, ts.frames.length - TABLE_FRAMES_MAX);
+  });
 }
 
 /**
@@ -284,10 +393,10 @@ function settle(t: Table): void {
   let refused = new Set<string>();
   for (let step = 0; step < 2000 && t.state && t.state.phase !== 'gameover'; step++) {
     const forced = forcedAction(t.state);
-    if (forced) { land(t, forced); refused = new Set(); continue; }
+    if (forced) { noteFrame(t, land(t, forced)); refused = new Set(); continue; }
     const auto = autoMove(t, refused);
     if (!auto) break;
-    try { land(t, auto); refused = new Set(); }
+    try { noteFrame(t, land(t, auto)); refused = new Set(); }
     catch (err) {
       if (!(err instanceof IllegalAction)) throw err;
       refused.add(JSON.stringify(auto));
@@ -437,20 +546,32 @@ export function lobbyInfo(t: Table, seat: number): object {
 /** every human seat's view, legal actions and new log lines */
 function pushAll(t: Table, _events: EngineEvent[]): void {
   if (!t.state) return;
+  const mark = t.frameMark;
+  delete t.frameMark;
   persist(t);
   if (t.state.phase === 'gameover') recordFinished(t);
   t.seats.forEach((ts, seat) => {
+    // the frames go to the seat that was here to see them made (a (re)join gets the live board),
+    // and only once the table has moved on by itself: a player's own move alone is just the update
+    const frames = ts.greeted && (ts.frames?.length ?? 0) > (mark?.[seat] ?? 0) ? ts.frames! : null;
+    ts.frames = [];
+    ts.carry = [];
     if (!ts.socket || !hooks) return;
     const many = <T>(xs: T[]): [T, T] => xs as unknown as [T, T];
+    const fix = hooks.fixInfo?.(t, seat);
     const body = {
+      ...(fix !== undefined ? { fix } : {}),
+      ...(t.rewound ? { rewound: true as const, building: null } : {}),
       view: viewFor(t.state!, seat, t.snapshot), legal: legalActions(t.state!, seat),
       peers: many(t.seats.map(x => x.bot || !!x.socket)), names: many(t.seats.map(x => x.name)), log: ts.log,
+      ...(frames ? { frames, step: 'battle' as const } : {}),
     };
     hooks.send(ts.socket, ts.greeted
       ? seatMsg('update', body)
       : seatMsg('joined', { room: t.code, seat, boot: hooks.boot(), build: hooks.build(), ...body }));
     ts.greeted = true;
   });
+  delete t.rewound;
 }
 
 /** forget tables nobody has touched for `idleMs`, and every finished one an hour on */
@@ -469,6 +590,7 @@ export function sweepTables(now = Date.now(), idleMs = 2 * 3600_000): void {
  *  (table-history.ts); recording twice (a restart replays the end) is a no-op there */
 function recordFinished(t: Table): void {
   const s = t.state!;
+  keepReplay(t);
   recordTableGame({
     code: t.code, playedAt: new Date(t.lastActionAt).toISOString(), mode: t.mode, competitive: t.sequential,
     turns: s.turn, winner: s.winner ?? null,
@@ -504,6 +626,36 @@ function persist(t: Table): void {
   } catch (err) { console.error(`[table] ${t.code}: could not save:`, err); }
 }
 
+/** what a finished table keeps to be watched again: the deal and every move (ui/replayserver.ts) */
+export interface TableReplayFile {
+  table: true; code: string; seed: number; mode: GameMode; els?: Element[]; sequential: boolean;
+  names: string[]; users: (string | null)[]; decks?: (CardName[] | null)[]; actions: Action[];
+  winner: number | null; finishedAt: string;
+}
+
+/** a finished table's file, written once: the live save is swept an hour after the end, this is not */
+function keepReplay(t: Table): void {
+  const path = join(tableReplaysDir(), `${t.code}.json`);
+  if (existsSync(path)) return;
+  const file: TableReplayFile = {
+    table: true, code: t.code, seed: t.seed, mode: t.mode, ...(t.els ? { els: t.els } : {}), sequential: t.sequential,
+    names: t.seats.map(s => s.name), users: t.seats.map(s => (s.bot ? null : s.user)),
+    ...(t.mode === 'constructed' ? { decks: t.seats.map(s => s.deck ?? null) } : {}),
+    actions: t.actions, winner: t.state?.winner ?? null, finishedAt: new Date(t.lastActionAt).toISOString(),
+  };
+  try {
+    mkdirSync(tableReplaysDir(), { recursive: true });
+    writeFileSync(`${path}.tmp`, JSON.stringify(file));
+    renameSync(`${path}.tmp`, path);
+  } catch (err) { console.error(`[table] ${t.code}: could not keep the replay:`, err); }
+}
+
+/** a finished table's replay file, or null */
+export function readTableReplay(code: string): TableReplayFile | null {
+  try { return JSON.parse(readFileSync(join(tableReplaysDir(), `${code.toUpperCase()}.json`), 'utf8')) as TableReplayFile; }
+  catch { return null; }
+}
+
 /** a saved table, dealt again and replayed; its players take their seats back by key or account */
 export function restoreTable(saved: SavedTable): Table {
   const t: Table = {
@@ -513,10 +665,7 @@ export function restoreTable(saved: SavedTable): Table {
       fullControl: false, log: [], held: [], deck: s.deck ?? null })),
     lastActionAt: saved.lastActionAt, created: saved.created,
   };
-  const decks = t.mode === 'constructed' ? t.seats.map(s => s.deck ?? []) : undefined;
-  const r = createTable(t.seed, t.seats.map(s => s.name), t.mode, t.els, decks, undefined, t.sequential ? { sequential: true } : undefined);
-  t.state = r.state;
-  deliver(t, r.events, null);
+  deal(t);
   for (const a of saved.actions) land(t, a);
   t.lastActionAt = saved.lastActionAt;
   const now = Date.now();

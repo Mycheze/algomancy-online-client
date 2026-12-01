@@ -83,6 +83,15 @@
 .mpsplitinfo .lin { gap: 8px; }
 .mpsplitinfo .lbin, .mpsplitinfo .lcache { flex: 0 1 auto; min-width: 3.2rem; overflow: hidden; }
 .mpsplitinfo .lres { flex: 1 0 auto; max-width: 60%; }
+/* a column too narrow for one line (a tablet): the resources come straight after who and their
+   life, the bin and cache after them, and the info row grows to three lines; the In Play below has
+   height to spare */
+@media (max-width: 1280px) {
+  .lboard:has(> .mpsplitinfo) { --lint: calc(var(--linh) + 80px); }
+  .mpsplitinfo .lin { flex-wrap: wrap; row-gap: 2px; align-content: flex-start; }
+  .mpsplitinfo .lres { order: 1; flex: 1 1 auto; max-width: none; }
+  .mpsplitinfo .lcache, .mpsplitinfo .lbin { order: 2; }
+}
 /* the duel's L-shaped lead-in (--lead) has no meaning in a column: every column starts at its left */
 .mpsplitplay .lplay.theirs .regionmain .zone > :first-child { margin-left: 0; }
 /* narrow screens: a seat panel keeps who and their life; the rest is one click away */
@@ -100,11 +109,13 @@
 .mpplace.me { font-weight: 700; background: color-mix(in srgb, var(--seat) 18%, transparent); }
 /* a table's battle: the region being fought in takes the board, the other In Play folds to a
    band with a button that opens it (ui/main.ts lboardHtml, data-mpfold) */
+/* the open In Play stands at the height ui/layout.ts shapeBoard plans for it (--lmpband: its
+   units at the fight's size, a thin band when it has none); the fight takes the rest */
 .lboard.fighting[data-mpfold="mine"] {
-  grid-template-rows: var(--lint, var(--linh)) minmax(90px, 1fr) auto minmax(0, 4fr) auto 34px var(--linh);
+  grid-template-rows: var(--lint, var(--linh)) var(--lmpband, minmax(90px, 1fr)) auto minmax(0, 4fr) auto 34px var(--linh);
 }
 .lboard.fighting[data-mpfold="top"] {
-  grid-template-rows: var(--lint, var(--linh)) 34px auto minmax(0, 4fr) auto minmax(90px, 1fr) var(--linh);
+  grid-template-rows: var(--lint, var(--linh)) 34px auto minmax(0, 4fr) auto var(--lmpband, minmax(90px, 1fr)) var(--linh);
 }
 .lboard[data-mpfold="mine"] > .lplay.mine, .lboard[data-mpfold="top"] > .lplay.theirs { visibility: hidden; }
 .mpexpand { z-index: 2; align-self: center; justify-self: start; margin-left: var(--space-3);

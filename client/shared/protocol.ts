@@ -20,7 +20,8 @@ type Open = { [k: string]: unknown };
 export type Building = { cols: EntityId[][]; send: EntityId[]; left?: EntityId[][] };
 /** one step of a hidden step's playback: an opponent's move, or one
  * resolution of the closing action (server/view.ts playbackFrames) */
-export type PlaybackFrame = { view: GameState; events: EngineEvent[]; kind: 'opp' | 'tail' };
+/** `battle`: spec 27 §16, a table's battle move made without this seat (server/table.ts noteFrame) */
+export type PlaybackFrame = { view: GameState; events: EngineEvent[]; kind: 'opp' | 'tail' | 'battle' };
 
 // ── browser → server ────────────────────────────────────────────────────
 
@@ -197,7 +198,7 @@ export type ServerMsg<P = Payloads> =
     /** the whole log, replacing this seat's (an undo removed lines) */
     log?: string[];
     /** the hidden step that just closed, with its playback or its reveal */
-    step?: 'plan' | 'haste' | 'deploy'; frames?: PlaybackFrame[]; reveal?: EngineEvent[];
+    step?: 'plan' | 'haste' | 'deploy' | 'battle'; frames?: PlaybackFrame[]; reveal?: EngineEvent[];
   })
   | (WatchingHead & { waiting: true; view?: never })
   | (WatchingHead & {

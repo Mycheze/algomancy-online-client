@@ -45,6 +45,10 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-01', kind: 'new', text: 'Free-for-all: every battle now plays out on your screen a step at a time, the ones you are not in too, each opening with its quick look at who invades whom.' },
+  { date: '2026-12-01', kind: 'new', text: 'Free-for-all: Propose a fix works at tables (everyone still in the game has to agree), and a finished table can be watched again from its results or your profile.' },
+  { date: '2026-12-01', kind: 'fix', text: 'Free-for-all: a player conceding no longer freezes the game when everyone else had finished the step, and a player who is out is told so instead of being shown a wait.' },
+  { date: '2026-12-01', kind: 'fix', text: 'Free-for-all on tablets: battle cards are larger and never cut off, each opponent\'s resources stay in view, and the battle bar tells apart players who share an initial.' },
   { date: '2026-11-30', kind: 'new', text: 'Free-for-all games you finish while signed in now count as games played: your profile lists each one with your placing and who was at the table. They stay out of your 1v1 record and the ladder.' },
   { date: '2026-11-30', kind: 'fix', text: 'Free-for-all: players outside a battle no longer get priority in it, nobody drafts from an empty pack after a knockout, and the end of a game shows everyone\'s placing with a rematch button.' },
   { date: '2026-11-30', kind: 'new', text: 'Free-for-all: everyone\'s cards glow in their own colour (hover one for its owner), a bar over the board shows who is fighting where and everyone\'s life, and each new battle opens with a quick look at who invades whom.' },
