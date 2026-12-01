@@ -12817,10 +12817,14 @@ export class E {
     //    reaches commitItem today (doAugment pushes it straight onto the
     //    stack), and naming it there is what keeps that true if it ever does.
     //  · 'triggered' / 'activated' are not plays at all.
-    // Signal-only (msg ''): the play already announced itself on 'spellPlayed'
-    // or, for a unit, on the 'spawned' line at resolution.
+    // A spell announced itself on 'spellPlayed', and a unit pushed into the
+    // battle window does on 'stackPushed' ("X → stack."). Any other unit play
+    // is named here, as it is played and before its spawn (CR 703.7).
     if (CARD_PLAY_KINDS.has(item.kind)) {
-      const ev = this.ev('cardPlayed', '', {
+      const announced = isPlayedSpellKind(item.kind)
+        || (then === 'push' && this.s.phase === 'battle' && !this.soloStacked(item));
+      const ev = this.ev('cardPlayed',
+        announced ? '' : `${this.pname(item.controller)} plays ${item.label}.`, {
         seat: item.controller, card: item.card, token: false, region: item.region,
         ...(item.x !== undefined ? { x: item.x } : {}),   // CR 111.11: the X that was paid
         ...(item.from ? { from: item.from } : {}),   // CR 410.6: the zone it came out of

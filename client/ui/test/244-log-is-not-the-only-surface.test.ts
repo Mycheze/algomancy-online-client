@@ -429,9 +429,10 @@ test('[CR D7.4] the type-level question is answerable and gives the wrong answer
   const announcing = new Set([...all, ...cardSites].filter(s => s.msg).map(s => s.type));
   const silent = union.filter(u => !announcing.has(u));
   // 49 -> 50 on 2026-10-16: 'revealed' (CT-302) carries the card's log line
-  assert.equal(announcing.size, 50, `${announcing.size} announcing types`);
+  // 50 -> 51: 'cardPlayed' names a unit played outside the battle window (CR 703.7)
+  assert.equal(announcing.size, 51, `${announcing.size} announcing types`);
   assert.deepEqual(silent.sort(), [
-    'cardPlayed', 'combatFaceDamage', 'grafted', 'handEntered', 'leftBin', 'stackFlash',
+    'combatFaceDamage', 'grafted', 'handEntered', 'leftBin', 'stackFlash',
   ], 'the signal-only types, plus the one ("grafted") no ev() call site uses at all');
 
   // ⚠ AND HERE IS WHY THE TYPE IS THE WRONG UNIT. 'erased' is read by three
@@ -477,7 +478,9 @@ test('[CR D7.4] the type-level question is answerable and gives the wrong answer
   // 33 -> 34 on 2026-10-16: ui/reveal.ts `glimpseNotice` draws a 'revealed'
   // event (CT-302, report #219: Tides of the Cosmos showed its opponent eight
   // names in the log and no card). The new type arrived WITH its surface.
-  assert.equal(consumed.length, 34, `${consumed.length} announcing types have a ui consumer`);
+  // 34 -> 35: 'cardPlayed' became announcing, and ui/reveal.ts already reads it
+  // (its play line is left to the spawn row of the unit it plays).
+  assert.equal(consumed.length, 35, `${consumed.length} announcing types have a ui consumer`);
 });
 
 /** every card file's `ev()` sites — only the TYPES are used, so this is cheap.

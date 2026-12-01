@@ -216,7 +216,7 @@ test('§2a round 8 fixture: one card\'s chain is still one row, and repeats stil
   // the exact screenshot, as prose-only events — the shape an event with no
   // structured subject still arrives in
   const view = revealView([
-    ev('cardPlayed', 'Rashi plays Biotoxicity.'),
+    ev('spellPlayed', 'Rashi plays Biotoxicity.'),
     ev('info', 'Biotoxicity resolves.'),
     ev('spawned', 'Rashi creates a Poison 1.'),
     ev('spawned', 'Rashi creates a Poison 1.'),
@@ -233,7 +233,7 @@ test('§2b the same chain WITH entity ids still reads as two rows', () => {
   // filed again. The merge rule is what makes both reports true at once.
   const names: Record<number, CardName> = { 1: 'Poison', 2: 'Poison', 3: 'Poison' };
   const view = revealView([
-    ev('cardPlayed', 'Rashi plays Biotoxicity.'),
+    ev('spellPlayed', 'Rashi plays Biotoxicity.'),
     ev('spawned', 'Rashi creates a Poison 1.', { unit: 1 }),
     ev('spawned', 'Rashi creates a Poison 1.', { unit: 2 }),
     ev('spawned', 'Rashi creates a Poison 1.', { unit: 3 }),
@@ -430,7 +430,7 @@ test('§4b an empty reveal produces nothing, and opens no interstitial', () => {
 
 test('§4c rowId names an entity for a unit row and nothing for a spell row', () => {
   const view = revealView([
-    ev('cardPlayed', 'Rashi plays Biotoxicity.'),
+    ev('spellPlayed', 'Rashi plays Biotoxicity.'),
     ev('spawned', 'spawns Good Whale.', { unit: 1 }),
   ], id => (id === 1 ? 'Good Whale' : null));
   assert.equal(rowId(view.rows[0]!), undefined, 'a spell is not an entity — nothing to preview');
