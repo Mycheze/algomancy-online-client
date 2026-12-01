@@ -24,6 +24,7 @@ import type { PlaybackFrame } from '../shared/protocol.ts';
 import { redactEvent, viewFor, visibleToSeat } from './view.ts';
 import { seatMsg } from './seatmsg.ts';
 import { tableReplaysDir, tablesDir } from './statepaths.ts';
+import { FIX_UNDO_REFUSAL } from './rooms.ts';
 import { recordTableGame } from './table-history.ts';
 
 export const TABLE_MIN = 3;
@@ -237,9 +238,8 @@ export function rewindTable(t: Table, n: number, line: string): void {
 }
 
 /** an agreed edit (table-fix.ts): the `amend` action lands through the one door every action takes */
-export function landFix(t: Table, action: Action, line: string): void {
+export function landFix(t: Table, action: Action): void {
   land(t, action);
-  for (const ts of t.seats) ts.log.push(line);
   settle(t);
 }
 
@@ -312,7 +312,8 @@ function land(t: Table, action: Action): EngineEvent[] {
   t.actions.push(action);
   t.lastActionAt = Date.now();
   const before = t.segKey;
-  deliver(t, r.events, action.seat);
+  // an agreed fix is everyone's at once, inside a hidden step too (it is nobody's private move)
+  deliver(t, r.events, action.type === 'amend' ? null : action.seat);
   if (t.segKey !== null && t.segKey === before) (t.segActions ??= []).push(action);
   // a region battle's moves: the ones that frame a playback (noteFrame)
   return fighting || r.state.battle ? r.events : [];
@@ -356,13 +357,15 @@ export function tableUndo(ws: WebSocket): void {
   const t = at.table;
   if (!t.state || t.segKey === null || !t.snapshot) throw new IllegalAction('there is nothing to take back now');
   const acts = t.segActions ?? [];
-  const i = acts.map(a => a.seat).lastIndexOf(at.seat);
+  const i = acts.map(a => (a.type === 'amend' ? -1 : a.seat)).lastIndexOf(at.seat);
   if (i === -1) throw new IllegalAction('you have not moved in this step yet');
+  // an agreed fix is everyone's: one player's take-back never reaches past it
+  if (acts.slice(i).some(a => a.type === 'amend')) throw new IllegalAction(FIX_UNDO_REFUSAL);
   const keep = acts.filter((_, k) => k !== i);
   let state = structuredClone(t.snapshot);
-  const byActor: { actor: number; events: EngineEvent[] }[] = [];
+  const byActor: { actor: number | null; events: EngineEvent[] }[] = [];
   try {
-    for (const a of keep) { const r = apply(state, a); state = r.state; byActor.push({ actor: a.seat, events: r.events }); }
+    for (const a of keep) { const r = apply(state, a); state = r.state; byActor.push({ actor: a.type === 'amend' ? null : a.seat, events: r.events }); }
   } catch {
     throw new IllegalAction('that move cannot be taken back: what came after it depends on it');
   }
@@ -375,7 +378,7 @@ export function tableUndo(ws: WebSocket): void {
     ts.log.length = Math.min(ts.log.length, ts.segLogMark ?? ts.log.length);
     ts.held = [];
     for (const { actor, events } of byActor) {
-      if (actor === seat) ts.log.push(...linesFor(events, t, seat)); else ts.held.push(...events);
+      if (actor === seat || actor === null) ts.log.push(...linesFor(events, t, seat)); else ts.held.push(...events);
     }
   });
   t.seats[at.seat]!.log.push('You took back your last move.');

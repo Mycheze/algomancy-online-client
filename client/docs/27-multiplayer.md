@@ -662,7 +662,10 @@ each page's own socket, and with tables of one browser and bots:
   edit lands as an `amend` action, whose seat checks now take any seat at a table. A rewind cuts the
   log and deals and replays the table; it is offered only at a board everyone saw (outside a hidden
   step, or a hidden step's first board), labelled with that move's public line. A move made while a
-  fix waits drops it. Server test 1713.
+  fix waits drops it. A fix reaches every seat at once, inside a hidden step too (it was first held
+  back from the others like a private move), and no one player's take-back reaches past it. Live,
+  three browsers: menu → dialog → "Ask everyone else to agree"; the bars read "Waiting for Bo, Cy",
+  then "You agreed … Waiting for Cy"; the second yes landed it, one log line. Server test 1713.
 - **Table replays.** A finished table keeps its file (`var/table-replays/<code>.json`,
   `table.ts keepReplay`); `/api/replay/<code>` serves it to its players and an admin, `unverified`
   (a table records no fingerprints), and the browser viewer deals it with `createTable`. "Watch it

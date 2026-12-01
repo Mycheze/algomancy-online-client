@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { WebSocket } from 'ws';
 import { apply, hiddenSegment, legalActions } from '../../engine/src/apply.ts';
 import type { Action } from '../../engine/src/types.ts';
-import { createTableRecord, joinTable, openingBoard, setTableHooks, tableAction, type Table } from '../table.ts';
+import { createTableRecord, joinTable, openingBoard, setTableHooks, tableAction, tableUndo, type Table } from '../table.ts';
 import { answerTableFix, proposeTableFix, tableCuts, tableFixInfo } from '../table-fix.ts';
 
 process.env['ALGO_TABLES_DIR'] = mkdtempSync(join(tmpdir(), 'algo-tables-'));
@@ -48,7 +48,10 @@ test('spec 27: an edit at a table needs every other living player\'s yes', () =>
   assert.ok(two.ok && two.how === 'applied');
   assert.equal(t.state!.players[2]!.life, before - 3);
   assert.equal(t.actions.at(-1)!.type, 'amend', 'the fix is logged like any action, so a restart replays it');
-  for (const s of t.seats) assert.ok(s.log.some(l => l.startsWith('🛠 Agreed fix') && l.includes('agreed by P1, P2')));
+  for (const s of t.seats) {
+    assert.equal(s.log.filter(l => l.startsWith('🛠 Agreed fix')).length, 1, 'one line for one fix');
+    assert.ok(s.log.some(l => l.startsWith('🛠 Agreed fix') && l.includes('agreed by everyone at the table')));
+  }
 });
 
 test('spec 27: one no ends it, the proposer waits, and only the proposer withdraws', () => {
@@ -111,4 +114,16 @@ test('spec 27: a move made while a fix waits drops the fix', () => {
   proposeTableFix(t, 0, { edit: { kind: 'drawCards', target: 0, n: 1 }, reason: 'testing the agreement' });
   step(t, ws);
   assert.equal(t.proposal, null);
+});
+
+test('spec 27: a fix made inside a hidden step reaches everyone at once, and no take-back reaches past it', () => {
+  const { t, ws } = deal('FIX7', 47);
+  assert.notEqual(t.segKey, null, 'turn 1 opens on a hidden step');
+  const act = legalActions(t.state!, 0).find(a => a.type === 'activateResource')!;
+  tableAction(ws[0]!, act);
+  proposeTableFix(t, 0, { edit: { kind: 'drawCards', target: 0, n: 1 }, reason: 'my draw never happened' });
+  answerTableFix(t, 1, 'accept', t.proposal!.id);
+  answerTableFix(t, 2, 'accept', t.proposal!.id);
+  for (const s of t.seats) assert.equal(s.log.filter(l => l.startsWith('🛠 Agreed fix')).length, 1, 'every seat has the line now');
+  assert.throws(() => tableUndo(ws[0]!), /agreed fix stands/);
 });

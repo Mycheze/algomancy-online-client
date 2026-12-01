@@ -3820,7 +3820,9 @@ function doAmend(e: E, seat: Seat, by: Seat, edit: AmendEdit): void {
       break;
     }
   }
-  e.ev('info', `🛠 Agreed fix: ${text} — proposed by ${e.pname(seat)}, agreed by ${e.pname(by)}.`,
+  // spec 27: at a table everyone else still in the game said yes, not `by` alone
+  const agreed = e.s.players.length > 2 ? 'everyone at the table' : e.pname(by);
+  e.ev('info', `🛠 Agreed fix: ${text} — proposed by ${e.pname(seat)}, agreed by ${agreed}.`,
     { amend: edit.kind, seat, by });
 }
 

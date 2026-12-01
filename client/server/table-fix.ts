@@ -211,8 +211,9 @@ export function answerTableFix(t: Table, seat: number, op: 'accept' | 'decline' 
   t.proposal = null;
   const names = t.seats.map(s => s.name);
   const line = `🛠 Agreed fix: ${p.what} — proposed by ${names[p.seat]}, agreed by ${need.map(i => names[i]).join(', ')}.`;
+  // an edit's line is the engine's own (apply.ts doAmend); a rewind's is this one
   if (p.kind === 'edit') {
-    landFix(t, { type: 'amend', seat: p.seat, by: seat, edit: p.edit! } as Action, line);
+    landFix(t, { type: 'amend', seat: p.seat, by: seat, edit: p.edit! } as Action);
   } else {
     rewindTable(t, p.to!, line);
   }
