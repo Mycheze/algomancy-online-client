@@ -10134,6 +10134,8 @@ const MOD_PEEK_FALLBACK = 0.16;
  * the median of the 505 read by bot/pipeline/read_text_boxes.py, 813 of 1000 */
 const TEXT_TOP_FALLBACK = 0.813;
 function decorateZoom(src: HTMLElement, copy: HTMLElement): { extraH?: number } | void {
+  // the counter dial is answered on the table card; the zoom is for reading
+  copy.querySelector('.ctrbox')?.remove();
   // CT-408: the read of a token or resource a finger's tap armed carries its button
   if (ui.tapGo && tapGoKeyOf(src) === ui.tapGo.key) copy.insertAdjacentHTML('beforeend', zoomGoHtml(ui.tapGo));
   let badges: Badge[] | null = null;
