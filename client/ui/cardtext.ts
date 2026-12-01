@@ -1248,6 +1248,25 @@ export function entityTextBox(e: E, u: Entity): CardTextBox {
   };
 }
 
+/**
+ * The mods a box does not already name by their own line's tag: a graft
+ * folded into the composed ability, and a mod that donates no text. Counted,
+ * so a second copy of the same augment is matched by its own line.
+ */
+export function modsUnnamedBy<M extends { card: CardName }>(box: CardTextBox, mods: readonly M[]): M[] {
+  const named = new Map<string, number>();
+  for (const l of box.lines) {
+    if ((l.origin === 'augment' || l.origin === 'graft') && !l.composed) {
+      named.set(l.from, (named.get(l.from) ?? 0) + 1);
+    }
+  }
+  return mods.filter(m => {
+    const n = named.get(m.card) ?? 0;
+    if (n > 0) { named.set(m.card, n - 1); return false; }
+    return true;
+  });
+}
+
 const sign = (n: number): string => (n >= 0 ? `+${n}` : `${n}`);
 
 function isModified(u: Entity, lines: TextLine[], attrs: AttrLine[], stats: StatBreakdown | null): boolean {

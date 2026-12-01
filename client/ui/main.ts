@@ -65,7 +65,7 @@ import { dismissNotice, installRevealsLayer, isRevealsOpen, loadReveals, noticeR
 import { barNoticeHtml, COST_TOAST_HEAD, costToasts, foldNotices, type BarNotice } from './toast.ts';
 import { liveChip, liveLines, printsX } from './livecount.ts';
 import type { SpotTarget } from './fslot.ts';
-import { entityTextBox, iconizeText, predictionOf, printedTextBox, textBoxFor, txtIcon, attrReminders} from './cardtext.ts';
+import { entityTextBox, iconizeText, modsUnnamedBy, predictionOf, printedTextBox, textBoxFor, txtIcon, attrReminders} from './cardtext.ts';
 import type { AttrOrigin, CardTextBox, LineOrigin, StatBreakdown } from './cardtext.ts';
 import { census, diffCensus, HIDDEN_CARD, nameKeys } from './motion.ts';
 import { glossaryHits, GLOSSARY } from './glossary.ts';
@@ -9727,11 +9727,9 @@ function fieldMods(host: Entity): { mods?: string; modh?: number } {
   return { mods: `<div class="fieldmods">${html}</div>`, modh: Math.round(modh * 1000) / 1000 };
 }
 
-/** the rail's list of what a card is modded with, by name — the strips show
- * the bottom of each card and its name is at the top (owner, 2026-10-18: "it'd
- * be good to have a way to see which cards its modded with (their names, for
- * example, are impossible to see fully right now)"). A name shows its scan
- * on hover at once, as a card name in a deck description does. */
+/** the zoom's list of the mods its text box does not already name (a graft
+ * folded into the composed ability; a mod that donates no text). A mod with
+ * its own line is named once, in that line's tag. */
 function modNamesHtml(mods: readonly Entity[]): string {
   if (!mods.length) return '';
   return `<div class="modnames">${mods.map(m => {
@@ -10248,7 +10246,8 @@ function zoomPanelHtml(src: HTMLElement): string | null {
   const u = ref !== undefined ? h.state.entities[Number(ref)] : undefined;
   if (u) {
     if (faceOf(u) === HIDDEN_CARD) return null;
-    return `${textBoxHtml(entityTextBox(q(), u))}${modNamesHtml(modsOf(u))}`;
+    const box = entityTextBox(q(), u);
+    return `${textBoxHtml(box)}${modNamesHtml(modsUnnamedBy(box, modsOf(u)))}`;
   }
   if (src.dataset['prevstack'] !== undefined) return previewStackHtml(Number(src.dataset['prevstack']), { noFace: true }) || null;
   const name = src.dataset['prev'];
