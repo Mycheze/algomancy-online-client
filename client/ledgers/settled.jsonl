@@ -1810,3 +1810,5 @@
 {"id":"#447","on":"2026-12-01","as":"partial","to":["CT-584"],"note":"The visual half is fixed: a deployment play under its own play trigger (Lonely Forager under Unstable Apparition) was drawn resolved at once with the trigger after it, so the trigger looked as if it happened at the play's resolution; the play now waits beneath the trigger on the strip and resolves after it, as in battle (CR 703.7). NPVQ's own deployment plays before the report had no play trigger, so what the owner saw there is most likely the log: a unit played in deployment gets no line until it spawns. CT-584 carries that."}
 {"id":"CT-582","on":"2026-12-01","as":"done"}
 {"id":"#449","on":"2026-12-01","as":"fixed","to":["CT-582"]}
+{"id":"CT-583","on":"2026-12-01","as":"done"}
+{"id":"#450","on":"2026-12-01","as":"fixed","to":["CT-583"]}

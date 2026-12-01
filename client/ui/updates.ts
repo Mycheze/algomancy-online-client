@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-01', kind: 'fix', text: 'An arrow from one spell on the stack to another, like a negate aimed at a Fireball, now loops up over the stack and comes down onto its target, instead of a short line lost among the stacked cards.' },
   { date: '2026-12-01', kind: 'change', text: 'The card zoom no longer lists a modded card\'s augments again under its text: each augment is named once, above the ability it adds. Only a graft folded into the card\'s own ability is still named there.' },
   { date: '2026-12-01', kind: 'fix', text: 'Deployment: a card that triggers when you play something, like Unstable Apparition, now shows its trigger above your play on the stack, resolving first. Your play waits beneath it and resolves after, as it does in battle.' },
   { date: '2026-12-01', kind: 'change', text: 'Paying counters (Discharge, Soul Reaver) is now done on the board: every unit you can take counters from gets its own dial, set how many come off each, then press Pay. The bar shows X and what each unit will shrink to.' },
