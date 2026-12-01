@@ -1800,3 +1800,5 @@
 {"id":"#443","on":"2026-12-01","as":"fixed","to":["CT-580"]}
 {"id":"CT-578","on":"2026-12-01","as":"done"}
 {"id":"#441","on":"2026-12-01","as":"partial","to":["CT-579"],"note":"Its first half is fixed by CT-578: a Burst group may be cast in part, the rest erased (calebgannon, RQ 1404919325013311550). Two Stasis Sentries still double the raise: CT-579."}
+{"id":"CT-579","on":"2026-12-01","as":"done"}
+{"id":"#441","on":"2026-12-01","as":"fixed","to":["CT-578","CT-579"]}

@@ -1563,8 +1563,10 @@ export class E {
       seat, card: c, region, purpose: opts.purpose ?? 'play' as const,
       ...(opts.x !== undefined ? { x: opts.x } : {}),
     };
+    const mods = this.costModsFor(region);
     let total = base;
-    for (const { holder, mod } of this.costModsFor(region)) total += mod.delta?.(this, holder, ctx) ?? 0;
+    for (const { holder, mod } of mods) total = Math.max(total, mod.baseFloor?.(this, holder, ctx) ?? total);
+    for (const { holder, mod } of mods) total += mod.delta?.(this, holder, ctx) ?? 0;
     // CR 111.10k: Deferral Drone's resolved charge. Player-side, so it is NOT
     // region-scoped the way the CostMod layer above is (CR 111.10) — see types.ts.
     // CR 702.7a, 701.1c: a spell token is PRICED here now (casting one is playing a

@@ -81,12 +81,12 @@ test('report FXMF #304: Torrential Reclamation at X = 2 under a Stasis Sentry �
 /** D casts Wildfire at `x` into A's face in a battle in D's region, with a
  * Stasis Sentry there (and a Tranquility too, if asked). Returns what the cast
  * took out of D's pool and the damage it dealt. */
-function wildfire(seed: number, x: number, opts: { tranquility?: boolean } = {}): { paid: number; dealt: number } {
+function wildfire(seed: number, x: number, opts: { tranquility?: boolean; sentries?: number } = {}): { paid: number; dealt: number } {
   const h = new Harness(seed);
   toDeployment(h);
   const A = h.state.initiative as Seat, D = (1 - h.state.initiative) as Seat;
   const atk = spawn(h, A, 'Unit Token');
-  spawn(h, D, 'Stasis Sentry');
+  for (let i = 0; i < (opts.sentries ?? 1); i++) spawn(h, D, 'Stasis Sentry');
   if (opts.tranquility) spawn(h, D, 'Tranquility');
   giveResources(h, D, 'fire', 8);
   toNextBattle(h, A);
@@ -114,6 +114,30 @@ test('CR 107.5: Wildfire at X = 4 under a Stasis Sentry pays [4] — a base abov
 
 test('CR 111.10: Wildfire at X = 2 under a Stasis Sentry AND a Tranquility pays [4] (raised to 3, then +1) and deals 2', () => {
   assert.deepEqual(wildfire(74004, 2, { tranquility: true }), { paid: 4, dealt: 2 });
+});
+
+// CR 107.5: the Sentry SETS a base cost of three, so a second one sets it to
+// three again — it is a floor, not a second raise.
+test('CT-579 #441: two Stasis Sentries — Wildfire at X = 1 still pays [3], not [5]', () => {
+  assert.deepEqual(wildfire(74008, 1, { sentries: 2 }), { paid: 3, dealt: 1 });
+});
+
+test('CT-579 #441: two Stasis Sentries and a Tranquility — Wildfire at X = 2 pays [4], the tax still adds', () => {
+  assert.deepEqual(wildfire(74009, 2, { sentries: 2, tranquility: true }), { paid: 4, dealt: 2 });
+});
+
+test('CT-579 #441: two Stasis Sentries in the battle — a Fireball token costs [3], not [6]', () => {
+  const h = new Harness(74010);
+  toDeployment(h);
+  const A = h.state.initiative as Seat, D = (1 - h.state.initiative) as Seat;
+  const atk = spawn(h, A, 'Unit Token');
+  spawn(h, D, 'Stasis Sentry');
+  spawn(h, D, 'Stasis Sentry');
+  toNextBattle(h, A);
+  h.do({ type: 'declareAttack', seat: A, columns: [[atk]] });
+  const region = ent(h, atk)!.region;
+  assert.equal(new E(h.state).manaToPlay(A, 'Fireball', { region }), 3);
+  finishBattle(h);
 });
 
 test('CR 107.5: outside battle a Stasis Sentry changes nothing — Floral Singularity at X = 1 pays [1]', () => {

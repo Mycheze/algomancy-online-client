@@ -1500,6 +1500,13 @@ export interface CostCtx {
  */
 export interface CostMod {
   delta?: (g: E, self: Entity, ctx: CostCtx) => number;
+  /**
+   * CR 107.5: a base cost this modifier SETS ("Spells with base cost [three] or
+   * less have a base cost of [three]", Stasis Sentry), or undefined where it
+   * does not apply. Setting composes as a maximum, never a sum: two Sentries
+   * set three twice. `delta` applies on top of the highest floor.
+   */
+  baseFloor?: (g: E, self: Entity, ctx: CostCtx) => number | undefined;
   /* CR 111.10i: there is no X-FLOOR channel here, and that is deliberate. One
    * existed (`xMin`, CT-224, 2026-10-09) so Stasis Sentry could raise an X
    * spell's X to three; Caleb reversed that reading (2026-11-01: "you set
