@@ -1214,69 +1214,95 @@
   },
   {
     "key": "effects.casting.spell-tokens.burst",
-    "textHash": "0196b538b7a62a57",
+    "textHash": "d97ca27a4da5fad0",
     "verdict": "confirmed",
-    "round": 2,
-    "verifier": "U14-r2",
+    "round": 4,
+    "verifier": "U14-r4",
     "engine": [
       {
         "loc": "client/engine/src/apply.ts:spellTokenGroup",
         "agrees": true,
-        "note": "tokensOf(seat, tok.region) filtered to the same name"
+        "note": "burst group = caster's tokens in the token's region with t.card === tok.card"
+      },
+      {
+        "loc": "client/engine/src/apply.ts:doCastSpellToken",
+        "agrees": true,
+        "note": "cast refused unless the token is in the battle region (or home in deployment); offered when one token can be paid"
+      },
+      {
+        "loc": "client/engine/src/apply.ts:burstStep",
+        "agrees": true,
+        "note": "after the first pick the caster may stop; eraseUnplayedBurst erases the rest"
       }
     ],
     "tests_run": [
       {
-        "file": "client/engine/test/69-damage-batch.test.ts",
-        "pattern": "R81: Burst casts all your tokens OF THAT NAME",
+        "file": "425-cr-casting-and-stack.test.ts",
+        "pattern": "cr:effects.casting.spell-tokens.burst",
         "passed": true,
-        "asserts_claim": "yes for same name (not region)"
+        "asserts_claim": true
       },
       {
-        "file": "client/engine/test/03-stack.test.ts",
-        "pattern": "Burst casts them all at once",
+        "file": "1629-burst-cast-in-part.test.ts",
+        "pattern": "CT-578: with mana for all four",
         "passed": true,
-        "asserts_claim": "yes: two Fireballs, two stack items"
-      }
-    ],
-    "probes": [
+        "asserts_claim": true
+      },
       {
-        "file": "data/comprehensive-rules/build/probes/U14/u14-r2-probes.test.ts",
-        "title": "effects.casting.spell-tokens.burst: a same-name token in ANOTHER region is not cast with the group",
+        "file": "1629-burst-cast-in-part.test.ts",
+        "pattern": "CT-578",
         "passed": true,
-        "demonstrates": "yes: two battle-region Fireballs cast, the one in another region stays in play"
+        "asserts_claim": true
       }
     ],
+    "probes": [],
     "source_checks": [
       {
-        "ref": "Rulebook 2023 p.4 (Burst)",
+        "ref": "Rulebook 2023 p.4",
         "supports": "yes",
-        "note": "same name, same time, still unique spells"
+        "note": "Burst requires casting all your tokens with the same name at the same time"
       },
       {
-        "ref": "Rulebook 2023 p.4 (region)",
+        "ref": "Rulebook 2023 p.4",
         "supports": "yes",
-        "note": "tokens are cast only in their own region — the region limit is derived from this"
+        "note": "'They are still unique spells, but they are cast together.'"
       },
       {
-        "ref": "R309",
+        "ref": "Rulebook 2023 p.4",
         "supports": "yes",
-        "note": "\"every Fireball you control in that region\""
+        "note": "region bound"
+      },
+      {
+        "ref": "RQ 1404919325013311550",
+        "supports": "yes",
+        "note": "author calebgannon; replyTo/before is thegr8h0b0 asking whether, with 5 Fireballs and too few resources under The Silent, he is forced to pay for all or cannot cast; the answer: decide not to play some, the rest are erased. Same message: 'the fireballs are still individual spells'."
+      },
+      {
+        "ref": "owner register@72de434",
+        "supports": "yes",
+        "note": "consistent: every Fireball you control in that region"
       }
     ],
     "quote_spans": [
       {
-        "file": "data/rules/Algomancy-Rulebook-2023-07.txt",
-        "text": "to cast all of your tokens with the same name at the same"
+        "file": "data/comprehensive-rules/sources/printed-pages.json",
+        "text": "▪ Spell tokens have an attribute, Burst (6), which requires you"
       },
       {
-        "file": "client/docs/digital-rules.md",
-        "text": "Fireball casts every Fireball you control in that region, and your opponent"
+        "file": "data/comprehensive-rules/sources/printed-pages.json",
+        "text": "time. They are still unique spells, but they are cast together."
+      },
+      {
+        "file": "data/comprehensive-rules/sources/printed-pages.json",
+        "text": "only cast spell tokens in the region the token is in"
+      },
+      {
+        "file": "client/ledgers/rules-questions.snapshot.jsonl",
+        "text": "You can decide not to play some fireballs and the ones you don't play will be erased"
       }
     ],
     "basis_ok": true,
-    "problem": "",
-    "carried": "reworded, equivalence-checked 2026-10-11"
+    "problem": ""
   },
   {
     "key": "effects.casting.spell-tokens.taxed",

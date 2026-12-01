@@ -1484,8 +1484,8 @@ function doDiscardMe(e: E, seat: Seat, handIndex: number, c: CardDef): void {
 }
 
 /**
- * CR 803.5, 304.11g: Burst casts all your burst tokens OF THE SAME NAME in this region
- * at once, in deterministic id order. Playtest VEAV: "the game is trying to
+ * CR 803.5, 304.11g: Burst casts your burst tokens OF THE SAME NAME in this region
+ * at once, in deterministic id order; those the caster does not play are erased. Playtest VEAV: "the game is trying to
  * force me to cast my Fireball here, but Burst only applies to spell tokens
  * with the same NAME — I should be allowed to play Poison, let it resolve,
  * then play Fireball." Sourced: "a player must play all burst spells they
@@ -1538,12 +1538,55 @@ function spellTokenBill(e: E, seat: Seat, group: Entity[], region: number): { ma
   return { mana, life };
 }
 
-/** CR 702.7a: can `seat` pay for the cast `tok` would start in `region`? The offer
- * side of `doCastSpellToken`'s refusal — the same group, the same bill — so an
- * unaffordable cast is never offered. */
+/** CR 702.7a, 803.5: can `seat` pay for `n` tokens of `card` in `region`? Every
+ * token of a {Burst} group shares its name, so `n` of them cost `n` times one. */
+function canPayTokens(e: E, seat: Seat, card: CardName, region: number, n: number): boolean {
+  const mana = e.manaToPlay(seat, card, { region, purpose: 'play' });
+  const life = e.lifeToPlay(seat, card, { region, purpose: 'play' });
+  return e.openMana(seat) >= mana * n && e.canPayLife(seat, life * n);
+}
+
+/** CR 702.7a, 803.5: can `seat` cast `tok` in `region` — that is, pay for that one
+ * token? The rest of its {Burst} group need not be affordable: what is not
+ * played is erased. The offer side of `doCastSpellToken`'s refusal. */
 function canPaySpellToken(e: E, seat: Seat, tok: Entity, region: number): boolean {
-  const bill = spellTokenBill(e, seat, spellTokenGroup(e, seat, tok), region);
-  return e.openMana(seat) >= bill.mana && e.canPayLife(seat, bill.life.reduce((n, l) => n + l, 0));
+  return canPayTokens(e, seat, tok.card, region, 1);
+}
+
+/** CR 702.7a: pay the bill of the tokens actually cast — mana once, life per token */
+function payTokenBill(e: E, seat: Seat, name: CardName, bill: { mana: number; life: number[] }): void {
+  e.need(e.openMana(seat) >= bill.mana, `cannot pay [${bill.mana}] to cast ${name}`);
+  e.need(e.canPayLife(seat, bill.life.reduce((n, l) => n + l, 0)), `cannot pay the life to cast ${name}`);
+  if (bill.mana > 0) {
+    e.payMana(seat, bill.mana);
+    e.ev('info', `${e.pname(seat)} pays [${bill.mana}] to cast ${bill.life.length > 1 ? `${bill.life.length} ${name} tokens` : name}.`,
+      { seat, card: name, mana: bill.mana });
+  }
+  // CR 111.10d's life half, by the path `payCard` uses for a spell card: charged in
+  // the same breath as the mana, before anything reaches the stack. One charge
+  // per token, since each is its own play.
+  for (const life of bill.life) {
+    if (life <= 0) continue;
+    e.ev('info', `${e.pname(seat)} pays ${life} life to cast ${name}.`);
+    e.loseLife(seat, life, `${name} (added cost)`);
+  }
+}
+
+/** CR 803.5: the tokens of a {Burst} group its caster did not play are erased as the
+ * group is cast. A spell token is not a card, so it never reaches the erased pile;
+ * a mod riding it does (CR 506.2h), as at regroup. */
+function eraseUnplayedBurst(e: E, seat: Seat, name: CardName, played: number, ids: EntityId[]): void {
+  if (!ids.length) return;
+  const toks = ids.map(id => e.entity(id)).filter((t): t is Entity => !!t);
+  const mods = toks.flatMap(t => t.mods.map(id => e.entity(id)).filter((m): m is Entity => !!m));
+  // `cards` names only the mods: the chosen erase is not the regroup loss the client warns about
+  e.ev('erased',
+    `${e.pname(seat)} plays ${played} of ${played + toks.length} ${name} tokens; the rest are erased: `
+    + `${toks.map(t => `${t.card} ${t.x ?? ''}`.trimEnd()).join(', ')}`
+    + `${mods.length ? `, with ${mods.length} mod(s) on them` : ''}.`,
+    { seat, ids: toks.map(t => t.id), cards: mods.map(m => m.card) });
+  for (const m of mods) delete e.s.entities[m.id];
+  for (const t of toks) delete e.s.entities[t.id];
 }
 
 function doCastSpellToken(e: E, seat: Seat, entityId: EntityId, ordered = false, firstPick = false): void {
@@ -1570,28 +1613,10 @@ function doCastSpellToken(e: E, seat: Seat, entityId: EntityId, ordered = false,
   }
   const group = spellTokenGroup(e, seat, tok);
   // CR 702.7a: casting a spell token IS playing a spell, so it pays what the cost
-  // layer says a spell costs. Priced BEFORE anything moves — every token of a
-  // {Burst} group at the same instant, so no commit below can bump a counter
-  // (The Silent's) between one token's price and the next — and refused
-  // whole if the seat cannot pay: nothing is half-cast.
-  const bill = spellTokenBill(e, seat, group, region);
-  e.need(e.openMana(seat) >= bill.mana, `cannot pay [${bill.mana}] to cast ${c.name}`);
-  e.need(e.canPayLife(seat, bill.life.reduce((n, l) => n + l, 0)), `cannot pay the life to cast ${c.name}`);
-  if (bill.mana > 0) {
-    e.payMana(seat, bill.mana);
-    e.ev('info', `${e.pname(seat)} pays [${bill.mana}] to cast ${group.length > 1 ? `${group.length} ${c.name} tokens` : c.name}.`,
-      { seat, card: c.name, mana: bill.mana });
-  }
-  // CR 111.10d's life half, by the path `payCard` uses for a spell card: charged in
-  // the same breath as the mana, before anything reaches the stack. One charge
-  // per token, since each is its own play. (No card taxes a token in life
-  // today: Arbiter of Armistice prints "Cards", and a token is not a card.)
-  for (const life of bill.life) {
-    if (life <= 0) continue;
-    e.ev('info', `${e.pname(seat)} pays ${life} life to cast ${c.name}.`);
-    e.loseLife(seat, life, `${c.name} (added cost)`);
-  }
-  // CR 803.5d: the caster orders the burst — see burstStep
+  // layer says a spell costs. CR 803.5: the caster plays as many of a {Burst}
+  // group as they choose, at least the one cast, and the rest are erased.
+  e.need(canPaySpellToken(e, seat, tok, region), `cannot pay to cast ${c.name}`);
+  // CR 803.5d: the caster orders the burst, and may stop — see burstStep
   // `firstPick` (owner, report #322): the token clicked is the first pick, and
   // the last one is asked for rather than placed
   if (ordered && group.length > 1) {
@@ -1599,7 +1624,15 @@ function doCastSpellToken(e: E, seat: Seat, entityId: EntityId, ordered = false,
     e.settle();
     return;
   }
-  e.castChain(group.map(t => spellTokenItem(e, seat, region, t)), then);
+  // Unordered: the whole group when it can be paid for, else as many as can,
+  // the token cast first. Every token is priced before any of them commits, so
+  // no commit below can bump a counter (The Silent's) between one price and the next.
+  let n = group.length;
+  while (n > 1 && !canPayTokens(e, seat, tok.card, region, n)) n--;
+  const play = n === group.length ? group : [tok, ...group.filter(t => t !== tok)].slice(0, n);
+  payTokenBill(e, seat, c.name, spellTokenBill(e, seat, play, region));
+  eraseUnplayedBurst(e, seat, c.name, play.length, group.filter(t => !play.includes(t)).map(t => t.id));
+  e.castChain(play.map(t => spellTokenItem(e, seat, region, t)), then);
   e.settle();
 }
 
@@ -1643,8 +1676,8 @@ function spellTokenItem(e: E, seat: Seat, region: number, t: Entity): StackItem 
  * CR 803.5d — THE CASTER ORDERS A {BURST}. Owner, 2026-10-01 (report FXAE a86):
  * "it needs to do the same thing as stacking triggers where you click them in
  * the order you want them to resolve NOT in the order you want to put them on
- * the stack". The whole group still goes on at once, before anyone may respond
- * (CR 803.5, 304.11g, "all or nothing") — only the order is the caster's now.
+ * the stack". The tokens played still go on at once, before anyone may respond
+ * (CR 803.5, 304.11g) — and the caster may stop after any pick, the rest erased.
  *
  * One token at a time: which resolves next (a `burstPick` decision, answered
  * on the board — skipped when one is left), then that token's targets.
@@ -1661,17 +1694,23 @@ function spellTokenItem(e: E, seat: Seat, region: number, t: Entity): StackItem 
 function burstStep(e: E, seat: Seat, region: number, then: 'push' | 'resolve',
   aimed: StackItem[], remaining: EntityId[], picked?: EntityId, askLast = false): void {
   while (remaining.length) {
+    const first = e.entity(picked ?? remaining[0]!)!;
+    // CR 803.5: a token the caster cannot also pay for is not played, and is erased
+    if (!canPayTokens(e, seat, first.card, region, aimed.length + 1)) break;
     // the token the caster just picked, else the only one left, else ask
     const id = picked ?? remaining[0]!;
     if (picked === undefined && (remaining.length > 1 || askLast)) {
-      const first = e.entity(id)!;
       e.suspend({ type: 'burstPick', seat, region, then, aimed, remaining, ...(askLast ? { askLast: true as const } : {}) }, {
         seat, kind: 'targets',
         prompt: `${first.card}: pick the one that resolves ${ORDINALS[aimed.length] ?? `#${aimed.length + 1}`}`,
-        options: remaining.map(r => {
-          const t = e.entity(r)!;
-          return { label: `${t.card}${t.x !== undefined ? ` ${t.x}` : ''}`, value: { unit: r }, card: t.card };
-        }),
+        options: [
+          ...remaining.map(r => {
+            const t = e.entity(r)!;
+            return { label: `${t.card}${t.x !== undefined ? ` ${t.x}` : ''}`, value: { unit: r }, card: t.card };
+          }),
+          // CR 803.5: once one is played the caster may stop; the rest are erased
+          ...(aimed.length ? [{ label: `Play only ${aimed.length} — erase the other ${remaining.length}`, value: { stopBurst: true } }] : []),
+        ],
       });
     }
     const rest = remaining.filter(r => r !== id);
@@ -1683,6 +1722,20 @@ function burstStep(e: E, seat: Seat, region: number, then: 'push' | 'resolve',
     remaining = rest;
     picked = undefined;
   }
+  commitBurst(e, seat, region, then, aimed, remaining);
+}
+
+/** CR 803.5, 702.7a: an ordered {Burst} is paid for once every token played is
+ * aimed — only those — and the tokens left unpicked are erased as it is cast. */
+function commitBurst(e: E, seat: Seat, region: number, then: 'push' | 'resolve',
+  aimed: StackItem[], remaining: EntityId[]): void {
+  e.need(aimed.length > 0, 'a burst plays at least one token');
+  const name = aimed[0]!.card!;
+  payTokenBill(e, seat, name, {
+    mana: e.manaToPlay(seat, name, { region, purpose: 'play' }) * aimed.length,
+    life: aimed.map(() => e.lifeToPlay(seat, name, { region, purpose: 'play' })),
+  });
+  eraseUnplayedBurst(e, seat, name, aimed.length, remaining);
   e.castChain(then === 'push' ? [...aimed].reverse() : aimed, then);
 }
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
@@ -3192,7 +3245,12 @@ function doDecide(e: E, seat: Seat, choice: number | number[]): void {
   if (sus.type === 'burstPick') {
     // CR 803.5d: the next token of an ordered burst — it goes after `aimed`
     e.need(typeof choice === 'number' && dec.options[choice], 'bad choice');
-    const v = dec.options[choice]!.value as { unit: EntityId };
+    const v = dec.options[choice]!.value as { unit: EntityId } | { stopBurst: true };
+    if ('stopBurst' in v) {
+      commitBurst(e, seat, sus.region, sus.then, sus.aimed, sus.remaining);
+      e.settle();
+      return;
+    }
     e.need(sus.remaining.includes(v.unit), 'that token is not in this burst');
     burstStep(e, seat, sus.region, sus.then, sus.aimed, sus.remaining, v.unit, sus.askLast === true);
     e.settle();

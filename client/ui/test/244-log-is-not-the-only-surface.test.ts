@@ -711,7 +711,9 @@ test('[CR D7.4] the derivation itself is alive: every filter it uses matches som
   // 230 → 231 with CT-565 (owner 2026-11-16, "make it a draw"): E.endInDraw's
   // game-over for two players on the same total at 0 or less (CR 104.1b). The
   // game-over screen shows the draw, so it is not log-only.
-  assert.equal(sites.length, 231,`the engine and apply make ${sites.length} announcements`);
+  // 231 → 232 with CT-578: a Burst cast in part erases the tokens left unplayed
+  // (CR 803.5). It names the erased mods in `cards`, so the erased dialog has them.
+  assert.equal(sites.length, 232,`the engine and apply make ${sites.length} announcements`);
   assert.ok(sites.some(s => s.keys.includes('unit')), 'positive control: sites with a unit key exist');
   assert.ok(sites.some(s => !s.keys.length), 'and sites with no data at all');
   assert.ok(sites.some(s => ABSENCE.test(s.msg)), 'positive control: ABSENCE matches');

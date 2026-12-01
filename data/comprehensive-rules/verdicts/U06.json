@@ -2266,62 +2266,90 @@
   },
   {
     "key": "types.tokens.spell-tokens.burst",
-    "textHash": "c3333d6bc3c0059d",
+    "textHash": "32ebd033754bb931",
     "verdict": "confirmed",
-    "round": 2,
-    "verifier": "U06-r2",
+    "round": 4,
+    "verifier": "U06-r4",
     "engine": [
       {
         "loc": "client/engine/src/apply.ts:spellTokenGroup",
         "agrees": true,
-        "note": "tokensOf(seat, tok.region) filtered by card name; each becomes its own stack item"
+        "note": "burst group = caster's tokens in the token's region with t.card === tok.card"
+      },
+      {
+        "loc": "client/engine/src/apply.ts:doCastSpellToken",
+        "agrees": true,
+        "note": "cast refused unless the token is in the battle region (or home in deployment); offered when one token can be paid"
+      },
+      {
+        "loc": "client/engine/src/apply.ts:burstStep",
+        "agrees": true,
+        "note": "after the first pick the caster may stop; eraseUnplayedBurst erases the rest"
       }
     ],
     "tests_run": [
       {
         "file": "69-damage-batch.test.ts",
-        "pattern": "Burst casts all your tokens OF THAT NAME",
+        "pattern": "CR 803.5a: Burst casts all",
+        "passed": true,
+        "asserts_claim": true
+      },
+      {
+        "file": "417-cr-card-types.test.ts",
+        "pattern": "cr:types.tokens.spell-tokens.burst",
+        "passed": true,
+        "asserts_claim": true
+      },
+      {
+        "file": "1629-burst-cast-in-part.test.ts",
+        "pattern": "CT-578",
         "passed": true,
         "asserts_claim": true
       }
     ],
-    "probes": [
-      {
-        "file": "data/comprehensive-rules/build/probes/U06/u06-r2-probes.test.ts",
-        "title": "types.tokens.spell-tokens.burst: Burst groups by name across different X, and only tokens in the same region",
-        "passed": true,
-        "demonstrates": true
-      }
-    ],
+    "probes": [],
     "source_checks": [
       {
         "ref": "Manual p.15",
         "supports": "yes",
-        "note": "play all tokens with the same name at once; still individual spells"
+        "note": "'BURST ATTRIBUTE Requires the player to play all tokens with the same name at once.' The same page: 'Spell tokens may only be played in the region they are in.', which bounds the group to the region."
       },
       {
-        "ref": "R81",
+        "ref": "Manual p.15",
         "supports": "yes",
-        "note": ""
+        "note": "NOTE: still individual spells, played at the same time."
+      },
+      {
+        "ref": "RQ 1404919325013311550",
+        "supports": "yes",
+        "note": "author calebgannon; replyTo/before is thegr8h0b0 asking whether, with 5 Fireballs and too few resources under The Silent, he is forced to pay for all or cannot cast; the answer: decide not to play some, the rest are erased. Same message: 'the fireballs are still individual spells'."
+      },
+      {
+        "ref": "owner: Burst groups by NAME",
+        "supports": "yes",
+        "note": "consistent with the print; not needed as authority"
       }
     ],
     "quote_spans": [
       {
-        "file": "data/rules/Algomancy-Manual.txt",
+        "file": "data/comprehensive-rules/sources/printed-pages.json",
+        "text": "same name at once."
+      },
+      {
+        "file": "data/comprehensive-rules/sources/printed-pages.json",
         "text": "Multiple spell tokens played with burst are still individual spells, but they"
       },
       {
-        "file": "client/docs/digital-rules.md",
-        "text": "Burst groups by NAME"
+        "file": "data/comprehensive-rules/sources/printed-pages.json",
+        "text": "be played in the region they are in."
       },
       {
-        "file": "client/engine/src/apply.ts",
-        "text": "? e.tokensOf(seat, tok.region).filter(t => t.card === tok.card).sort((a, z) => a.id - z.id)"
+        "file": "client/ledgers/rules-questions.snapshot.jsonl",
+        "text": "You can decide not to play some fireballs and the ones you don't play will be erased"
       }
     ],
     "basis_ok": true,
-    "problem": "",
-    "carried": "demoted-example 2026-10-11"
+    "problem": ""
   },
   {
     "key": "types.tokens.spell-tokens.cost",

@@ -4,7 +4,7 @@
   "effective": "2026-10-10",
   "engineCommit": "76d01fa"
  },
- "generated_from": "sha256:b41b7d1aa2a57bcd",
+ "generated_from": "sha256:1e7a00913d738629",
  "rules": [
   {
    "num": "100.1",
@@ -9308,7 +9308,7 @@
    "sectionTitle": "Tokens",
    "chapterTitle": "3. Card Types",
    "parent": "304.11",
-   "text": "A spell token with Burst is cast together with every other spell token of the same name that its controller has in that region. They are still separate spells.",
+   "text": "A spell token with Burst is cast together with the other spell tokens of the same name that its controller has in that region. Its controller may choose not to play some of them; those are erased. They are still separate spells.",
    "see": [
     "803",
     "702"
@@ -20932,15 +20932,16 @@
    "sectionTitle": "Casting Spells",
    "chapterTitle": "7. Spells, Abilities and Effects",
    "parent": "702.7",
-   "text": "A spell token with Burst is cast together with all of its controller's spell tokens of the same name in the same region as it. They are still separate spells.",
+   "text": "A spell token with Burst is cast together with its controller's other spell tokens of the same name in the same region as it. Its controller may choose not to play some of them; those are erased. They are still separate spells.",
    "see": [
     "803",
     "703.4"
    ],
    "examples": [
-    "A player with two Fireballs in the battle region casts one; both go on the stack. A Fireball the same player has in another region is not cast."
+    "A player with two Fireballs in the battle region casts one and plays both; both go on the stack. A Fireball the same player has in another region is not cast.",
+    "A player with four Fireballs in the battle region plays only one of them and pays only for that one; the other three are erased."
    ],
-   "basis": "printed",
+   "basis": "mixed",
    "scope": "game",
    "engineDiffers": false,
    "discrepancies": [],
@@ -34833,13 +34834,14 @@
    "sectionTitle": "Other Keyword Abilities",
    "chapterTitle": "8. Keywords",
    "parent": "803",
-   "text": "Burst is a non-combat attribute printed on spell tokens. When a player casts a spell token with Burst, they cast every spell token of the same name that they control in that region at the same time. It is all or nothing.",
+   "text": "Burst is a non-combat attribute printed on spell tokens. When a player casts a spell token with Burst, they cast spell tokens of the same name that they control in that region at the same time. They choose how many of them to play, at least the one cast, and pay only for those; the ones they do not play are erased.",
    "see": [
     "304.11g",
     "702.7b"
    ],
    "examples": [
-    "Casting one Fireball in the battle region casts every Fireball its controller has there."
+    "A player who casts one Fireball in the battle region may play every Fireball they have there, and all of them are cast at once.",
+    "A player with four Fireballs in the battle region and mana for only two casts two of them; the other two are erased."
    ],
    "basis": "mixed",
    "scope": "game",

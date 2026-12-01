@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-01', kind: 'fix', text: 'Burst tokens: you can now cast just some of your Fireballs, Poisons or Crystals and pay only for those. After your first pick a button lets you stop, and the rest are erased. Short on mana, you can still cast what you can afford.' },
   { date: '2026-12-01', kind: 'fix', text: 'Paying Discharge\'s counters: the bar now says how many counters are left across all your units, and that the dial sizes one unit at a time. Stopping at X = 0 is no longer the big button.' },
   { date: '2026-11-30', kind: 'new', text: 'New card search: el:fire<=1 finds cards that ask for at most one fire pip, whatever else they cost. It works for every element and with =, <, >, <= and >=, so el:wood>=2 finds the heavy wood cards.' },
   { date: '2026-11-30', kind: 'new', text: 'New deck builder search: el:deck shows only the cards whose elements fit inside the elements already in your deck. A card with no element always fits, and -el:deck shows the ones that would add a new element.' },

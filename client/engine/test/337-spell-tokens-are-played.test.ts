@@ -147,10 +147,9 @@ test('CR 702.7a: a Burst group is priced at one instant and pays the sum', () =>
   // [2] + [4], which is what pricing the second after the first commits
   // would charge
   assert.equal(open(h, A), 3);
-  assert.ok(!offersCast(h, A, a) && !offersCast(h, A, b),
-    '[3] open pays for one Crystal but not the group, and Burst casts the group');
+  assert.ok(offersCast(h, A, a) && offersCast(h, A, b),
+    '[3] open pays for one Crystal, and the rest of a Burst group may be erased (CR 803.5)');
   giveResources(h, A, 'light', 1);
-  assert.ok(offersCast(h, A, a) && offersCast(h, A, b), '[4] open pays for the group');
   const before = open(h, A);
   h.do({ type: 'castSpellToken', seat: A, entityId: a });
   pick(h, { unit: raider });

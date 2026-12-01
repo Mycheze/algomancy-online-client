@@ -2210,11 +2210,15 @@
     "key": "effects.casting.spell-tokens.burst",
     "parent": "effects.casting.spell-tokens",
     "order": 2,
-    "text": "A spell token with Burst is cast together with all of its controller's spell tokens of the same name in the same region as it. They are still separate spells.",
+    "text": "A spell token with Burst is cast together with its controller's other spell tokens of the same name in the same region as it. Its controller may choose not to play some of them; those are erased. They are still separate spells.",
     "examples": [
       {
-        "text": "A player with two Fireballs in the battle region casts one; both go on the stack. A Fireball the same player has in another region is not cast.",
+        "text": "A player with two Fireballs in the battle region casts one and plays both; both go on the stack. A Fireball the same player has in another region is not cast.",
         "test": "425-cr-casting-and-stack.test.ts::cr:effects.casting.spell-tokens.burst — both battle-region Fireballs are cast together and one in another region is not"
+      },
+      {
+        "text": "A player with four Fireballs in the battle region plays only one of them and pays only for that one; the other three are erased.",
+        "test": "1629-burst-cast-in-part.test.ts::CT-578: with mana for all four the caster may still play one, pay [1], and erase three"
       }
     ],
     "see": [
@@ -2236,7 +2240,12 @@
           "quote": "only cast spell tokens in the region the token is in"
         }
       ],
-      "designer": [],
+      "designer": [
+        {
+          "ref": "RQ 1404919325013311550",
+          "quote": "You can decide not to play some fireballs and the ones you don't play will be erased"
+        }
+      ],
       "ours": [],
       "owner": [
         {
@@ -2247,14 +2256,17 @@
       ],
       "engine": [],
       "tests": [
-        "425-cr-casting-and-stack.test.ts"
+        "425-cr-casting-and-stack.test.ts",
+        "1629-burst-cast-in-part.test.ts"
       ]
     },
-    "basis": "printed",
+    "basis": "mixed",
     "scope": "game",
     "confidence": "high",
-    "notes": "Ordering of the group on the stack: 703.4b. The region scope follows from the Rulebook p.4 limit on where a token may be cast, and the owner ruling of 2026-10-01 (“The caster orders a Burst, one…”) states it for Burst.",
-    "sourceHashes": {}
+    "notes": "Ordering of the group on the stack: 703.4b. The region scope follows from the Rulebook p.4 limit on where a token may be cast, and the owner ruling of 2026-10-01 (“The caster orders a Burst, one…”) states it for Burst. The choice not to play some is Caleb's answer in the rules-questions channel; the print says all are cast (803.5).",
+    "sourceHashes": {
+      "RQ 1404919325013311550": "527ff34e836044b1bd765293aaaacb3c25982045bb9203b82958ddb77a201d38"
+    }
   },
   {
     "key": "effects.casting.targets-required",
