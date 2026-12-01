@@ -15,12 +15,13 @@ import {
 } from '../engine/src/apply.ts';
 import { getCard } from '../engine/src/cards/dsl.ts';
 import type { XPreviewRow } from '../engine/src/cards/dsl.ts';
+import { afterRemoval, counterSplitView, fillSplit, splitChoice, stepSplit, type SplitDraft } from './countersplit.ts';
 import {
   actionNeedsMenu, activatableUnits, activationBadge, activationNeedsConfirm,
   assignSplitStep, assignSplitStepper, assignSplitSubmit, autoHasteDone,
   blockPlanIssue, boardMenuEntries, cacheBlockReason, cardClasses, castableTokens, handBlockLine, handBlockReason,
-  counterAmountIndex, counterPickIndex, counterPickValue, counterPoolLine, counterStepper,
-  counterStepperCount, counterStopClass,
+  counterAmountIndex, counterPickValue, counterStepper,
+  counterStepperCount,
   dismissSeenCard, dismissSeenHand,
   erasedPileView, growCardLedger, handOfferBadge, handOffers,
   linkCardNames, modHostCount, modHostPhrase,
@@ -1184,6 +1185,8 @@ interface UiState {
    * offered it. */
   counterCount: number;
   counterFor: number;
+  /** a counter cost being built on the board (ui/countersplit.ts) */
+  ctrSplit: SplitDraft | null;
   /** CT-34/CR D7.2e: how much combat damage the elective-split ticker is offering
    * the victim currently being asked, and the decision id it was dialled for.
    * A strike asks one question per victim, so a fresh id always restarts at
@@ -1372,7 +1375,7 @@ interface UiState {
 }
 const freshUi = (): UiState => ({
   carrying: null, columns: [], backOnly: [], send: [], spellTokens: [], modding: null, menu: null, orderPicked: [], orderFor: -1,
-  counterCount: 1, counterFor: -1,
+  counterCount: 1, counterFor: -1, ctrSplit: null,
   assignCount: 0, assignFor: -1,
   numberCount: 0, numberFor: -1,
   decSearch: '', decSearchFor: -1, decSearchAll: false, orderAutoFor: -1,
@@ -2595,8 +2598,13 @@ function pickOnBoard(key: string): boolean {
   // BL-25/CR D7.2: a counter pick sends the (unit, amount) option the stepper
   // is dialled to, not the first option naming the unit
   if (key.startsWith('unit:')) {
-    const ctr = counterClickIndex(Number(key.slice(5)) as EntityId);
-    if (ctr >= 0) { act({ type: 'decide', seat: dec.seat, choice: ctr }); return true; }
+    const id = Number(key.slice(5)) as EntityId;
+    const split = counterSplitView(dec, ui.ctrSplit);
+    if (split.active) {
+      // the dial on the unit is the answer; the unit itself flips all and none
+      if (split.units.includes(id)) ui.ctrSplit = stepSplit(dec, ui.ctrSplit, id, 'toggle');
+      return split.units.includes(id);
+    }
   }
   const idx = pickIndexes(key);
   if (!idx.length) return false;
@@ -2639,10 +2647,19 @@ function counterCount(): number {
   return counterStepper(dec, ui.counterCount).count;
 }
 
-/** the option index a click on `unit` should send, or -1 */
-function counterClickIndex(id: EntityId): number {
-  const dec = h.state.decision;
-  return dec ? counterPickIndex(dec, id, counterCount()) : -1;
+/** the bar half of a counter cost built on the board: the running total, All
+ * and None, and Pay — the only one that answers (ui/countersplit.ts) */
+function counterSplitBarHtml(dec: Decision): string {
+  const v = counterSplitView(dec, ui.ctrSplit);
+  const full = v.counts.every((n, i) => n === v.caps[i]);
+  const quiet = v.variable && v.soFar + v.total === 0;
+  return `<span class="ctrsplitbar">
+    <span class="ctrhint">${pointerCanHover() ? 'Set' : 'Tap'} how many come off each glowing unit</span>
+    <button data-btn="ctrfill"${full ? ' disabled' : ''}>All</button>
+    <button data-btn="ctrnone"${v.total ? '' : ' disabled'}>None</button>
+    <button data-btn="ctrpay" class="${quiet ? 'declinebtn' : 'commitbtn'}"${v.canPay ? '' : ' disabled'}>${esc(v.payLabel)}</button>
+    ${v.note ? `<span class="ctrnote">${v.canPay ? '⚠ ' : ''}${esc(v.note)}</span>` : ''}
+  </span>`;
 }
 
 function counterStepperHtml(dec: Decision): string {
@@ -2652,8 +2669,6 @@ function counterStepperHtml(dec: Decision): string {
     `<button data-btn="${act}" title="${esc(title)}"${on ? '' : ' disabled'}>${txt}</button>`;
   // the 'amount' shape has no unit to click (the effect already fixed it), so
   // it needs a confirm of its own; the 'pick' shape's confirm IS the unit
-  // a pick sizes ONE unit; X can reach every unit's counters, a click each
-  const pool = counterPoolLine(dec);
   const take = v.mode === 'amount' && counterAmountIndex(dec, v.count) >= 0
     ? ` ${btn('ctrtake', `Take ${v.count}`, true, 'answer with this many')}` : '';
   // styled inline: ui/style.css belongs to another change in flight, and the
@@ -2662,8 +2677,7 @@ function counterStepperHtml(dec: Decision): string {
     v.hint ? `<span style="color:var(--dim)">${esc(v.hint)}</span> ` : ''}${
     btn('ctrdown', '−', v.canDown, 'one fewer')}<b style="min-width:1.2em;text-align:center">${v.count}</b>${
     btn('ctrup', '+', v.canUp, 'one more')}${
-    btn('ctrall', `All (${v.max})`, v.canAll, 'set the count to the most this can take — it does NOT submit')}${take}${
-    v.mode === 'pick' ? ` <span style="color:var(--dim)">per unit${pool ? ` · ${esc(pool)}` : ''}</span>` : ''}</span>`;
+    btn('ctrall', `All (${v.max})`, v.canAll, 'set the count to the most this can take — it does NOT submit')}${take}</span>`;
 }
 
 /* CT-34/CR D7.2e — the CR 608.6a elective damage-split ticker.
@@ -3298,6 +3312,8 @@ function cardHtml(name: string, opts: {
   go?: string;
   /** CR 102.3b: an earlier player's open pick in the effect asking now (ui/earlier.ts) */
   chosen?: boolean;
+  /** a counter cost's dial on this unit (ctrBoxHtml) */
+  ctrbox?: string;
 } = {}): string {
   // [35] the class list is ui/inspect.ts's cardClasses — `.activatable` is the
   // one class with no behaviour attached to it, so nothing but a test notices
@@ -3328,7 +3344,24 @@ function cardHtml(name: string, opts: {
     ${opts.die !== undefined ? dieHtml(opts.die) : ''}
     ${opts.warn ? placeWarnHtml(opts.warn) : ''}
     ${opts.dmg ? `<div class="dmg">${opts.dmg}</div>` : ''}
-    ${opts.mods ?? ''}${opts.go ?? ''}
+    ${opts.mods ?? ''}${opts.go ?? ''}${opts.ctrbox ?? ''}
+  </div>`;
+}
+
+/** The dial a counter cost puts on each unit it can take counters from: −, the
+ * die (how many come off; a tap flips all and none), +, and what the unit
+ * becomes. The pip die is the spell token's, so a count reads the same way. */
+function ctrBoxHtml(u: Entity, p: number, t: number): string {
+  const v = counterSplitView(h.state.decision, ui.ctrSplit);
+  const i = v.units.indexOf(u.id);
+  if (i < 0) return '';
+  const n = v.counts[i]!, cap = v.caps[i]!;
+  const after = afterRemoval(p, t, u.damage, n);
+  return `<div class="ctrbox${n ? ' on' : ''}">
+    <button data-btn="ctrsub" data-id="${u.id}" aria-label="one fewer"${n ? '' : ' disabled'}>−</button>
+    <button data-btn="ctrtog" data-id="${u.id}" class="ctrdie" title="${n} of ${cap} counters come off — tap for ${n >= cap ? 'none' : 'all'}">${dieHtml(n)}<small>of ${cap}</small></button>
+    <button data-btn="ctradd" data-id="${u.id}" aria-label="one more"${n < cap ? '' : ' disabled'}>+</button>
+    ${n ? `<div class="ctrafter${after.dies ? ' dies' : ''}">→ ${after.p}/${after.t}${after.dies ? ' · dies' : ''}</div>` : ''}
   </div>`;
 }
 
@@ -3567,6 +3600,7 @@ function unitHtml(u: Entity, opts: { selected?: boolean; clickable?: boolean; in
     warn: opts.inert ? undefined : placeWarnCache.get(u.id),
     // inert (B2): absent "sent" units are not targets and take no clicks
     data: opts.inert ? `data-previd="${u.id}"` : `data-act="unit" data-id="${u.id}" data-previd="${u.id}"`,
+    ...(opts.inert ? {} : { ctrbox: ctrBoxHtml(u, p, t) }),
   });
 }
 
@@ -6292,7 +6326,8 @@ function decisionBarHtml(dec: Decision, err: string): string {
   // drew a bar whose number and whose clickable scans disagreed for exactly
   // one frame — the frame the new menu appeared on.
   const step = counterStepper(dec, counterCount());
-  const stepperHtml = counterStepperHtml(dec);
+  const ctrSplit = counterSplitView(dec, ui.ctrSplit);
+  const stepperHtml = ctrSplit.active ? counterSplitBarHtml(dec) : counterStepperHtml(dec);
   const isCtrOpt = (i: number): boolean => counterPickValue(dec.options[i]!.value) !== null;
   // the counter pick's units glow on the board, and a click there sends the
   // amount the stepper is dialled to (pickOnBoard) — no scans down here
@@ -6336,7 +6371,7 @@ function decisionBarHtml(dec: Decision, err: string): string {
      */
     // report #206: and "No targets" — the stop of an up-to-N slot with nothing
     // picked yet — is an ordinary button too (inspect.ts declineButtonClass)
-    const declines = ramp ? '' : split.decline.map(i => optBtn(i, counterStopClass(dec, dec.options[i]!))).join(' ');
+    const declines = ramp || ctrSplit.active ? '' : split.decline.map(i => optBtn(i, declineButtonClass(dec.options[i]!))).join(' ');
     // CR D2.8/BL-30: the misclick question stands in front of the pick it is
     // about — same bar, so the board underneath is untouched and the target
     // highlights are still there to look at while you answer.
@@ -6345,9 +6380,11 @@ function decisionBarHtml(dec: Decision, err: string): string {
       if (o?.confirm) return confirmBarHtml(o.confirmWhy === 'noop' ? 'noop' : 'ally', dec.seat, esc(o.confirm), err);
     }
     // CT-181: an imposed cost says what it is (ui/boardpick.ts imposedCost)
-    const asked = imposedCost(dec, h.state)?.prompt ?? dec.prompt;
+    const asked0 = imposedCost(dec, h.state)?.prompt ?? dec.prompt;
+    // the dials say what to do; the engine's click instruction is for the old menu
+    const asked = ctrSplit.active ? asked0.replace(/ — click a unit to take counters off it$/, '') : asked0;
     return `<div class="promptbar pending"><span class="who">${who}:</span>
-        ${barMsg(iconizeText(asked) + boardHint)}
+        ${barMsg(iconizeText(asked) + (ctrSplit.active ? '' : boardHint))}
         ${stepperHtml}
         ${numberEntryHtml()}
         ${cardRow('decide')} <span class="decpicks">${btns}</span>
@@ -9711,7 +9748,7 @@ function modNamesHtml(mods: readonly Entity[]): string {
  * including them would make every click look like it had done something. */
 const CLICK_STATE_KEYS = ['carrying', 'columns', 'send', 'spellTokens', 'modding', 'menu',
   'orderPicked', 'draftPack', 'bottomPick', 'confirmDone', 'confirmPass', 'confirmDeploy',
-  'confirmHaste', 'confirmAct', 'tapGo', 'confirmRide', 'confirmCounter', 'confirmTarget', 'counterCount', 'assignCount', 'numberCount'] as const;
+  'confirmHaste', 'confirmAct', 'tapGo', 'confirmRide', 'confirmCounter', 'confirmTarget', 'counterCount', 'ctrSplit', 'assignCount', 'numberCount'] as const;
 
 /** everything a click may move, as one string */
 function clickSig(): string {
@@ -10898,6 +10935,17 @@ const BOARD_BTNS: Record<string, BtnHandler> = {
   // whole reason is that a unit with a lot of counters is exactly where you
   // want to see the number before you spend them. ui/inspect.ts says so in
   // the type (CounterStepperAction.submit is the literal false).
+  // a counter cost built on the board: the dials move, only Pay answers
+  ctrsub: btn => { ui.ctrSplit = stepSplit(h.state.decision, ui.ctrSplit, Number(btn.dataset['id']) as EntityId, 'sub'); },
+  ctradd: btn => { ui.ctrSplit = stepSplit(h.state.decision, ui.ctrSplit, Number(btn.dataset['id']) as EntityId, 'add'); },
+  ctrtog: btn => { ui.ctrSplit = stepSplit(h.state.decision, ui.ctrSplit, Number(btn.dataset['id']) as EntityId, 'toggle'); },
+  ctrfill: () => { ui.ctrSplit = fillSplit(h.state.decision, ui.ctrSplit, true); },
+  ctrnone: () => { ui.ctrSplit = fillSplit(h.state.decision, ui.ctrSplit, false); },
+  ctrpay: () => {
+    const dec = h.state.decision;
+    const choice = splitChoice(dec, ui.ctrSplit);
+    if (dec && choice) act({ type: 'decide', seat: dec.seat, choice });
+  },
   ctrup: () => { ui.counterCount = counterStepperCount(h.state.decision, ui.counterCount, 'up').count; },
   ctrdown: () => { ui.counterCount = counterStepperCount(h.state.decision, ui.counterCount, 'down').count; },
   ctrall: () => { ui.counterCount = counterStepperCount(h.state.decision, ui.counterCount, 'all').count; },

@@ -12,6 +12,7 @@ import { AMEND_DESTS, AMEND_SOURCES, AMEND_UNIT_DESTS, STATE_SCHEMA } from '../e
 import { amendProblem, amendText } from '../engine/src/amend.ts';
 import { singleCardsOf } from './cardladder.ts';
 import { DECK_LIST } from '../engine/src/cards/registry.ts';
+import { counterSplitUnits, isCounterPick } from '../engine/src/counter-split.ts';
 import { amendFrozen, apply, checkDeck, checkSingleCard, checkSingleDeck, makesUnits, decisionBlocks, forcedAction, hiddenSegment, legalActions as engineLegalActions, planningStep, sanitizeTrio, IllegalAction } from '../engine/src/apply.ts';
 // CR D8.4: `dealScenario` is `createGame` when no scenario id is passed. It is imported
 // instead of `createGame` so no deal in this file can forget the scenario. `isDealId`, not
@@ -336,6 +337,11 @@ function referenceKey(s: GameState, after: GameState, a: Action, sym: (id: Entit
       // never the decision's id: the suspension rollback takes decision ids off `nextId`, so a
       // renumbering moves them. The kind, option count and chosen labels are what it meant.
       const d = s.decision;
+      if (Array.isArray(a.choice) && isCounterPick(d)) {
+        const units = counterSplitUnits(d), counts = a.choice;
+        parts.push(String(d?.kind ?? '-'), 'split', units.map((u, i) => `${sym(u)}:${counts[i] ?? 0}`).join(','));
+        break;
+      }
       const picked = (Array.isArray(a.choice) ? a.choice : [a.choice])
         .map(i => { const o = d?.options[i]; return o ? `${o.label}/${o.card ?? ''}` : '∅'; });
       parts.push(String(d?.kind ?? '-'), String(d?.options.length ?? 0), picked.join(','));

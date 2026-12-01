@@ -1,11 +1,13 @@
-/* CT-580 / report #442 — Discharge's counter cost, as the bar draws it.
+/* CT-580 / reports #442 #443 — Discharge's counter cost, paid off the board.
  *
  * "[Switch1] /[Remove X +1/+1 counters from allies]: I deal X damage to target
- * unit." The engine asks one ally at a time and re-asks after each pick, so X
- * can reach every counter on every ally. The bar's dial sizes ONE pick (a pick
- * names one unit, so it caps at the biggest stack), and the loudest button on
- * the first ask was the stop at X = 0. A player who dialled the stepper and
- * pressed that button cast Discharge for nothing, twice in one evening.
+ * unit." The engine asks one ally at a time. The bar used to carry a dial that
+ * sized the NEXT click (so it capped at the biggest stack) beside a stop at
+ * X = 0, and a player who dialled it and pressed the button in front of them
+ * cast Discharge for nothing, twice in one evening.
+ *
+ * Now every ally the cost can take from wears a dial — −, a die, + — the bar
+ * says X and Pay, and Pay sends the whole split as one answer.
  *
  * Board: four attacking allies holding 8, 2, 8 and 1 counters — the shape of
  * the reported game (19 counters, the biggest stack 8).
@@ -14,8 +16,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { client } from './ui-driver.ts';
 import { Harness } from '../../engine/src/harness.ts';
-import type { Decision, EntityId, Seat } from '../../engine/src/types.ts';
-import { counterPoolLeft, counterStopClass } from '../inspect.ts';
+import type { EntityId, Seat } from '../../engine/src/types.ts';
+import { afterRemoval, counterSplitView, fillSplit, stepSplit, type SplitDecisionLike } from '../countersplit.ts';
 import { give, giveResources, spawn, toDeployment, toNextBattle } from '../../engine/test/util.ts';
 
 const ui = await client();
@@ -37,49 +39,94 @@ function discharge(seed = 16280): { h: Harness; A: Seat; allies: EntityId[] } {
   return { h, A, allies };
 }
 
-const stopIndex = (d: Decision): number =>
-  d.options.findIndex(o => !!o.value && typeof o.value === 'object' && 'doneCost' in (o.value as object));
-
-/** the class the bar gives the button that answers option `i` */
-function buttonClass(html: string, i: number): string {
-  const m = new RegExp(`<button (?:class="([^"]*)" )?data-btn="decide" data-i="${i}"`).exec(html);
-  assert.ok(m, `no button answers option ${i}`);
-  return m[1] ?? '';
+/** the dial on `id`: the die's count, or null when the unit wears none */
+function dialOn(html: string, id: EntityId): number | null {
+  const m = new RegExp(`data-btn="ctrtog" data-id="${id}"[^>]*title="(\\d+) of`).exec(html);
+  return m ? Number(m[1]) : null;
 }
 
-test('CT-580: the engine offers every counter on every ally — the premise', () => {
-  const { h } = discharge();
-  const d = h.state.decision!;
-  assert.match(d.prompt, /X = 0 so far/);
-  assert.equal(d.counterMax, 8, 'one pick takes at most the biggest stack');
-  assert.equal(counterPoolLeft(d), 19, 'but the menu reaches all 19');
-  assert.ok(stopIndex(d) >= 0, 'and X = 0 is a legal stop');
-});
-
-test('CT-580 #442 #443: the bar says the whole pool, and the X = 0 stop is not its main button', () => {
-  const { h, A } = discharge();
+test('CT-580 #442: every ally wears a dial at 0, and the bar pays X, not a stop', () => {
+  const { h, A, allies } = discharge();
   const html = ui.join(h.state, A, []);
-  const d = h.state.decision!;
-  assert.match(html, /19 counters left on 4 units/, 'the pool across every ally is said');
-  assert.match(html, /per unit/, 'the dial says it sizes one unit’s pick');
-  assert.equal(counterStopClass(d, d.options[stopIndex(d)]!), 'declinebtn');
-  assert.equal(buttonClass(html, stopIndex(d)), 'declinebtn',
-    'stopping at X = 0 is drawn as backing out, not as paying');
+  assert.deepEqual(allies.map(id => dialOn(html, id)), [0, 0, 0, 0], 'a dial on each of the four allies');
+  assert.match(html, /data-btn="ctrpay" class="declinebtn">Pay X = 0</, 'at X = 0 Pay is the quiet button');
+  assert.match(html, /X = 0 deals no damage/, 'and it says what X = 0 does');
+  assert.doesNotMatch(html, /That's enough/, 'the engine\'s stop is not drawn: Pay is the stop');
+  assert.doesNotMatch(html, /data-btn="ctrall"/, 'the old next-click dial is gone');
 });
 
-test('CT-580: after one unit is paid, the bar says what is left and the stop commits', () => {
+test('CT-580 #442: X reaches every counter — dials, the die, the unit itself — and Pay sends one answer', () => {
   const { h, A, allies } = discharge(16281);
   ui.join(h.state, A, []);
-  ui.click({ btn: 'ctrall' });
-  ui.actions();
-  ui.click({ act: 'unit', id: allies[0]! });
+  ui.click({ btn: 'ctrtog', id: allies[0]! });             // the die: all 8
+  ui.click({ btn: 'ctradd', id: allies[1]! });
+  ui.click({ btn: 'ctradd', id: allies[1]! });             // 2
+  ui.click({ act: 'unit', id: allies[2]! });               // the unit itself: all 8
+  ui.click({ btn: 'ctradd', id: allies[3]! });
+  let html = ui.click({ btn: 'ctrsub', id: allies[3]! });  // back to 0
+  assert.deepEqual(allies.map(id => dialOn(html, id)), [8, 2, 8, 0]);
+  assert.equal(ui.actions().length, 0, 'nothing is sent while the dials move');
+  assert.match(html, /data-btn="ctrpay" class="commitbtn">Pay X = 18</);
+  assert.match(html, /ctrafter">→ 1\/1</, 'each dial says what its unit becomes: 9/9 back to 1/1');
+  html = ui.click({ btn: 'ctrpay' });
   const sent = ui.actions();
-  assert.equal(sent.length, 1, 'a click on an attacking ally answers the cost');
+  assert.deepEqual(sent, [{ type: 'decide', seat: A, choice: [8, 2, 8, 0] }]);
   h.do(sent[0]!);
-  assert.equal(h.state.entities[allies[0]!]!.counters, 0, 'All took the whole stack of 8');
-  const html = ui.update(h.state, []);
-  const d = h.state.decision!;
-  assert.match(d.prompt, /X = 8 so far/);
-  assert.match(html, /11 counters left on 3 units/, 'the second unit is plainly still on offer');
-  assert.equal(buttonClass(html, stopIndex(d)), 'commitbtn', 'X = 8 is a real X: its stop commits');
+  assert.deepEqual(allies.map(id => h.state.entities[id]!.counters), [0, 0, 0, 1]);
+  assert.match(h.state.decision!.prompt, /target unit/, 'paid in one go; now aim');
+});
+
+test('CT-580: All and None on the bar', () => {
+  const { h, A, allies } = discharge(16282);
+  ui.join(h.state, A, []);
+  let html = ui.click({ btn: 'ctrfill' });
+  assert.deepEqual(allies.map(id => dialOn(html, id)), [8, 2, 8, 1]);
+  assert.match(html, />Pay X = 19</);
+  html = ui.click({ btn: 'ctrnone' });
+  assert.deepEqual(allies.map(id => dialOn(html, id)), [0, 0, 0, 0]);
+});
+
+test('CT-580: a new question starts every dial at 0; the dials clamp to each unit', () => {
+  const dec: SplitDecisionLike = {
+    id: 7, prompt: 'Discharge: remove X +1/+1 counters from allies (X = 0 so far) — additional cost',
+    options: [
+      { label: 'a', value: { counterFrom: 1 } }, { label: 'a2', value: { counterFrom: 1, n: 2 } },
+      { label: 'b', value: { counterFrom: 2 } },
+      { label: 'stop', value: { doneCost: true } },
+    ],
+  };
+  let d = stepSplit(dec, null, 1 as EntityId, 'add');
+  d = stepSplit(dec, d, 1 as EntityId, 'add');
+  d = stepSplit(dec, d, 1 as EntityId, 'add');
+  assert.deepEqual(counterSplitView(dec, d).counts, [2, 0], '+ stops at the stack');
+  d = stepSplit(dec, d, 1 as EntityId, 'toggle');
+  assert.deepEqual(counterSplitView(dec, d).counts, [0, 0], 'the die at its top flips to none');
+  d = fillSplit(dec, d, true);
+  assert.equal(counterSplitView(dec, d).total, 3);
+  assert.deepEqual(counterSplitView({ ...dec, id: 8 }, d).counts, [0, 0], 'a new decision id resets');
+});
+
+test('CT-580: Soul Reaver (X ≥ 1, from me): one dial, and Pay is off at 0', () => {
+  const h = new Harness(16283);
+  toDeployment(h);
+  const A = h.state.deployPlayer!, D = (1 - A) as Seat;
+  const sr = spawn(h, A, 'Soul Reaver');
+  h.state.entities[sr]!.counters = 3;
+  spawn(h, D, 'Lurking Slimebeast');
+  giveResources(h, A, 'metal', 1);
+  toNextBattle(h, A);
+  h.do({ type: 'declareAttack', seat: A, columns: [[sr]] });
+  h.do({ type: 'activateAbility', seat: A, entityId: sr, abilityIndex: 0, via: 'augment' });
+  let html = ui.join(h.state, A, []);
+  assert.equal(dialOn(html, sr), 0);
+  assert.match(html, /data-btn="ctrpay" class="declinebtn" disabled>Pay X = 0</);
+  assert.match(html, /take at least 1/);
+  html = ui.click({ btn: 'ctrtog', id: sr });
+  assert.match(html, /data-btn="ctrpay" class="commitbtn">Pay X = 3</);
+});
+
+test('CT-580: the dial says when taking counters kills the unit (damage already marked)', () => {
+  assert.deepEqual(afterRemoval(4, 4, 2, 2), { p: 2, t: 2, dies: true });
+  assert.deepEqual(afterRemoval(4, 4, 1, 2), { p: 2, t: 2, dies: false });
+  assert.deepEqual(afterRemoval(4, 4, 3, 0), { p: 4, t: 4, dies: false }, 'nothing taken, nothing said');
 });

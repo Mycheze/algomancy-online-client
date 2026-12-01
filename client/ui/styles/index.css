@@ -110,3 +110,5 @@
 @import "pages/59-collab.css";
 /* the card editor (ui/pages/cardeditor.ts): after the frame it lays out */
 @import "pages/60-card-editor.css";
+/* a counter cost paid off the board: the dial on each unit */
+@import "board/61-counter-split.css";

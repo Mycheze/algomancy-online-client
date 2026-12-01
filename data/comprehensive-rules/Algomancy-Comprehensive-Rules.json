@@ -4,7 +4,7 @@
   "effective": "2026-10-10",
   "engineCommit": "76d01fa"
  },
- "generated_from": "sha256:1e7a00913d738629",
+ "generated_from": "sha256:5d0d2fbba1fe725a",
  "rules": [
   {
    "num": "100.1",
@@ -41825,12 +41825,13 @@
    "sectionTitle": "Confirmations and Misclicks",
    "chapterTitle": "Annex D — Digital Play Conventions",
    "parent": "D7.2",
-   "text": "A cost that removes counters from allies asks the player to click a unit. One click may take several counters from that unit, up to the most that one unit can give.",
+   "text": "A cost that removes counters puts a dial on every unit it can take them from. The player sets how many come off each unit, up to that unit's own counters, and the total is X. Nothing is paid until the player presses Pay, which pays the whole split at once.",
    "see": [
     "111"
    ],
    "examples": [
-    "Four counters are spread over two allies, two each. One pick can take at most two."
+    "Discharge with allies holding 8, 2, 8 and 1 counters: each ally shows a dial, and X can be set to any total up to 19 before paying.",
+    "Soul Reaver removes counters only from itself: one dial, on Soul Reaver, and Pay stays off at 0."
    ],
    "basis": "owner",
    "scope": "digital",
@@ -41838,7 +41839,7 @@
    "discrepancies": [],
    "openQuestion": false,
    "untested": false,
-   "verdict": "confirmed"
+   "verdict": "stale"
   },
   {
    "num": "D7.2e",

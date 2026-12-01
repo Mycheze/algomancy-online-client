@@ -22,6 +22,7 @@
  * replay-room must never import rooms.ts (it pulls in the socket layer).
  */
 import type { Action, GameState, Seat } from '../engine/src/types.ts';
+import { counterSplitUnits, isCounterPick } from '../engine/src/counter-split.ts';
 
 /** one logged action of a cut, as the options and the triage tool need it */
 export interface CutItem {
@@ -83,7 +84,10 @@ export function describe(a: Action, s: GameState, i: number, hidden: boolean): C
     else if (a.type === 'activateAbility' || a.type === 'castSpellToken') card = s.entities[a.entityId]?.card ?? null;
     else if (a.type === 'decide' && s.decision) {
       const ch = Array.isArray(a.choice) ? a.choice : [a.choice];
-      detail = s.decision.options.length
+      if (Array.isArray(a.choice) && isCounterPick(s.decision)) {
+        const units = counterSplitUnits(s.decision), counts = a.choice;
+        detail = clip(units.flatMap((u, i) => counts[i] ? [`${counts[i]} off ${s.entities[u]?.card ?? `#${u}`}`] : []).join(' + ') || 'X = 0');
+      } else detail = s.decision.options.length
         ? clip(ch.map(c => s.decision!.options[c]?.label ?? `#${c}`).join(' + '))
         : `${a.choice}`;
     }

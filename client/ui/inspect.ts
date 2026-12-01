@@ -2797,40 +2797,6 @@ export function counterPickIndex(
   return best;
 }
 
-/** How many counters a 'pick' menu can still take across every unit it names:
- * each unit's largest offered amount, summed. The dial sizes one pick, so its
- * max is the biggest stack; X can reach this whole pool, one unit per click
- * (CR 702.6b). 0 for a decision that is not a counter pick. */
-export function counterPoolLeft(dec: CounterDecisionLike | null | undefined): number {
-  const most = new Map<EntityId, number>();
-  for (const o of dec?.options ?? []) {
-    const p = counterPickValue(o.value);
-    if (p) most.set(p.unit, Math.max(most.get(p.unit) ?? 0, p.n));
-  }
-  return [...most.values()].reduce((a, b) => a + b, 0);
-}
-
-/** what the bar says beside a VARIABLE counter cost's dial: the pool still on
- * the board, so a second unit plainly stays clickable after the first. '' on a
- * fixed cost, whose menu is capped by what is owed and says "(k of n)". */
-export function counterPoolLine(dec: CounterDecisionLike | null | undefined): string {
-  if (!dec || !/X = \d+ so far/.test(dec.prompt)) return '';
-  const left = counterPoolLeft(dec), units = counterPickUnits(dec).length;
-  if (!left) return '';
-  return `${left} counter${left === 1 ? '' : 's'} left on ${units} unit${units === 1 ? '' : 's'}`;
-}
-
-/** The class of a counter cost's stop. On a counter pick the affirmative act
- * is clicking a unit, so the stop with nothing taken yet (X = 0, CR 107.2b) is
- * backing out and is drawn quiet; once X > 0 it is the commit it is on a ramp. */
-export function counterStopClass(
-  dec: CounterDecisionLike | null | undefined, o: DecisionOptionLike,
-): 'commitbtn' | 'declinebtn' | '' {
-  const cls = declineButtonClass(o);
-  if (cls !== 'commitbtn' || !dec || counterPoolLeft(dec) === 0) return cls;
-  return /X = 0 so far/.test(dec.prompt) ? 'declinebtn' : cls;
-}
-
 /** the 'amount' shape's confirm: the option whose value IS the count, or -1 */
 export function counterAmountIndex(dec: CounterDecisionLike | null | undefined, want: number): number {
   if (!dec) return -1;

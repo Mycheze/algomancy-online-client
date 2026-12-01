@@ -20,6 +20,7 @@ import { dealSummary, draftPool, sanitizeDraftDeal, type DraftDeal } from './dra
 import { checkLessonDeck, sanitizeLessonDeal, type LessonDeal } from './lessondeal.ts';
 import { rngShuffle, rngNext } from './rng.ts';
 import { amendProblem, amendText } from './amend.ts';
+import { counterPickOption, counterSplitCaps, counterSplitUnits, counterStopOption, isCounterPick } from './counter-split.ts';
 
 export { IllegalAction };
 
@@ -3162,11 +3163,45 @@ function decisionValue(e: E, dec: Decision, choice: number | number[]): unknown 
   return dec.options[choice as number]!.value;
 }
 
+/** A counter cost's whole split in one answer (counter-split.ts): each unit's
+ * share is the single pick the engine already asks for, played in menu order,
+ * then the variable cost's stop. CR 702.6b: X is what came off, and nothing
+ * else changes, so the split reaches the state its clicks would. */
+function doCounterSplit(e: E, seat: Seat, counts: number[]): void {
+  const first = e.s.decision!;
+  const units = counterSplitUnits(first);
+  const caps = counterSplitCaps(first);
+  e.need(counts.length === units.length, 'a counter split names every unit offered');
+  counts.forEach((c, i) => e.need(Number.isInteger(c) && c >= 0 && c <= caps[i]!, 'bad counter split'));
+  const steps = units.map((u, i) => [u, counts[i]!] as const).filter(([, c]) => c > 0);
+  const stillAsking = (): boolean => e.s.decision?.seat === seat && isCounterPick(e.s.decision);
+  for (let k = 0; k <= steps.length; k++) {
+    const last = k === steps.length;
+    const dec = e.s.decision;
+    e.need(dec && stillAsking(), 'the counter cost was paid before the split ran out');
+    const idx = last ? counterStopOption(dec) : counterPickOption(dec, steps[k]![0], steps[k]![1]);
+    // CR 702.6b: a fixed cost has no stop, and its last pick closes it
+    e.need(idx >= 0, last ? 'the split does not pay the whole cost' : 'bad counter split');
+    try {
+      doDecide(e, seat, idx);
+    } catch (sig) {
+      if (!(sig instanceof Suspended) || last) throw sig;
+      if (k + 1 < steps.length || stillAsking()) continue;
+      throw sig;
+    }
+    if (last) return;
+    // no new question: the cost closed itself (pool empty, or a fixed cost met)
+    e.need(k + 1 === steps.length, 'the counter cost was paid before the split ran out');
+    return;
+  }
+}
+
 function doDecide(e: E, seat: Seat, choice: number | number[]): void {
   const dec = e.s.decision;
   const sus = e.s.suspension;
   e.need(dec && sus, 'no decision is pending');
   e.need(dec.seat === seat, 'not your decision');
+  if (Array.isArray(choice) && isCounterPick(dec)) return doCounterSplit(e, seat, choice);
   e.s.decision = null;
   e.s.suspension = null;
 
