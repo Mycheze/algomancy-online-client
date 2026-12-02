@@ -64,7 +64,17 @@ should try it on an iPad" (those ship, and go in the night log). A branch the
 worker cannot get green twice is archived and retried in a week, never posted.
 A deploy that restarts a service waits until no game or challenge
 file on the VPS has been written for 10 minutes; a failed health check rolls
-the box back to the previous commit and **pauses the steward**.
+the box back to the previous commit and **pauses the steward**. Which services
+restart is decided again at deploy time from the range the box actually moves
+over (its head to master, the commit it is pinned to), not only from what was
+queued. Each restart must be **proved**: the command succeeds and the unit comes
+back as a new process (a fresh systemd InvocationID), or the deploy counts as
+failed and rolls back. An old process still answering passes any health check,
+so a deploy on 2026-12-02 rebuilt the page and left the old game server up
+(`steward/test-restart.sh`, in the gate's `test:steward`). And once per master
+the runner asks the box whether the game server started before the last commit
+to anything it reads; if so it queues a game restart (quiet-server rules as
+ever), so a server left stale by any route repairs itself.
 
 A thread that does reach the owner opens on **Needs from you** (one question he
 can answer in one reply) and **In short** (plain words: what players saw, what

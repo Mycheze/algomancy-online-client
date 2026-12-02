@@ -276,6 +276,15 @@ deploy_master() {
   local sha vh pol why n f
   sha=$(g rev-parse origin/master)
   mg_green_at "$sha" || return 0
+  # once per master: is the game server older than the code it serves? Then it restarts, quietly
+  if [ "$(cat "$STATE/game-checked-sha" 2>/dev/null)" != "$sha" ]; then
+    f=$(vps "$(game_stale_cmd "$VREPO")" 2>/dev/null) || { log "deploy-master: VPS unreachable, will retry"; return 0; }
+    echo "$sha" > "$STATE/game-checked-sha"
+    if [ "$f" = STALE ]; then
+      log "deploy-master: the game server started before the code it serves last changed — restarting it"
+      want_deploy true false "the game server was older than the code on the box"
+    fi
+  fi
   for f in "$VH" "$STATE/rolled-back-sha" "$STATE/master-deploy-queued"; do
     [ "$(cat "$f" 2>/dev/null)" = "$sha" ] && return 0
   done
@@ -405,6 +414,26 @@ gate() {
 vps() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$VPS" "$@"; }
 VH="$STATE/vps-head"   # the commit the VPS was last seen on: a cache, so a quiet tick needs no ssh
 
+# restart each unit and prove it took: the restart must succeed and the unit come back as a NEW
+# process (systemd gives every start a fresh InvocationID). An old process still answering passes
+# any health check, which is how a deploy once rebuilt the page and left the old game server up.
+# Prints why, and fails, on the first unit that did not restart.
+restart_units() { # unit...
+  local u before after
+  for u in "$@"; do
+    before=$(vps "systemctl show -p InvocationID --value $u") || { echo "could not read $u before restarting it"; return 1; }
+    vps "sudo -n systemctl restart $u" >/dev/null 2>&1 || { echo "the restart of $u was refused or failed"; return 1; }
+    after=$(vps "systemctl show -p InvocationID --value $u") || { echo "could not read $u after restarting it"; return 1; }
+    if [ -z "$after" ] || [ "$after" = "$before" ]; then echo "$u is still the process from before the restart"; return 1; fi
+  done
+}
+
+# the box-side test for a game server older than its code: the last commit to anything it reads
+# (policy.mjs restartGame's paths) is newer than the unit's last start. Prints STALE or nothing.
+game_stale_cmd() { # repo
+  printf '%s' "s=\$(date -d \"\$(systemctl show -p ActiveEnterTimestamp --value algomancy-game)\" +%s) && c=\$(git -C $1 log -1 --format=%ct HEAD -- client/engine/src client/server data ':!client/server/test' ':!client/server/e2e' ':!data/rulings') && [ -n \"\$c\" ] && [ \"\$c\" -gt \"\$s\" ] && echo STALE || true"
+}
+
 # merge a deploy request into state/pending-deploy (flags OR together)
 want_deploy() { # restartGame restartBot why
   local cur='{"restartGame":false,"restartBot":false,"why":[]}'
@@ -418,6 +447,15 @@ try_deploy() {
   local p rg rb why busy prev out
   p=$(cat "$STATE/pending-deploy"); rg=$(jq -r .restartGame <<<"$p"); rb=$(jq -r .restartBot <<<"$p"); why=$(jq -r '.why|join("; ")' <<<"$p")
   if [ "$STEWARD_MODE" != live ]; then log "DRY: would deploy (game=$rg bot=$rb): $why"; rm -f "$STATE/pending-deploy"; return 0; fi
+  # the restarts follow the range the box will actually move over, as well as what was queued: a
+  # request queued against an older box head can say "no restart" for a range that changes the server
+  local vhead target rpol
+  target=$(g rev-parse origin/master)
+  vhead=$(vps "git -C $VREPO rev-parse HEAD" 2>/dev/null) || { log "deploy: VPS unreachable, will retry"; return 0; }
+  if g merge-base --is-ancestor "$vhead" "$target" 2>/dev/null && rpol=$(policy "$vhead" "$target"); then
+    [ "$(jq -r .deploy.restartGame <<<"$rpol")" = true ] && rg=true
+    [ "$(jq -r .deploy.restartBot <<<"$rpol")" = true ] && rb=true
+  fi
   if [ "$rg" = true ] || [ "$rb" = true ]; then
     busy=$(vps "find $VREPO/var/games $VREPO/var/tables $VREPO/var/challenges -name '*.json' -mmin -$STEWARD_IDLE_MIN 2>/dev/null | wc -l") || { log "deploy: VPS unreachable, will retry"; return 0; }
     if [ "${busy:-1}" -gt 0 ]; then log "deploy waiting: $busy game file(s) touched in the last $STEWARD_IDLE_MIN min"; return 0; fi
@@ -427,7 +465,7 @@ try_deploy() {
     test -z \"\$(git status --porcelain --untracked-files=no)\" || { echo DIRTY; exit 3; }
     test \"\$(git rev-parse --abbrev-ref HEAD)\" = master || { echo NOT-MASTER; exit 3; }
     prev=\$(git rev-parse HEAD)
-    git pull -q --ff-only
+    git fetch -q origin && git merge -q --ff-only $target
     if ! git diff --quiet \$prev HEAD -- client/engine/package-lock.json client/server/package-lock.json; then
       npm --prefix client/engine ci --no-audit --no-fund >/dev/null && npm --prefix client/server ci --no-audit --no-fund >/dev/null; fi
     if ! git diff --quiet \$prev HEAD -- bot/requirements.txt; then .venv/bin/pip install -q -r bot/requirements.txt; fi
@@ -441,22 +479,26 @@ try_deploy() {
   prev=$(awk '/^PREV/{print $2}' <<<"$out")
   local units=""; [ "$rg" = true ] && units="algomancy-game"; [ "$rb" = true ] && units="$units algomancy-web algomancy-bot"
   # one unit per sudo call: the VPS's narrowed sudo allows each restart by name, not a list
-  [ -n "$units" ] && vps "for u in $units; do sudo -n systemctl restart \$u; done"
-  local ok=0
-  for _ in $(seq 1 30); do
-    if curl -fsS -m 10 -o /dev/null "$SITE/" && { [ -z "$units" ] || vps "systemctl is-active -q $units"; }; then ok=1; break; fi
-    sleep 4
-  done
+  local ok=0 rerr=""
+  # shellcheck disable=SC2086
+  if [ -n "$units" ] && ! rerr=$(restart_units $units); then
+    log "deploy: $rerr"
+  else
+    for _ in $(seq 1 30); do
+      if curl -fsS -m 10 -o /dev/null "$SITE/" && { [ -z "$units" ] || vps "systemctl is-active -q $units"; }; then ok=1; break; fi
+      sleep 4
+    done
+  fi
   if [ $ok = 1 ]; then
     log "deployed $(awk '/^PREV/{print $4}' <<<"$out") (was $prev)"; journal deploy deployed sha="$(awk '/^PREV/{print $4}' <<<"$out")" units="$units" why="$why"
     awk '/^PREV/{print $4}' <<<"$out" > "$VH"
     rm -f "$STATE/pending-deploy"; notify "deployed: $why"
   else
-    log "deploy FAILED health check → rolling back to $prev"
+    log "deploy FAILED (${rerr:-health check}) → rolling back to $prev"
     awk '/^PREV/{print $4}' <<<"$out" > "$STATE/rolled-back-sha"; echo "$prev" > "$VH"
     vps "set -e; cd $VREPO; git reset -q --hard $prev; npm --prefix client/ui run build >/dev/null 2>&1; ${units:+for u in $units; do sudo -n systemctl restart \$u; done}" || true
     journal deploy deploy-rolled-back sha="$prev" why="$why"
-    touch "$STATE/paused"; notify "⚠ deploy failed its health check and was ROLLED BACK to $prev; steward paused. Why: $why"
+    touch "$STATE/paused"; notify "⚠ deploy failed (${rerr:-its health check}) and was ROLLED BACK to $prev; steward paused. Why: $why"
     return 1
   fi
 }

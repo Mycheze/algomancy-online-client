@@ -97,6 +97,9 @@ async function main(): Promise<void> {
         const act = choose(c.legal);
         if (!act) continue;
         const before = c.msgs.length;
+        // a legal list is spent once a move is sent from it: the next move waits for the board the
+        // server pushes after this one, however long a loaded box takes to send it
+        c.legal = [];
         c.send({ t: 'action', action: act });
         moved = true;
         moves++;
