@@ -254,3 +254,4 @@
 
 /* the Format row (docs/27 §16) wraps rather than overflows */
 .homeformat { flex-wrap: wrap; }
+.homeformatshut { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; }

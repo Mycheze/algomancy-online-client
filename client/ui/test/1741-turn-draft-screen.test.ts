@@ -177,7 +177,13 @@ test('§5 the home page: Format is one more row', () => {
   assert.deepEqual(labels(live), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes'], 'every row the Draft tab had, and Format');
   assert.match(live, /class="ui-segmented__option on" data-btn="home-dformat"[^>]*data-v="live">Live Draft</);
   assert.match(live, /data-btn="home-cube"/, 'Cube draft is where it was');
+  for (const f of ['winston', 'winchester', 'housman', 'grid']) assert.doesNotMatch(live, new RegExp(`data-v="${f}"`), `${f} waits behind More formats`);
+  assert.match(live, /<button[^>]*data-btn="home-formats"[^>]*aria-expanded="false"[^>]*>(?:<span>)?More formats/);
+  const opened = homeHtml(home({}, { formatsOpen: true }));
+  for (const f of ['winston', 'winchester', 'housman', 'grid']) assert.match(opened, new RegExp(`data-v="${f}"`), `${f} once opened`);
+  assert.doesNotMatch(opened, /data-btn="home-formats"/);
   const grid = homeHtml(home({}, { format: 'grid' }));
+  assert.match(grid, /data-v="housman"/, 'a chosen format keeps the row open');
   assert.deepEqual(labels(grid), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes']);
   assert.match(grid, /<button[^>]*data-btn="newgame"[^>]*data-format="grid"[^>]*>Create room</, 'a room, made the usual way');
   assert.match(grid, /title="[^"]*take a row or a column of a 3×3 grid[^"]*"/, 'what the format is, on hover');

@@ -227,6 +227,8 @@ export type DraftFormat = typeof DRAFT_FORMATS[number];
 export const CONSTRUCTED_FORMATS = ['prebuilt', 'sealed'] as const;
 export type ConstructedFormat = typeof CONSTRUCTED_FORMATS[number];
 let homeDraftFormat: DraftFormat = 'live';
+/** the Draft tab's other formats are shown (else Live Draft and "More formats"). Module state, not remembered */
+let homeFormatsOpen = false;
 let homeConsFormat: ConstructedFormat = 'prebuilt';
 const FORMAT_WORDS: Record<DraftFormat | ConstructedFormat, string> = {
   live: 'Live Draft', winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid', prebuilt: 'Prebuilt', sealed: 'Sealed Deck',
@@ -318,6 +320,8 @@ export interface HomeView {
     cube?: boolean;
     /** the Format row (absent: Live Draft) */
     format?: DraftFormat;
+    /** the Format row shows every format (absent: Live Draft alone, and More formats) */
+    formatsOpen?: boolean;
   };
   /** the clock picker for the tab that is showing — Competitive's is the
    * match clock (`mode: 'competitive'`, its own setting) */
@@ -404,7 +408,7 @@ export function homeView(st: HomeState): HomeView {
     draft: {
       k, els: st.els, fixedOpen: st.fixedOpen, setCount: crp.setCount(),
       fixedError: fixedVerdict.error, customError: customVerdict.error, custom: !!customVerdict.rules,
-      rules: rulesView, more: homeMore, cube: homeCube, format: homeDraftFormat,
+      rules: rulesView, more: homeMore, cube: homeCube, format: homeDraftFormat, formatsOpen: homeFormatsOpen,
     },
     consFormat: homeConsFormat,
     clock: clockPickView(mode === 'constructed' && homeIsMatch({ format: homeFormat(), competitive: ccView }) ? 'competitive' : mode),
@@ -553,11 +557,17 @@ function altModesHtml(v: HomeView): string {
 }
 
 /** a tab's Format row: where the decks come from */
-function formatRowHtml<F extends DraftFormat | ConstructedFormat>(formats: readonly F[], on: F, dataBtn: string): string {
-  return row('Format', segmented({
+function formatRowHtml<F extends DraftFormat | ConstructedFormat>(formats: readonly F[], on: F, dataBtn: string, more?: { open: boolean }): string {
+  // the Draft tab opens on Live Draft alone: the others behind More formats, shown once opened or chosen
+  const shut = !!more && !more.open && on === formats[0];
+  const shown = shut ? formats.slice(0, 1) : formats;
+  const control = segmented({
     ariaLabel: 'Format', size: 'sm', className: 'homeformat',
-    options: formats.map(f => ({ label: FORMAT_WORDS[f], value: f, on: on === f, dataBtn, attrs: { 'data-v': f }, title: FORMAT_HINTS[f] })),
-  }));
+    options: shown.map(f => ({ label: FORMAT_WORDS[f], value: f, on: on === f, dataBtn, attrs: { 'data-v': f }, title: FORMAT_HINTS[f] })),
+  });
+  const open = shut ? button({ labelHtml: `<span>More formats</span>${icon('chevron-right')}`, variant: 'link', className: 'homemore homeformatsmore',
+    dataBtn: 'home-formats', attrs: { 'aria-expanded': 'false' }, title: formats.slice(1).map(f => FORMAT_WORDS[f]).join(', ') }) : '';
+  return row('Format', shut ? `<div class="homeformatshut">${control}${open}</div>` : control);
 }
 
 function draftRowsHtml(v: HomeView): { rows: string; go: string } {
@@ -570,7 +580,7 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
   // (owner, 2026-11-14: "More settings should be below the Alt modes")
   const set = (html: string): string => `<fieldset class="homerowsset"${d.cube ? ' disabled' : ''}>${html}</fieldset>`;
   const fmt = d.format ?? 'live';
-  const rows = set(formatRowHtml(DRAFT_FORMATS, fmt, 'home-dformat') + rulesRow(v)
+  const rows = set(formatRowHtml(DRAFT_FORMATS, fmt, 'home-dformat', { open: !!d.formatsOpen }) + rulesRow(v)
     + row('Clock', clockPickHtml(v.clock, { look: 'segmented' }))
     + row('Elements', segmented({
       ariaLabel: 'Elements', size: 'sm',
@@ -1024,6 +1034,7 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
   // the Draft tab's More settings, and Alternate modes' Cube draft (owner, 2026-11-14)
   if (b === 'home-more') { homeMore = !homeMore; renderHome(); return true; }
   if (b === 'home-cube') { homeCube = true; renderHome(); return true; }
+  if (b === 'home-formats') { homeFormatsOpen = true; renderHome(); return true; }
   if (b === 'home-dformat') {
     const f = btn.dataset['v'];
     if ((DRAFT_FORMATS as readonly string[]).includes(f ?? '')) homeDraftFormat = f as DraftFormat;
