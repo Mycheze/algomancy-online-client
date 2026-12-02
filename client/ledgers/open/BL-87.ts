@@ -20,7 +20,10 @@ export default {
     + 'as a cost — so a padding card recycled for a cost counts today). The ask: the challenge deck builder offers '
     + 'a "dummy" card, any number of copies, shown as the card back; in the game it can be recycled and discarded '
     + 'like a card, cannot be played, cast, augmented or grafted, and never counts toward cards, extra copies or '
-    + 'elements in the score, whatever it is used for.',
+    + 'elements in the score, whatever it is used for. Report #451 (2026-12-02, the owner again): dummy cards '
+    + '"don\'t count as cards and only function as \"game objects\"", so a challenge can be done with as few cards '
+    + 'as possible. Settled from those words: a dummy card has no element (recycled, it pays no affinity), and '
+    + 'whether it is a registry card or a deck-only placeholder is the work run\'s engineering choice.',
   doneWhen: [
     'The challenge deck builder can add N dummy cards; the deck shows them as card backs',
     'In a challenge game a dummy card can be recycled and discarded, and no action plays, casts or attaches it',
@@ -28,15 +31,13 @@ export default {
     'The server\'s verifyRun accepts and scores a deck with dummy cards the same way the browser does',
     'A test fails if a dummy card recycled for a cost starts counting in the score',
   ],
-  asks: [
-    'Whether a dummy card has an element when recycled for a cost or a prismite (recycling normally gives a card\'s element) — the default is none, so it cannot pay an affinity.',
-    'Whether it is a registry card (a synthetic card, which moves every pool-size count) or a deck-only placeholder the engine knows by name.',
-  ],
+  asks: [],
   deps: [],
   touches: [
     'client/engine/src/challenge.ts',
     'client/ui/challengebuild.ts',
     'client/docs/21-weekly-challenges.md',
   ],
-  notes: 'Filed in triage 2026-11-29 from report #439. Related: BL-86 (a lean deck\'s card step).',
+  notes: 'Filed in triage 2026-11-29 from report #439. Related: BL-86 (a lean deck\'s card step). '
+    + 'Its two open asks kept it out of the steward queue (queue.mjs skips a BL with asks) until 2026-12-02.',
 } satisfies BacklogTicket;
