@@ -216,12 +216,14 @@ function fieldEl(id: string): Record<string, unknown> | null {
   return FIELDS.get(id)!.el;
 }
 
-/** type into a typing box through the client's own `input` listeners */
+/** type into a typing box through the client's own `input` listeners: the box's
+ * own, then the document's, since `input` bubbles */
 function typeInto(id: string, text: string, paint: () => string): string {
   const el = fieldEl(id);
   assert.ok(el, `no typing box #${id} on screen`);
   el['value'] = text;
   for (const fn of FIELDS.get(id)!.on.get('input') ?? []) fn({ target: el });
+  for (const fn of LISTENERS.get('input') ?? []) fn({ target: el });
   return paint();
 }
 

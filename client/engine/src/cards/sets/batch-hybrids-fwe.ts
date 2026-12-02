@@ -193,7 +193,7 @@ card('Origon', {
 //    `purpose: 'mod'` excludes for free.
 //  - "base cost [three] or less" reads the base cost. For a card with a
 //    printed number, "have a base cost of [three]" is a RAISE to three, not a
-//    discount: the delta is `3 - base`, 0 at exactly three, never negative.
+//    discount: a floor of three (`baseFloor`), so a second Sentry adds nothing.
 //  - AN X SPELL'S PRICE IS RAISED, NOT ITS X — the 2026-11-01 ruling (now CR 107.5),
 //    reversing the 2026-10-09 reading (CT-224) that raised the X instead. Nyar, in the RAQ,
 //    of Torrential Reclamation under a Sentry: "Does this automatically require 3 targets?";
@@ -212,13 +212,14 @@ card('Stasis Sentry', {
   // play AND from an augment mod. Body text does neither when the card is a mod.
   augmentBox: {
     costMods: [{
-      delta: (g, _self, ctx) => {
-        if (g.s.phase !== 'battle' || ctx.purpose !== 'play') return 0;
-        if (!isPlayedSpellKind(ctx.card.kind)) return 0;                     // CR 111.10c
+      // CR 107.5: it SETS a base cost, so a second Sentry changes nothing
+      baseFloor: (g, _self, ctx) => {
+        if (g.s.phase !== 'battle' || ctx.purpose !== 'play') return undefined;
+        if (!isPlayedSpellKind(ctx.card.kind)) return undefined;             // CR 111.10c
         // CR 202.5, 107.5: an X spell's base cost is the X chosen; the printed floor
         // while it is still open (CostCtx.x), so the gate prices the cheapest cast
         const base = ctx.card.mana === 'X' ? (ctx.x ?? ctx.card.xMin ?? 0) : ctx.card.mana;
-        return base <= 3 ? 3 - base : 0;
+        return base <= 3 ? 3 : undefined;
       },
     }],
   },

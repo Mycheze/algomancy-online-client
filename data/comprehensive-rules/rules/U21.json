@@ -444,11 +444,15 @@
     "key": "keywords.abilities.burst",
     "parent": "803",
     "order": 5,
-    "text": "Burst is a non-combat attribute printed on spell tokens. When a player casts a spell token with Burst, they cast every spell token of the same name that they control in that region at the same time. It is all or nothing.",
+    "text": "Burst is a non-combat attribute printed on spell tokens. When a player casts a spell token with Burst, they cast spell tokens of the same name that they control in that region at the same time. They choose how many of them to play, at least the one cast, and pay only for those; the ones they do not play are erased.",
     "examples": [
       {
-        "text": "Casting one Fireball in the battle region casts every Fireball its controller has there.",
+        "text": "A player who casts one Fireball in the battle region may play every Fireball they have there, and all of them are cast at once.",
         "test": "03-stack.test.ts::Fireball goes to the stack in battle, Burst casts them all at once"
+      },
+      {
+        "text": "A player with four Fireballs in the battle region and mana for only two casts two of them; the other two are erased.",
+        "test": "1629-burst-cast-in-part.test.ts::CT-578 #441: four Fireballs and mana for two — the cast is offered, two are played and the other two erased"
       }
     ],
     "see": [
@@ -480,33 +484,40 @@
         {
           "ref": "card: Fireball",
           "quote": "{Battle} {Burst} Spell Token"
+        },
+        {
+          "ref": "Manual p.25",
+          "quote": "purple text. These attributes are referred to as non-combat attributes, since they generally have nothing to do"
         }
       ],
-      "designer": [],
+      "designer": [
+        {
+          "ref": "RQ 1404919325013311550",
+          "quote": "You can decide not to play some fireballs and the ones you don't play will be erased"
+        }
+      ],
       "ours": [],
       "owner": [
         {
           "quote": "Casting one Burst token casts all your Burst tokens **of that name** in that",
           "adopted": "2026-08-18",
           "from": "register@72de434"
-        },
-        {
-          "quote": "all tokens (of the same name) onto the stack at once … It's all or nothing",
-          "adopted": "2026-10-01",
-          "from": "register@72de434"
         }
       ],
       "engine": [],
       "tests": [
         "03-stack.test.ts",
-        "69-damage-batch.test.ts"
+        "69-damage-batch.test.ts",
+        "1629-burst-cast-in-part.test.ts"
       ]
     },
     "basis": "mixed",
     "scope": "game",
     "confidence": "high",
-    "notes": "Printed in the Manual and the Rulebook. \"In that region\" is the owner ruling of 2026-08-18 (“Burst casting order […]”) (its name-grouping half, as amended by the owner ruling of 2026-08-22 (“Burst groups by NAME […]”)); a spell token can be cast only in its own region anyway (304.11a). \"All or nothing\" is the owner in the owner ruling of 2026-10-01 (“The caster orders a Burst, one…”). Whether a group may be cast when one of its tokens has no legal target is silent: D-U21-4.",
-    "sourceHashes": {}
+    "notes": "Printed in the Manual and the Rulebook. \"In that region\" is the owner ruling of 2026-08-18 (“Burst casting order […]”) (its name-grouping half, as amended by the owner ruling of 2026-08-22 (“Burst groups by NAME […]”)); a spell token can be cast only in its own region anyway (304.11a). The print says Burst requires casting all of them at once; Caleb, asked whether a player short of mana for all their Fireballs must pay for all or cast none, answered that they may decline some and those are erased. That replaces the owner call of 2026-10-01 that it was all or nothing. Whether a group may be cast when one of its tokens has no legal target is silent: D-U21-4.",
+    "sourceHashes": {
+      "RQ 1404919325013311550": "527ff34e836044b1bd765293aaaacb3c25982045bb9203b82958ddb77a201d38"
+    }
   },
   {
     "key": "keywords.abilities.burst.by-name",

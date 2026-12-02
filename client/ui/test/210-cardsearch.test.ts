@@ -19,7 +19,7 @@ import '../../engine/src/cards/registry.ts';
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
 import { allRows, rowFor } from '../cardindex.ts';
 import {
-  FLAGS, KEYS, chipState, nextChipState, parseElements, parseQuery, search,
+  FLAGS, KEYS, chipState, deckElements, nextChipState, parseElements, parseQuery, pipCountOf, search,
   stringifyQuery, withChip, withDisplay,
 } from '../cardsearch.ts';
 
@@ -216,6 +216,37 @@ test('pips count and pips compare', () => {
     assert.ok((p['fire'] ?? 0) <= 2 && (p['wood'] ?? 0) <= 1 && Object.keys(p).every(e => ['fire', 'wood'].includes(e)), n);
   }
   for (const n of names('pip:rr')) assert.ok((rowFor(n)!.pips['fire'] ?? 0) >= 2, n);
+});
+
+test('el:fire<=1 counts one element\'s pips, whatever else the card asks for', () => {
+  const fire = (n: string): number => rowFor(n)!.pips['fire'] ?? 0;
+  const atMostOne = names('el:fire<=1 el:fire');
+  assert.ok(atMostOne.length > 0);
+  for (const n of atMostOne) assert.ok(fire(n) <= 1, n);
+  assert.ok(atMostOne.some(n => Object.keys(rowFor(n)!.pips).length > 1), 'a fire/other card with one fire pip is in');
+  assert.ok(names('el:fire>=2').length > 0);
+  for (const n of names('el:fire>=2')) assert.ok(fire(n) >= 2, n);
+  // every comparison splits the pool exactly, cards with no fire at all counting 0
+  assert.equal(allCount('el:fire<2') + allCount('el:fire>=2'), allRows().length);
+  assert.equal(allCount('el:fire<=1'), allCount('el:fire<2'));
+  assert.equal(allCount('el:fire=<1'), allCount('el:fire<=1'), '=< reads as <=');
+  assert.equal(allCount('el:fire=>2'), allCount('el:fire>=2'), '=> reads as >=');
+  assert.equal(allCount('el:fire=0'), allRows().filter(r => !r.pips['fire']).length);
+  assert.equal(allCount('el:fire>0'), allCount('pip:r'));
+  assert.equal(allCount('-el:fire<2'), allCount('el:fire>=2'));
+  assert.equal(allCount('el!=fire<2'), allCount('el:fire>=2'));
+  // pip letters and the pip key read it the same way
+  assert.equal(allCount('el:r<=1'), allCount('el:fire<=1'));
+  assert.equal(allCount('el:f<=1'), allCount('el:fire<=1'));
+  assert.equal(allCount('pip:fire<=1'), allCount('el:fire<=1'));
+  for (const el of ALL_ELEMENTS) {
+    assert.equal(allCount(`el:${el}>=1`), allRows().filter(r => (r.pips[el] ?? 0) >= 1).length, el);
+  }
+  assert.deepEqual(pipCountOf('Wood>3'), { element: 'wood', op: '>', n: 3 });
+  assert.equal(pipCountOf('fire,wood<2'), null, 'one element at a time');
+  assert.equal(parseQuery('el:fire<=1').errors.length, 0);
+  assert.equal(parseQuery('el:fire<x').errors.length, 1, 'a count with no number says so');
+  assert.equal(parseQuery('el:w<2').errors.length, 1, 'w is no element');
 });
 
 test('numeric operators, and X costs staying out of them', () => {
@@ -442,6 +473,28 @@ test('in: and copies: answer from the open deck, and are empty without one', () 
   assert.deepEqual(search('copies>=2', { pool, ctx }).rows.map(r => r.name), ['Ignis Sprite']);
   assert.equal(search('-in:deck class:all', { pool, ctx }).total, pool.length - 2);
   assert.equal(search('in:deck', { pool }).total, 0, 'no deck open, nothing is in it');
+});
+
+test('el:deck keeps the cards whose elements fit inside the open deck\'s elements', () => {
+  const pool = allRows();
+  const ctx = (names: string[]) => ({ copies: () => 0, maybe: () => 0, elements: () => deckElements(names) });
+  const fire = pool.filter(r => r.factions.includes('fire')).find(r => r.factions.length === 1)!.name;
+  const wood = pool.filter(r => r.factions.includes('wood')).find(r => r.factions.length === 1)!.name;
+  const deck = [fire, wood];
+  assert.deepEqual(deckElements(deck).sort(), ['fire', 'wood']);
+
+  const hits = search('el:deck class:all', { pool, ctx: ctx(deck) }).rows;
+  assert.ok(hits.length > 0);
+  for (const r of hits) assert.ok(r.factions.every(e => e === 'fire' || e === 'wood'), `${r.name} is ${r.factions}`);
+  assert.equal(hits.length, search('el<=fire,wood class:all', { pool }).total, 'el:deck reads as el<=, the subset');
+  assert.ok(hits.some(r => r.factions.length === 0), 'a card with no element fits any deck');
+  assert.ok(hits.some(r => r.factions.length === 2), 'the fire/wood hybrids fit');
+
+  assert.equal(search('el=deck class:all', { pool, ctx: ctx(deck) }).total, search('el=fire,wood class:all', { pool }).total);
+  assert.equal(search('-el:deck class:all', { pool, ctx: ctx(deck) }).total, pool.length - hits.length);
+  assert.equal(search('e:deck class:all', { pool, ctx: ctx(deck) }).total, hits.length, 'the aliases read it too');
+  assert.equal(parseQuery('el:deck').errors.length, 0);
+  assert.equal(search('el:deck', { pool }).total, 0, 'no deck open, nothing to fit inside');
 });
 
 test('the pool can be narrowed by the caller without the query knowing', () => {

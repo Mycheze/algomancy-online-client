@@ -2733,11 +2733,15 @@
     "key": "annexd.confirm.dials.counters",
     "parent": "annexd.confirm.dials",
     "order": 4,
-    "text": "A cost that removes counters from allies asks the player to click a unit. One click may take several counters from that unit, up to the most that one unit can give.",
+    "text": "A cost that removes counters puts a dial on every unit it can take them from. The player sets how many come off each unit, up to that unit's own counters, and the total is X. Nothing is paid until the player presses Pay, which pays the whole split at once.",
     "examples": [
       {
-        "text": "Four counters are spread over two allies, two each. One pick can take at most two.",
-        "test": "124-counter-stepper.test.ts::CR D7.2: the pick max is the biggest SINGLE stack, not the whole ally pool"
+        "text": "Discharge with allies holding 8, 2, 8 and 1 counters: each ally shows a dial, and X can be set to any total up to 19 before paying.",
+        "test": "1628-discharge-counter-pool.test.ts::CT-580 #442 #443: X reaches every counter — dials, the die, the unit itself — and Pay sends one answer"
+      },
+      {
+        "text": "Soul Reaver removes counters only from itself: one dial, on Soul Reaver, and Pay stays off at 0.",
+        "test": "1628-discharge-counter-pool.test.ts::CT-580: Soul Reaver (X ≥ 1, from me): one dial, and Pay is off at 0"
       }
     ],
     "see": [
@@ -2749,25 +2753,26 @@
       "ours": [],
       "owner": [
         {
-          "quote": "- the prompt says it — \"— click a unit to take counters off it\" — in the",
-          "adopted": "2026-08-24",
-          "from": "register@72de434"
+          "quote": "When clicking a unit to remove counters from it, it should open a small little modal that has a ticker and changes the value.",
+          "adopted": "2026-12-01",
+          "from": "in session 2026-12-01"
         },
         {
-          "quote": "The obvious answer — \"the max is `counterPool`\" — **is wrong for `from:",
-          "adopted": "2026-08-24",
-          "from": "register@72de434"
+          "quote": "When just one unit needs to be removed, then it's just a single box. But Discharge can open the boxes on all units with +1/+1 counters.",
+          "adopted": "2026-12-01",
+          "from": "in session 2026-12-01"
         }
       ],
       "engine": [],
       "tests": [
-        "124-counter-stepper.test.ts"
+        "1628-discharge-counter-pool.test.ts",
+        "1630-counter-split.test.ts"
       ]
     },
     "basis": "owner",
     "scope": "digital",
     "confidence": "high",
-    "notes": "",
+    "notes": "Reports #442, #443.",
     "sourceHashes": {}
   },
   {

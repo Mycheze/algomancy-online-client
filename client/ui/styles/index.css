@@ -114,3 +114,5 @@
 @import "pages/60-card-editor.css";
 /* the ready-up room (ui/pages/room.ts, spec 27 §15) */
 @import "pages/61-room.css";
+/* a counter cost paid off the board: the dial on each unit */
+@import "board/61-counter-split.css";

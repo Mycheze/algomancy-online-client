@@ -290,7 +290,7 @@ export function deadShapes(name: string): string[] {
 const STATIC_EFFECTS = ['dp', 'dt', 'baseP', 'baseT', 'attrs',
   'suppressAttrs', 'suppressAbilities', 'survivesRegroup'] as const;
 /** the channels a `CostMod` can charge through */
-const COST_CHANNELS = ['delta', 'life', 'sacrifice'] as const;
+const COST_CHANNELS = ['delta', 'baseFloor', 'life', 'sacrifice'] as const;
 
 /** a behaviour key that is present AND carries something. An empty array is
  *  not behaviour, however `!== undefined` it is. */

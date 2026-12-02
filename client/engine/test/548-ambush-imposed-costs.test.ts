@@ -75,8 +75,9 @@ test('CR 111.10e / CT-243: an Ambush under an opposing Vengeance owes the sacrif
   assert.ok(dec, 'the imposed sacrifice is a real decision');
   assert.equal(dec.seat, D, 'the player who plays the Ambush chooses the sacrifice');
   assert.ok(dec.prompt.includes('sacrifice a unit') && dec.prompt.includes('additional cost'), dec.prompt);
-  assert.deepEqual(offered(h).sort(), [JSON.stringify({ unit: target }), JSON.stringify({ unit: spare })].sort(),
-    'off a menu of their own units only');
+  // CR 702.3f: the unit the Ambush targets cannot also pay for it
+  assert.deepEqual(offered(h), [JSON.stringify({ unit: spare })],
+    'off a menu of their own units, its own target left out');
   assert.equal(h.state.stack.length, 0, 'the cost is paid BEFORE the Ambush reaches the stack');
   pick(h, { unit: spare });
   assert.ok(!ent(h, spare), 'the sacrificed unit died');

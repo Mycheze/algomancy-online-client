@@ -10,3 +10,4 @@ export {
 export { DECK_LIST } from './cards/registry.ts';
 export * from './types.ts';
 export { Harness } from './harness.ts';
+export * from './counter-split.ts';

@@ -310,6 +310,9 @@ export function revealView(
       // could not place it — fall through, so the LINE is still shown
     }
     if (!ev.msg) continue;                       // signal-only (stackFlash)
+    // a unit's play line names no entity yet; its row is opened by its spawn,
+    // which says the same thing, so the play does not open a second row
+    if (ev.type === 'cardPlayed') continue;
 
     const id = subjectOf(ev);
     let row: RevealRow | null = null;

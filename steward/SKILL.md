@@ -177,9 +177,12 @@ open ticket and the next free ids.
 
 ## 1. Read the room (5 minutes, no more)
 
-- `cat $STEWARD_STATE/queue.txt`, `tail -40 $STEWARD_STATE/journal.jsonl`.
-- `git log --oneline -15` — what landed since the last night. Another session may
-  have fixed your item an hour ago.
+- One command, absolute paths (2026-11-28/29: three runs `cd repo`, then
+  `ls state/answers` — no such folder there, exit 2):
+  `S=$STEWARD_STATE; cat $S/queue.txt; tail -40 $S/journal.jsonl | cut -c1-600;
+  ls $S/answers $S/handoffs $S/inbox; git -C ~/algomancy-steward/repo log --oneline -15`
+  — the log is what landed since the last night. Another session may have fixed
+  your item an hour ago.
 - If the item has an `answers/` file, that answer is an **owner decision**: it
   settles the question it answers. Read the handoff it answers too. An answer
   often carries a **new request** beside it ("That reminds me too, …"): file
@@ -412,6 +415,20 @@ notes before editing. Then:
   data through its command (`npm run extract`, the cr scripts), never by hand.
   Regenerating `data/corpus/algomancy_corpus.jsonl` needs the gitignored
   rulings inputs; if its line count drops, you have lost rulings — stop.
+- **Re-verifying a changed CR record** (the README's "Re-verify" step: `stamp`,
+  `plant --round 4 --keys … --mutants <decoys.json>`, a fresh verifier,
+  `judge`, `finalize`). The verifier works in a scratch mirror, and the mirror
+  goes in the OUTBOX, never `/tmp` (denied; 2026-12-01, CT-578). Build it AFTER
+  the engine fix and the `plant`, so it holds both, in one command:
+  `M=$STEWARD_OUTBOX/mirror; rm -rf $M; mkdir -p $M; cd ~/algomancy-steward/repo &&
+  tar --exclude=./.git --exclude=./var --exclude=./data/rulings --exclude='./data/cards/*.jpg' -cf - . | tar -xf - -C $M &&
+  cd $M/data/comprehensive-rules && rm -rf rules findings discrepancies verdicts build/harness build/editions build/verdicts Algomancy-Comprehensive-Rules.json ../../client/ledgers/open ../../client/ledgers/settled.jsonl && mkdir build/verdicts`,
+  then delete every `build/verify-input/*-r4.json` but tonight's. Brief one
+  general-purpose Agent: "Read `<M>/client/engine/scripts/cr/briefs/C-verify.md`,
+  MIRROR is `<M>`, your input is <these files>, not seven". Copy its
+  `build/verdicts/<U>-r4.json` back to the repo, `judge`, `finalize`, and
+  `rm -rf $M` before the verdict (it is ~470 MB). (2026-11-30 and 12-01: two
+  runs each spent a dozen turns working this out.)
 - New test files take the next free number — `ls` all four test dirs
   (`client/engine/test`, `client/ui/test`, `client/server/test`,
   `client/ledgers`) first. A number that another branch takes while yours

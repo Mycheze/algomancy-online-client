@@ -24,6 +24,11 @@
  * game now plays differently; that is a rules change for every saved game and
  * needs its own round.
  *
+ * Re-blessed 27 of 32 entries on 2026-12-01 (CT-584, CR 703.7): a unit played
+ * outside the battle window now names itself on its 'cardPlayed' event. Measured
+ * before the re-bless: with that one message blanked, every entry matches the
+ * old golden, and no entry's step count changed. Only the log line moved.
+ *
  * Re-blessed TWO fuzz entries on 2026-11-21 (CT-574, CR 405.5): an {Unstable}
  * card's sweep no longer announces a bin exit it never made. `draft:102` (step
  * 366, Smouldering Inferno and its mod) and `constructed:207` (step 291, a modded

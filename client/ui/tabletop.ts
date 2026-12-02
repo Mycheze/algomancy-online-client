@@ -52,7 +52,7 @@
  */
 import { allRows } from './cardindex.ts';
 import { cardPanelHtml, similarQuery } from './cardpanel.ts';
-import { chipState, nextChipState, poolChosen, search as runSearch, type PoolGroup, withChip, withPoolGroup } from './cardsearch.ts';
+import { chipState, deckElements, nextChipState, poolChosen, search as runSearch, type PoolGroup, withChip, withPoolGroup } from './cardsearch.ts';
 import { reconcilePiles, type DeckPile, type ResortBy } from './deckarrange.ts';
 import { applyPlace, atCap, pileZone, pilesOf as placePiles, type Carry, type Place, type PlaceHost, type TableNext } from './tableplace.ts';
 import { analyzeDeck, ELEMENTS } from './deckstats.ts';
@@ -476,9 +476,10 @@ function poolView(h: TableHost): PoolView | null {
   for (const n of h.cards()) deck.set(n, (deck.get(n) ?? 0) + 1);
   for (const n of h.side?.() ?? []) sideN.set(n, (sideN.get(n) ?? 0) + 1);
   const owned = h.owned?.() ?? null;
+  const els = deckElements(deck.keys());
   const rows = runSearch(query, {
     pool: owned ? allRows().filter(r => owned.has(r.name)) : allRows().filter(r => r.playable),
-    ctx: { copies: n => deck.get(n) ?? 0, maybe: n => count(h.maybe?.() ?? [], n) },
+    ctx: { copies: n => deck.get(n) ?? 0, maybe: n => count(h.maybe?.() ?? [], n), elements: () => els },
   }).rows;
   const cap = h.kind === 'deck' ? h.cap : undefined;
   const tiles = rows.slice(0, shown).map(r => {

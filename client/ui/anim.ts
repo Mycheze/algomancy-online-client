@@ -646,8 +646,12 @@ export interface ArrowGeometry {
   x1: number; y1: number;
   /** the DESTINATION box's centre — what the head is aimed at */
   x2: number; y2: number;
-  /** the quadratic control point (the bow) */
+  /** the quadratic control point (the bow) — or, with c2x/c2y, a cubic's first */
   cx: number; cy: number;
+  /** a cubic's second control point: set only on a loop (loopGeometry) */
+  c2x?: number; c2y?: number;
+  /** where the label goes */
+  lx: number; ly: number;
   /** the head's tip: `inset` short of (x2,y2) along the final tangent */
   tx: number; ty: number;
   /** that tangent, normalised (the head triangle is built off it) */
@@ -761,7 +765,46 @@ export function arrowGeometry(
   // CR D6.18: HEAD_INSET, unless the destination shows a label at its middle that
   // the triangle would otherwise land on — then it stops at that label's edge
   const inset = headStop(b, destText, ux, uy);
-  return { x1, y1, x2, y2, cx, cy, tx: x2 - ux * inset, ty: y2 - uy * inset, ux, uy, inset, dist };
+  const lx = (x1 + x2) / 2 - (dy / dist) * bow * 0.75, ly = (y1 + y2) / 2 + (dx / dist) * bow * 0.75;
+  return { x1, y1, x2, y2, cx, cy, lx, ly, tx: x2 - ux * inset, ty: y2 - uy * inset, ux, uy, inset, dist };
+}
+
+/** how far above the stack window's top edge a stack-to-stack loop peaks */
+export const LOOP_RISE = 26;
+/** the highest a loop may peak: inside the viewport, with room for its stroke */
+const LOOP_MIN_Y = 6;
+
+/**
+ * The part of a stack card nothing covers. The row overlaps left to right with
+ * the newest on top, so a buried card shows only its left edge, up to where its
+ * right-hand neighbour starts.
+ */
+export function stackSliver(card: ArrowBox, nextLeft?: number): ArrowBox {
+  if (nextLeft === undefined || nextLeft <= card.left || nextLeft >= card.left + card.width) return card;
+  return { ...card, width: nextLeft - card.left };
+}
+
+/**
+ * An arrow between two items of the stack window. A straight line between them
+ * is a short stroke across the overlapping cards, lost in their art; this one
+ * rises from the source, loops over the window's top edge (`ceiling`) and comes
+ * straight down into the target, so its length and its head show.
+ */
+export function loopGeometry(
+  a: ArrowBox, b: ArrowBox, ceiling: number, destText: readonly ArrowBox[] = [],
+): ArrowGeometry {
+  const [x1, y1] = centre(a as DOMRect);
+  const [x2, y2] = centre(b as DOMRect);
+  const peak = Math.max(LOOP_MIN_Y, ceiling - LOOP_RISE);
+  // both control points at height c put the cubic's midpoint at `peak`
+  const c = (8 * peak - y1 - y2) / 6;
+  const ux = 0, uy = 1;
+  const inset = headStop(b, destText, ux, uy);
+  return {
+    x1, y1, x2, y2, cx: x1, cy: c, c2x: x2, c2y: c,
+    lx: (x1 + x2) / 2, ly: peak - 5,
+    tx: x2, ty: y2 - inset, ux, uy, inset, dist: Math.hypot(x2 - x1, y2 - y1),
+  };
 }
 
 /**
@@ -813,18 +856,26 @@ function paintArrows(): void {
   svg.classList.toggle('on', svg.childElementCount > 0);
 }
 
+/** a stack card's box, cut back to the part its right-hand neighbour leaves showing */
+function sliverOf(el: HTMLElement): ArrowBox {
+  const next = el.nextElementSibling;
+  const nextLeft = next?.classList.contains('stackcard') ? next.getBoundingClientRect().left : undefined;
+  return stackSliver(el.getBoundingClientRect(), nextLeft);
+}
+
 /** paint `specs` into `svg`; returns how many actually resolved */
 function draw(svg: SVGSVGElement, specs: ArrowSpec[]): number {
   let n = 0;
   for (const spec of specs) {
     const a = firstEl(spec.from), b = targetOf(spec.to);
     if (!a || !b || b.els.includes(a)) continue;
-    const geo = arrowGeometry(
-      a.getBoundingClientRect(), b.box, b.els.flatMap(visibleTextBoxes).slice(0, 24));
+    const text = b.els.flatMap(visibleTextBoxes).slice(0, 24);
+    const win = a.closest<HTMLElement>('.stackboard');
+    const geo = win && b.els.length === 1 && win.contains(b.els[0]!)
+      ? loopGeometry(sliverOf(a), sliverOf(b.els[0]!), win.getBoundingClientRect().top, text)
+      : arrowGeometry(a.getBoundingClientRect(), b.box, text);
     if (!geo) continue;
-    const { x1, y1, x2, y2, cx, cy, tx, ty, ux, uy, dist } = geo;
-    const dy = y2 - y1, dx = x2 - x1;
-    const bow = Math.min(90, dist * 0.18);
+    const { x1, y1, cx, cy, c2x, c2y, lx, ly, tx, ty, ux, uy } = geo;
     const size = HEAD_SIZE;
     const cls = spec.cls ?? 'tgt';
 
@@ -832,7 +883,9 @@ function draw(svg: SVGSVGElement, specs: ArrowSpec[]): number {
     g.setAttribute('class', `arrow ${cls}`);
 
     const path = document.createElementNS(SVGNS, 'path');
-    path.setAttribute('d', `M ${x1} ${y1} Q ${cx} ${cy} ${tx} ${ty}`);
+    path.setAttribute('d', c2x === undefined
+      ? `M ${x1} ${y1} Q ${cx} ${cy} ${tx} ${ty}`
+      : `M ${x1} ${y1} C ${cx} ${cy} ${c2x} ${c2y} ${tx} ${ty}`);
     g.appendChild(path);
 
     const dot = document.createElementNS(SVGNS, 'circle');
@@ -851,8 +904,8 @@ function draw(svg: SVGSVGElement, specs: ArrowSpec[]): number {
     if (spec.label) {
       const t = document.createElementNS(SVGNS, 'text');
       t.setAttribute('class', 'arrowlabel');
-      t.setAttribute('x', String((x1 + x2) / 2 - (dy / dist) * bow * 0.75));
-      t.setAttribute('y', String((y1 + y2) / 2 + (dx / dist) * bow * 0.75));
+      t.setAttribute('x', String(lx));
+      t.setAttribute('y', String(ly));
       t.setAttribute('text-anchor', 'middle');
       t.textContent = spec.label;
       g.appendChild(t);

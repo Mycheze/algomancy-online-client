@@ -1604,8 +1604,10 @@ export class E {
       seat, card: c, region, purpose: opts.purpose ?? 'play' as const,
       ...(opts.x !== undefined ? { x: opts.x } : {}),
     };
+    const mods = this.costModsFor(region);
     let total = base;
-    for (const { holder, mod } of this.costModsFor(region)) total += mod.delta?.(this, holder, ctx) ?? 0;
+    for (const { holder, mod } of mods) total = Math.max(total, mod.baseFloor?.(this, holder, ctx) ?? total);
+    for (const { holder, mod } of mods) total += mod.delta?.(this, holder, ctx) ?? 0;
     // CR 111.10k: Deferral Drone's resolved charge. Player-side, so it is NOT
     // region-scoped the way the CostMod layer above is (CR 111.10) — see types.ts.
     // CR 702.7a, 701.1c: a spell token is PRICED here now (casting one is playing a
@@ -11592,13 +11594,62 @@ export class E {
    * already named are STILL IN PLAY — they die together when the cost is paid
    * in full (`commitCostSacrifices`) — so they are left out by the receipt,
    * not by being gone. `includeSelf` ("me AND another ALLY"): the source is
-   * never on the menu, which is what makes "another" mean another. The ONE
-   * reading the option list and the collector's payability check share.
+   * never on the menu, which is what makes "another" mean another. A unit the
+   * item already targets is never on it either (CR 702.3f). The ONE reading
+   * the option list, the payment and the collector's payability check share.
    */
   private costSacrificePool(item: StackItem, part: EffectPart, cost: CastCost): Entity[] {
     const picked = new Set((part.costPaid?.sacrificedUnits ?? []).map(r => r.unit));
+    const aimed = this.targetedUnits(item);
     const self = cost.kind === 'sacrificeUnits' && cost.includeSelf ? item.sourceId : undefined;
-    return this.unitsOf(item.controller, item.region).filter(u => u.id !== self && !picked.has(u.id));
+    return this.unitsOf(item.controller, item.region)
+      .filter(u => u.id !== self && !picked.has(u.id) && !aimed.has(u.id));
+  }
+
+  /** the units an item's declared targets name, across all its parts */
+  private targetedUnits(item: StackItem): Set<EntityId> {
+    const ids = new Set<EntityId>();
+    for (const p of item.parts) for (const t of p.targets) if ('unit' in t) ids.add(t.unit);
+    return ids;
+  }
+
+  /** an unpaid cost of this item sacrifices its own source ("Sacrifice me") */
+  private costSacrificesSource(item: StackItem): boolean {
+    if (item.activationCost?.sacrificeSelf) return true;
+    return item.parts.some(p => {
+      const cc = effectByKey(p.effectKey).castCost;
+      return !p.spent && !p.costPaid && cc?.kind === 'sacrificeUnits' && (cc.from === 'self' || !!cc.includeSelf);
+    });
+  }
+
+  /**
+   * CR 702.3f, 705.3d: a unit the item's own cost will sacrifice may not be its
+   * target. Targets come first, so this keeps off the target menu the source of
+   * a "Sacrifice me" cost and any unit a chosen sacrifice cost cannot be paid
+   * without; `costSacrificePool` and `itemCostSacrifices` leave out the rest.
+   */
+  private neededBySacrificeCost(item: StackItem, ref: TargetRef): boolean {
+    if (!('unit' in ref)) return false;
+    const id = ref.unit;
+    if (id === item.sourceId && this.costSacrificesSource(item)) return true;
+    const short = (pool: Entity[], need: number): boolean =>
+      need > 0 && pool.length >= need && pool.some(u => u.id === id) && pool.length - 1 < need;
+    for (const part of item.parts) {
+      const cost = effectByKey(part.effectKey).castCost;
+      const total = cost ? costAmount(cost) : null;
+      if (part.spent || !cost || total === null) continue;
+      if (cost.kind !== 'sacrificeUnit' && !(cost.kind === 'sacrificeUnits' && cost.from !== 'self')) continue;
+      const selfHalf = cost.kind === 'sacrificeUnits' && cost.includeSelf && !part.costPaid ? 1 : 0;
+      const need = total - this.costPaidSoFar(part, cost) - selfHalf;
+      if (short(this.costSacrificePool(item, part, cost), need)) return true;
+    }
+    const hand = this.player(item.controller).hand.length;
+    for (const atom of item.pendingCosts ?? []) {
+      if (atom.kind === 'discard') continue;
+      const need = atom.kind === 'discardOrSacrifice' ? atom.n - hand : atom.n;
+      if (short(this.itemCostSacrifices(item, atom), need)) return true;
+    }
+    return false;
   }
 
   /**
@@ -11783,7 +11834,9 @@ export class E {
       && u.region === item.region, 'bad cost choice');
     // CR 713.6e / CT-435: a unit already named for this cost is still in play
     // until the cost is paid in full; it may not be named twice
-    this.need(cost.kind !== 'sacrificeUnits' || this.costSacrificePool(item, part, cost).includes(u!), 'bad cost choice');
+    // CR 702.3f: nor may it name a unit the item targets
+    this.need((cost.kind !== 'sacrificeUnits' && cost.kind !== 'sacrificeUnit')
+      || this.costSacrificePool(item, part, cost).includes(u!), 'bad cost choice');
     const [p, t] = this.effStats(u);
     // 'sacrificeUnit' keeps the singular receipt every existing card reads
     // (batch-fire-a, batch-fire-b, batch-metal-b, batch-hybrids-wm-b all read
@@ -11820,8 +11873,9 @@ export class E {
   private itemCostSacrifices(item: StackItem, atom: NonNullable<StackItem['pendingCosts']>[number]): Entity[] {
     const nontokenOnly = atom.kind === 'discardOrSacrifice' || atom.nontoken === true;
     const sourceMayPay = atom.kind === 'discardOrSacrifice' && atom.orSource === true;
+    const aimed = this.targetedUnits(item);   // CR 702.3f: never the item's own target
     return this.unitsOf(item.controller, item.region)
-      .filter(u => (sourceMayPay || u.id !== item.sourceId) && (!nontokenOnly || !u.token));
+      .filter(u => (sourceMayPay || u.id !== item.sourceId) && (!nontokenOnly || !u.token) && !aimed.has(u.id));
   }
 
   /** CR 111.6: can this ONE choice-bearing atom still be paid, right now? */
@@ -12500,7 +12554,7 @@ export class E {
           .map(t => this.resolveTargetRef(t)).filter((t): t is ResolvedTarget => t !== null);
         const cands = this.targetCandidates(slot, item.region, item.id, item.controller,
           item.sourceId, part.costPaid?.x ?? item.x, already, item.event)
-          .filter(c => !chosen.has(JSON.stringify(c)));
+          .filter(c => !chosen.has(JSON.stringify(c)) && !this.neededBySacrificeCost(item, c));
         if (!cands.length) {
           // CR 704.6g: nothing legal to aim at. The part is skipped at resolution
           // either way, but silence here is the "why did nothing happen?"
@@ -12993,10 +13047,14 @@ export class E {
     //    reaches commitItem today (doAugment pushes it straight onto the
     //    stack), and naming it there is what keeps that true if it ever does.
     //  · 'triggered' / 'activated' are not plays at all.
-    // Signal-only (msg ''): the play already announced itself on 'spellPlayed'
-    // or, for a unit, on the 'spawned' line at resolution.
+    // A spell announced itself on 'spellPlayed', and a unit pushed into the
+    // battle window does on 'stackPushed' ("X → stack."). Any other unit play
+    // is named here, as it is played and before its spawn (CR 703.7).
     if (CARD_PLAY_KINDS.has(item.kind)) {
-      const ev = this.ev('cardPlayed', '', {
+      const announced = isPlayedSpellKind(item.kind)
+        || (then === 'push' && this.s.phase === 'battle' && !this.soloStacked(item));
+      const ev = this.ev('cardPlayed',
+        announced ? '' : `${this.pname(item.controller)} plays ${item.label}.`, {
         seat: item.controller, card: item.card, token: false, region: item.region,
         ...(item.x !== undefined ? { x: item.x } : {}),   // CR 111.11: the X that was paid
         ...(item.from ? { from: item.from } : {}),   // CR 410.6: the zone it came out of

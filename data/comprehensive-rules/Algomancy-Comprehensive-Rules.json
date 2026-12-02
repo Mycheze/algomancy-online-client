@@ -4,7 +4,7 @@
   "effective": "2026-10-10",
   "engineCommit": "76d01fa"
  },
- "generated_from": "sha256:2b2fd9be994bcd63",
+ "generated_from": "sha256:504f6c27d317351d",
  "rules": [
   {
    "num": "100.1",
@@ -9308,7 +9308,7 @@
    "sectionTitle": "Tokens",
    "chapterTitle": "3. Card Types",
    "parent": "304.11",
-   "text": "A spell token with Burst is cast together with every other spell token of the same name that its controller has in that region. They are still separate spells.",
+   "text": "A spell token with Burst is cast together with the other spell tokens of the same name that its controller has in that region. Its controller may choose not to play some of them; those are erased. They are still separate spells.",
    "see": [
     "803",
     "702"
@@ -20558,12 +20558,13 @@
    "sectionTitle": "Casting Spells",
    "chapterTitle": "7. Spells, Abilities and Effects",
    "parent": "702.3",
-   "text": "Step 6: the player pays the card's fixed additional costs, after everything else has been declared.",
+   "text": "Step 6: the player pays the card's fixed additional costs, after everything else has been declared. A unit sacrificed to pay a cost cannot also be a target of the card: a unit the card targets cannot be chosen for the sacrifice, and a unit the sacrifice cannot be paid without cannot be declared as a target.",
    "see": [
     "111"
    ],
    "examples": [
-    "Sacrificial Burst asks for its target before its sacrifice; Trench Stalker asks for its formation spot before its two discards."
+    "Sacrificial Burst asks for its target before its sacrifice; Trench Stalker asks for its formation spot before its two discards.",
+    "Sacrificial Burst aimed at one of your own units cannot sacrifice that unit to pay for itself."
    ],
    "basis": "owner",
    "scope": "game",
@@ -20931,15 +20932,16 @@
    "sectionTitle": "Casting Spells",
    "chapterTitle": "7. Spells, Abilities and Effects",
    "parent": "702.7",
-   "text": "A spell token with Burst is cast together with all of its controller's spell tokens of the same name in the same region as it. They are still separate spells.",
+   "text": "A spell token with Burst is cast together with its controller's other spell tokens of the same name in the same region as it. Its controller may choose not to play some of them; those are erased. They are still separate spells.",
    "see": [
     "803",
     "703.4"
    ],
    "examples": [
-    "A player with two Fireballs in the battle region casts one; both go on the stack. A Fireball the same player has in another region is not cast."
+    "A player with two Fireballs in the battle region casts one and plays both; both go on the stack. A Fireball the same player has in another region is not cast.",
+    "A player with four Fireballs in the battle region plays only one of them and pays only for that one; the other three are erased."
    ],
-   "basis": "printed",
+   "basis": "mixed",
    "scope": "game",
    "engineDiffers": false,
    "discrepancies": [],
@@ -22273,13 +22275,14 @@
    "sectionTitle": "Activated Abilities",
    "chapterTitle": "7. Spells, Abilities and Effects",
    "parent": "705.3",
-   "text": "Step 4: the player pays the rest of the cost: its mana, including any tax on activating abilities (rule 111.10f), and any life, debt, sacrifice or other fixed part.",
+   "text": "Step 4: the player pays the rest of the cost: its mana, including any tax on activating abilities (rule 111.10f), and any life, debt, sacrifice or other fixed part. A unit sacrificed to pay the cost cannot also be a target of the ability: a unit the ability targets cannot be chosen for the sacrifice, and neither the ability's source, when the cost sacrifices it, nor a unit the sacrifice cannot be paid without can be declared as a target.",
    "see": [
     "111.7",
     "111.10f"
    ],
    "examples": [
-    "Auric Ascendant's \"Recall another ally\" is paid before the ability is on the stack, so the opponent already knows which ally left."
+    "Auric Ascendant's \"Recall another ally\" is paid before the ability is on the stack, so the opponent already knows which ally left.",
+    "Throwing Boulder's \"Sacrifice me\" ability cannot target Throwing Boulder."
    ],
    "basis": "owner",
    "scope": "game",
@@ -34831,13 +34834,14 @@
    "sectionTitle": "Other Keyword Abilities",
    "chapterTitle": "8. Keywords",
    "parent": "803",
-   "text": "Burst is a non-combat attribute printed on spell tokens. When a player casts a spell token with Burst, they cast every spell token of the same name that they control in that region at the same time. It is all or nothing.",
+   "text": "Burst is a non-combat attribute printed on spell tokens. When a player casts a spell token with Burst, they cast spell tokens of the same name that they control in that region at the same time. They choose how many of them to play, at least the one cast, and pay only for those; the ones they do not play are erased.",
    "see": [
     "304.11g",
     "702.7b"
    ],
    "examples": [
-    "Casting one Fireball in the battle region casts every Fireball its controller has there."
+    "A player who casts one Fireball in the battle region may play every Fireball they have there, and all of them are cast at once.",
+    "A player with four Fireballs in the battle region and mana for only two casts two of them; the other two are erased."
    ],
    "basis": "mixed",
    "scope": "game",
@@ -41821,12 +41825,13 @@
    "sectionTitle": "Confirmations and Misclicks",
    "chapterTitle": "Annex D — Digital Play Conventions",
    "parent": "D7.2",
-   "text": "A cost that removes counters from allies asks the player to click a unit. One click may take several counters from that unit, up to the most that one unit can give.",
+   "text": "A cost that removes counters puts a dial on every unit it can take them from. The player sets how many come off each unit, up to that unit's own counters, and the total is X. Nothing is paid until the player presses Pay, which pays the whole split at once.",
    "see": [
     "111"
    ],
    "examples": [
-    "Four counters are spread over two allies, two each. One pick can take at most two."
+    "Discharge with allies holding 8, 2, 8 and 1 counters: each ally shows a dial, and X can be set to any total up to 19 before paying.",
+    "Soul Reaver removes counters only from itself: one dial, on Soul Reaver, and Pay stays off at 0."
    ],
    "basis": "owner",
    "scope": "digital",
@@ -41834,7 +41839,7 @@
    "discrepancies": [],
    "openQuestion": false,
    "untested": false,
-   "verdict": "confirmed"
+   "verdict": "stale"
   },
   {
    "num": "D7.2e",

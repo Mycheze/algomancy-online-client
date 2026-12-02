@@ -50,7 +50,7 @@ test('report #316: Powerforge Synergist in play — the zoom box breaks where th
 
 test('report #316: the unit zoom and the hover tip draw this box', () => {
   // the hover surfaces read the box, never the raw oracle text
-  assert.match(MAIN, /function zoomPanelHtml[\s\S]{0,700}textBoxHtml\(entityTextBox\(q\(\), u\)\)/);
+  assert.match(MAIN, /function zoomPanelHtml[\s\S]{0,700}const box = entityTextBox\(q\(\), u\);\s*return `\$\{textBoxHtml\(box\)\}/);
   assert.match(MAIN, /function hoverTipHtml[\s\S]{0,500}textBoxHtml\(box, \{ compact: true \}\)/);
   assert.match(MAIN, /<span class="tbtext">\$\{iconizeText\(l\.text\)\}<\/span>/, 'the box line is iconized, so {/n} draws <br>');
 });

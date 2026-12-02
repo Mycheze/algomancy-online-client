@@ -212,51 +212,85 @@
   },
   {
     "key": "effects.activated.procedure.fixed-costs",
-    "textHash": "29a6635536795411",
+    "textHash": "5677dbd86639c928",
     "verdict": "confirmed",
-    "round": 1,
-    "verifier": "U15-r1",
+    "round": 4,
+    "verifier": "U15-r4",
     "engine": [
       {
-        "loc": "client/engine/src/engine.ts:collectTargets",
+        "loc": "client/engine/src/engine.ts:payActivationCost",
         "agrees": true,
-        "note": "payActivationCost + collectItemCosts + fixed castCosts run after collectPartTargets"
+        "note": "mana + ability tax (CR 111.10f, abilityTax), life, debt, sacrifice-self charged once targets are settled"
+      },
+      {
+        "loc": "client/engine/src/engine.ts:itemCostSacrifices / neededBySacrificeCost / costSacrificesSource",
+        "agrees": true,
+        "note": "target excluded from activation-cost sacrifice; source of a 'Sacrifice me' cost and any unit the sacrifice needs kept off the target menu"
       }
     ],
     "tests_run": [
       {
-        "file": "167-variable-ability-costs.test.ts",
-        "pattern": "the RECALL is a cost, named before the opponent answers",
+        "file": "client/engine/test/167-variable-ability-costs.test.ts",
+        "pattern": "CR 111.7 Auric Ascendant",
+        "passed": true,
+        "asserts_claim": true
+      },
+      {
+        "file": "client/engine/test/1627-cost-sacrifice-is-not-a-target.test.ts",
+        "pattern": "Throwing Boulder cannot aim",
         "passed": true,
         "asserts_claim": true
       }
     ],
-    "probes": [],
-    "source_checks": [
+    "probes": [
       {
-        "ref": "R64 (its cost half)",
-        "supports": "yes",
-        "note": "quote found verbatim in the source and states the claim"
+        "file": "client/engine/test/zz-probe-U15-1.test.ts",
+        "test": "probe U15: Astralith [three] ability asks its target before its mana is paid",
+        "passed": true,
+        "demonstrates": "yes: activation mana is paid at the fixed-cost step, after targets"
       },
       {
-        "ref": "R57 (targets before fixed costs)",
+        "file": "client/engine/test/zz-probe-U15-2.test.ts",
+        "test": "probe U15-2a: an ability's own target is not offered as its sacrifice",
+        "passed": true,
+        "demonstrates": "yes (synthetic: Astralith patched in-process with sacrificeOther:1, no printed card has sacrifice-another + unit target): the targeted ally is not offered for the sacrifice"
+      },
+      {
+        "file": "client/engine/test/zz-probe-U15-2.test.ts",
+        "test": "probe U15-2b: the only ally the sacrifice needs is not offered as the ability's target",
+        "passed": true,
+        "demonstrates": "yes (synthetic, as above): a unit the sacrifice cannot be paid without is not targetable"
+      }
+    ],
+    "source_checks": [
+      {
+        "ref": "owner register@72de434 'Fixed costs stay where R57 put them, **after** targets'",
         "supports": "yes",
-        "note": "quote found verbatim in the source and states the claim"
+        "note": ""
+      },
+      {
+        "ref": "owner register@72de434 'The precise scope: an **activated ability** pays its entire cost after'",
+        "supports": "yes",
+        "note": "truncated, read as after targets; consistent with engine"
+      },
+      {
+        "ref": "owner Discord 2026-11-30 message 1577042361370939482",
+        "supports": "yes",
+        "note": "general rule covers abilities and the 'Sacrifice me' source"
       }
     ],
     "quote_spans": [
       {
-        "file": "client/docs/digital-rules.md",
-        "text": "Fixed costs stay where R57 put them, **after** targets"
+        "file": "client/engine/src/engine.ts",
+        "text": "const aimed = this.targetedUnits(item);   // CR 702.3f: never the item's own target"
       },
       {
-        "file": "client/docs/digital-rules.md",
-        "text": "The precise scope: an **activated ability** pays its entire cost after"
+        "file": "client/engine/test/1627-cost-sacrifice-is-not-a-target.test.ts",
+        "text": "notOffered(h, { unit: boulder }, 'its cost sacrifices it');"
       }
     ],
     "basis_ok": true,
-    "problem": "",
-    "carried": "example-label 2026-10-11"
+    "problem": ""
   },
   {
     "key": "effects.activated.procedure.gates",

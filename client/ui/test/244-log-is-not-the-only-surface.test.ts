@@ -433,9 +433,10 @@ test('[CR D7.4] the type-level question is answerable and gives the wrong answer
   const silent = union.filter(u => !announcing.has(u));
   // 49 -> 50 on 2026-10-16: 'revealed' (CT-302) carries the card's log line
   // 50 -> 52 on 2026-11-29: the two free-for-all types above both carry log lines
-  assert.equal(announcing.size, 52, `${announcing.size} announcing types`);
+  // 52 -> 53: 'cardPlayed' names a unit played outside the battle window (CR 703.7)
+  assert.equal(announcing.size, 53, `${announcing.size} announcing types`);
   assert.deepEqual(silent.sort(), [
-    'cardPlayed', 'combatFaceDamage', 'grafted', 'handEntered', 'leftBin', 'stackFlash',
+    'combatFaceDamage', 'grafted', 'handEntered', 'leftBin', 'stackFlash',
   ], 'the signal-only types, plus the one ("grafted") no ev() call site uses at all');
 
   // ⚠ AND HERE IS WHY THE TYPE IS THE WRONG UNIT. 'erased' is read by three
@@ -483,7 +484,9 @@ test('[CR D7.4] the type-level question is answerable and gives the wrong answer
   // names in the log and no card). The new type arrived WITH its surface.
   // 34 -> 35 on 2026-11-29: 'eliminated' (spec 27) is a word ui/rules.ts already
   // used, so the scan counts a consumer; the real surface is the seat strip's status.
-  assert.equal(consumed.length, 35, `${consumed.length} announcing types have a ui consumer`);
+  // 35 -> 36: 'cardPlayed' became announcing, and ui/reveal.ts already reads it
+  // (its play line is left to the spawn row of the unit it plays).
+  assert.equal(consumed.length, 36, `${consumed.length} announcing types have a ui consumer`);
 });
 
 /** every card file's `ev()` sites — only the TYPES are used, so this is cheap.
@@ -722,7 +725,9 @@ test('[CR D7.4] the derivation itself is alive: every filter it uses matches som
   // together, last one standing), the intents step (opened, locked, revealed, nobody
   // attacked), a region battle starting, and the last attacker gone. Each is drawn: the
   // seat strip, the intents board and the battle board carry them.
-  assert.equal(sites.length, 242,`the engine and apply make ${sites.length} announcements`);
+  // 242 → 243 with CT-578: a Burst cast in part erases the tokens left unplayed
+  // (CR 803.5). It names the erased mods in `cards`, so the erased dialog has them.
+  assert.equal(sites.length, 243,`the engine and apply make ${sites.length} announcements`);
   assert.ok(sites.some(s => s.keys.includes('unit')), 'positive control: sites with a unit key exist');
   assert.ok(sites.some(s => !s.keys.length), 'and sites with no data at all');
   assert.ok(sites.some(s => ABSENCE.test(s.msg)), 'positive control: ABSENCE matches');

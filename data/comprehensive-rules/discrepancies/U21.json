@@ -37,7 +37,7 @@
         "quote": "all tokens (of the same name) onto the stack at once … It's all or nothing"
       }
     ],
-    "resolution": "No rule is written for this case. Question for the owner only if a judge's CR or a playtest raises it; the verifier may record what the engine does."
+    "resolution": "Settled by Caleb (RQ 1404919325013311550): the caster may decide not to play some tokens of the group, and those are erased (803.5). So a token with no legal target can be left unplayed, and the rest of the group cast without it."
   },
   {
     "id": "D-U21-5",

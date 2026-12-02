@@ -37,7 +37,7 @@
  * silently searching for something you did not type.
  */
 import type { CardRow, Release } from './cardindex.ts';
-import { allRows } from './cardindex.ts';
+import { allRows, rowFor } from './cardindex.ts';
 import { ALL_ELEMENTS } from '../engine/src/apply.ts';
 import { ELEMENT_OF_PIP, printsStats } from '../engine/src/cards/dsl.ts';
 import { KEYWORD_MEANING } from './cardsynonyms.ts';
@@ -220,10 +220,19 @@ export interface Query {
   hasBare: boolean;
 }
 
-/** What the deck page lends the evaluator so `in:` / `copies:` can answer. */
+/** What the deck page lends the evaluator so `in:` / `copies:` / `el:deck` can answer. */
 export interface Ctx {
   copies?: (name: string) => number;
   maybe?: (name: string) => number;
+  /** the open deck's elements: every element any card in it has */
+  elements?: () => readonly string[];
+}
+
+/** Every element the named cards have between them — a deck's elements for `el:deck`. */
+export function deckElements(names: Iterable<string>): string[] {
+  const out = new Set<string>();
+  for (const n of names) for (const el of rowFor(n)?.factions ?? []) out.add(el);
+  return [...out];
 }
 
 /* ── tokenizer ─────────────────────────────────────────────────────────── */
@@ -307,6 +316,9 @@ function toTerm(word: string, at: number, errors: SearchError[]): Term | null {
   // A value that LOOKS like a regex and will not compile falls through to a
   // literal substring search, which finds nothing and explains nothing. Say so
   // here, at parse time, rather than leaving an empty result to be puzzled at.
+  if ((def.kind === 'element' || def.kind === 'pips') && /[<>=]/.test(value) && !pipCountOf(value)) {
+    errors.push({ at, message: `${JSON.stringify(value)} is not an element and a number — try ${def.key}:fire<=1` });
+  }
   if (/^\/.*\/[a-z]*$/s.test(value) && asRegex(value) === null) {
     errors.push({ at, message: `${JSON.stringify(value)} is not a valid regex — searching for it literally` });
   }
@@ -533,13 +545,26 @@ export function parseElements(value: string): string[] | null {
  *   el=fire,wood   is exactly fire+wood
  *   el<=fire,wood  fits inside a fire/wood deck  (the deckbuilding one)
  *   el>=fire       superset of fire  (same as `:`)
+ *   el:deck        fits inside the open deck's elements, so `:` means `<=`
+ *                  here; the other operators compare with that set as written
+ *   el:fire<=1     at most one fire pip, whatever else the card has
  */
-function elementMatch(op: Op, have: string[], value: string): boolean {
+function elementMatch(op: Op, r: CardRow, value: string, ctx: Ctx): boolean {
+  const have = r.factions;
   const v = value.toLowerCase().trim();
+  const count = pipCountOf(value);
+  if (count) return pipCountMatch(op, r, count);
   if (v === 'mono') return have.length === 1;
   if (v === 'hybrid' || v === 'multi') return have.length > 1;
   if (v === 'none' || v === 'colorless' || v === 'colourless') return have.length === 0;
-  const want = parseElements(value) ?? [];
+  if (v === 'deck') {
+    if (!ctx.elements) return false;
+    return elementSetMatch(op === ':' ? '<=' : op, have, [...ctx.elements()]);
+  }
+  return elementSetMatch(op, have, parseElements(value) ?? []);
+}
+
+function elementSetMatch(op: Op, have: string[], want: string[]): boolean {
   const has = new Set(have);
   switch (op) {
     case '=': return have.length === want.length && want.every(e => has.has(e));
@@ -550,10 +575,33 @@ function elementMatch(op: Op, have: string[], value: string): boolean {
   }
 }
 
+/** One element's pip count against a number, as `el:fire<=1` or `pip:r>1`:
+ * the other elements' pips do not count, and a card with none of that element
+ * has 0. `=<` and `=>` are read as `<=` and `>=`. */
+export interface PipCount { element: string; op: Op; n: number }
+const PIP_COUNT_RE = /^([a-z]+)(<=|=<|>=|=>|!=|<|>|=)(\d+)$/i;
+
+export function pipCountOf(value: string): PipCount | null {
+  const m = PIP_COUNT_RE.exec(value.trim());
+  if (!m) return null;
+  const els = parseElements(m[1]!);
+  if (!els || els.length !== 1) return null;
+  const op = (m[2] === '=<' ? '<=' : m[2] === '=>' ? '>=' : m[2]) as Op;
+  return { element: els[0]!, op, n: Number(m[3]) };
+}
+
+/** the term's own `!=` (`el!=fire<2`) negates the count; its other operators add nothing */
+function pipCountMatch(op: Op, row: CardRow, c: PipCount): boolean {
+  const hit = cmp(c.op, row.pips[c.element] ?? 0, c.n);
+  return op === '!=' ? !hit : hit;
+}
+
 /** Pips, over the same operators: a count when the value is a number, a
  * multiset of pip letters otherwise. `pip<=rrg` is "castable off two fire and
  * one wood". */
 function pipMatch(op: Op, row: CardRow, value: string): boolean {
+  const count = pipCountOf(value);
+  if (count) return pipCountMatch(op, row, count);
   const n = num(value);
   if (n !== null) return cmp(op, row.pipCount, n);
   const want: Record<string, number> = {};
@@ -614,7 +662,7 @@ function termMatch(term: Term, r: CardRow, ctx: Ctx): boolean {
     case 'type': return textMatch(op, r.typeLc, r.type, value);
     case 'sub': return listMatch(op, r.subtypesLc, value);
     case 'super': return textMatch(op === ':' ? '=' : op, r.supertype.toLowerCase(), r.supertype, value);
-    case 'el': return elementMatch(op, r.factions, value);
+    case 'el': return elementMatch(op, r, value, ctx);
     case 'pip': return pipMatch(op, r, value);
     case 'mana': {
       if (/^x$/i.test(value)) return op === '!=' ? !r.isX : r.isX;

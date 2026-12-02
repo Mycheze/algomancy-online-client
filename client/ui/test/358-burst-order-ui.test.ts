@@ -142,3 +142,23 @@ test('§5 #322: while the clicked #1 is aimed there is no Undo last pick — the
   html = net.update(viewFor(h.state, D), legalActions(h.state, D));
   assert.ok(net.has({ btn: 'burstundo' }), 'once #1 is aimed, its aim can be taken back');
 });
+
+test('CT-578: after the first pick the bar offers to play only that one, and the click erases the rest', () => {
+  const { h, A, D } = battle(35815);
+  ui.show(structuredClone(h.state));
+  ui.click({ act: 'token', id: tok(D, 3) });
+  let html = ui.html();
+  assert.equal(/Play only/.test(html), false, 'not while the first is being aimed: at least one is played');
+  ui.click({ act: 'player', p: A });
+  assert.equal(ui.state().suspension?.type, 'burstPick');
+  const stop = ui.state().decision!.options.findIndex(o => /Play only 1/.test(o.label));
+  assert.ok(stop >= 0, 'the engine offers the stop');
+  html = ui.html();
+  assert.match(html, new RegExp(`data-btn="decide" data-i="${stop}"[^>]*>[^<]*Play only 1 — erase the other 2`),
+    'and the bar draws it as a button');
+  ui.click({ btn: 'decide', i: stop });
+  const s = ui.state();
+  assert.deepEqual(s.stack.map(i => i.x), [3], 'the one picked is cast');
+  assert.equal(Object.values(s.entities).filter(t => t.kind === 'spellToken' && t.controller === D).length, 0,
+    'the other two are erased');
+});

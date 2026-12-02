@@ -2636,7 +2636,7 @@
     "key": "types.tokens.spell-tokens.burst",
     "parent": "types.tokens.spell-tokens",
     "order": 7,
-    "text": "A spell token with Burst is cast together with every other spell token of the same name that its controller has in that region. They are still separate spells.",
+    "text": "A spell token with Burst is cast together with the other spell tokens of the same name that its controller has in that region. Its controller may choose not to play some of them; those are erased. They are still separate spells.",
     "examples": [
       {
         "text": null,
@@ -2658,7 +2658,12 @@
           "quote": "Multiple spell tokens played with burst are still individual spells, but they"
         }
       ],
-      "designer": [],
+      "designer": [
+        {
+          "ref": "RQ 1404919325013311550",
+          "quote": "You can decide not to play some fireballs and the ones you don't play will be erased"
+        }
+      ],
       "ours": [],
       "owner": [
         {
@@ -2670,14 +2675,17 @@
       "engine": [],
       "tests": [
         "69-damage-batch.test.ts",
-        "417-cr-card-types.test.ts"
+        "417-cr-card-types.test.ts",
+        "1629-burst-cast-in-part.test.ts"
       ]
     },
     "basis": "mixed",
     "scope": "game",
     "confidence": "high",
-    "notes": "Pointer to Burst (803) and casting (702). \"In that region\" follows from 304.11a.",
-    "sourceHashes": {}
+    "notes": "Pointer to Burst (803) and casting (702). \"In that region\" follows from 304.11a. The choice not to play some is Caleb's answer in the rules-questions channel (803.5).",
+    "sourceHashes": {
+      "RQ 1404919325013311550": "527ff34e836044b1bd765293aaaacb3c25982045bb9203b82958ddb77a201d38"
+    }
   },
   {
     "key": "types.tokens.spell-tokens.not-units",

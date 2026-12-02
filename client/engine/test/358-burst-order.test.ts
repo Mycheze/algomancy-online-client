@@ -50,7 +50,7 @@ test('CR 803.5d: the caster picks each Fireball in RESOLVE order and aims it —
   pick(h, { unit: byX(h, D, 3) });                  // #1: the 3
   pick(h, { player: A });                           // …aimed at the attacker
   assert.equal(h.state.suspension?.type, 'burstPick', 'then which resolves second');
-  assert.equal(h.state.decision!.options.length, 2);
+  assert.equal(h.state.decision!.options.length, 3, 'the two left, and stopping at one (CR 803.5)');
   pick(h, { unit: byX(h, D, 1) });                  // #2: the 1
   pick(h, { player: A });
   // one left: no question, straight to its target
@@ -119,7 +119,7 @@ test('CR 803.5d / #322: with firstPick the clicked Fireball is #1 — it is aime
   assert.equal(sus?.type === 'cast' ? sus.item.x : null, 1, 'and it is the Fireball 1 that was clicked');
   pick(h, { player: A });
   assert.equal(h.state.suspension?.type, 'burstPick', 'then which resolves second');
-  assert.equal(h.state.decision!.options.length, 2);
+  assert.equal(h.state.decision!.options.length, 3, 'the two left, and stopping at one (CR 803.5)');
   pick(h, { unit: byX(h, D, 3) }); pick(h, { player: A });
   assert.equal(h.state.stack.length, 0, 'nothing is on the stack yet');
   finishFirstPick(h, A, D);
@@ -128,7 +128,8 @@ test('CR 803.5d / #322: with firstPick the clicked Fireball is #1 — it is aime
 /** the tail both firstPick tests share: the last Fireball (the 2) is ASKED for */
 function finishFirstPick(h: Harness, A: Seat, D: Seat): void {
   assert.equal(h.state.suspension?.type, 'burstPick', 'the last one is asked for, not placed for the caster');
-  assert.deepEqual(h.state.decision!.options.map(o => o.value), [{ unit: byX(h, D, 2) }], 'the one left is the only answer');
+  assert.deepEqual(h.state.decision!.options.map(o => o.value), [{ unit: byX(h, D, 2) }, { stopBurst: true }],
+    'the one left, or stop and erase it (CR 803.5)');
   assert.match(h.state.decision!.prompt, /resolves third/);
   pick(h, { unit: byX(h, D, 2) });
   assert.equal(h.state.suspension?.type, 'cast', 'then it is aimed');
@@ -154,7 +155,7 @@ test('#322: a two-token burst cast with firstPick still asks for the second one'
   h.do({ type: 'castSpellToken', seat: D, entityId: byX(h, D, 2), ordered: true, firstPick: true });
   pick(h, { player: A });
   assert.equal(h.state.suspension?.type, 'burstPick', 'the second, last, token is a question');
-  assert.equal(h.state.decision!.options.length, 1);
+  assert.equal(h.state.decision!.options.length, 2, 'the token, or stop and erase it');
   pick(h, { unit: byX(h, D, 1) }); pick(h, { player: A });
   assert.deepEqual(h.state.stack.map(i => i.x), [1, 2], 'the clicked 2 is on top');
   finishBattle(h);

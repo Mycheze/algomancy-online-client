@@ -833,23 +833,41 @@
   },
   {
     "key": "keywords.abilities.burst",
-    "textHash": "fac4f97059cb3c49",
+    "textHash": "5e54baf70bbe31f0",
     "verdict": "confirmed",
-    "round": 1,
-    "verifier": "U21-r1",
+    "round": 4,
+    "verifier": "U21-r4",
     "engine": [
       {
-        "loc": "client/engine/src/apply.ts:spellTokenGroup",
+        "loc": "client/engine/src/apply.ts:spellTokenGroup / doCastSpellToken / burstStep",
         "agrees": true,
-        "note": "a Burst token casts every token of the same card in the same region; priced and cast whole or refused"
+        "note": "group = same-name burst tokens in the region; cast offered if one is payable; caster plays as many as chosen (at least one), pays for those, rest erased"
       }
     ],
     "tests_run": [
       {
-        "file": "03-stack.test.ts",
+        "file": "client/engine/test/03-stack.test.ts",
         "pattern": "Fireball goes to the stack in battle, Burst casts them all at once",
         "passed": true,
-        "asserts_claim": "yes"
+        "asserts_claim": true
+      },
+      {
+        "file": "client/engine/test/1629-burst-cast-in-part.test.ts",
+        "pattern": "CT-578 #441: four Fireballs and mana for two",
+        "passed": true,
+        "asserts_claim": true
+      },
+      {
+        "file": "client/engine/test/1629-burst-cast-in-part.test.ts",
+        "pattern": "CT-578: with mana for all four the caster may still play one",
+        "passed": true,
+        "asserts_claim": true
+      },
+      {
+        "file": "client/engine/test/1629-burst-cast-in-part.test.ts",
+        "pattern": "CT-578: the first question of an ordered burst has no stop",
+        "passed": true,
+        "asserts_claim": true
       }
     ],
     "probes": [],
@@ -857,37 +875,46 @@
       {
         "ref": "Manual p.15",
         "supports": "yes",
-        "note": ""
+        "note": "BURST ATTRIBUTE Requires the player to play all tokens with the same name at once (token characteristics, spell tokens in a player's own region)"
       },
       {
         "ref": "Rulebook 2023 p.4",
         "supports": "yes",
-        "note": ""
+        "note": "Spell tokens have an attribute, Burst; cast all tokens with the same name at the same time"
       },
       {
         "ref": "card: Fireball",
         "supports": "yes",
-        "note": ""
+        "note": "type line '{Battle} {Burst} Spell Token'"
       },
       {
-        "ref": "R16",
+        "ref": "Manual p.25",
         "supports": "yes",
-        "note": "\"in that region\""
+        "note": "burst named as a purple non-combat attribute"
       },
       {
-        "ref": "R309",
+        "ref": "RQ 1404919325013311550",
         "supports": "yes",
-        "note": "all or nothing"
+        "note": "calebgannon, replying to thegr8h0b0's question about 5 Fireballs and too little mana under The Silent: may play some, the rest erased"
+      },
+      {
+        "ref": "owner register@72de434 'Casting one Burst token casts all your Burst tokens **of that name** in that'",
+        "supports": "yes",
+        "note": "same-name and region restriction"
       }
     ],
     "quote_spans": [
       {
-        "file": "client/engine/src/apply.ts",
-        "text": "? e.tokensOf(seat, tok.region).filter(t => t.card === tok.card).sort((a, z) => a.id - z.id)"
+        "file": "client/ledgers/rules-questions.snapshot.jsonl",
+        "text": "You can decide not to play some fireballs and the ones you don't play will be erased"
       },
       {
-        "file": "data/rules/Algomancy-Rulebook-2023-07.txt",
-        "text": "to cast all of your tokens with the same name at the same"
+        "file": "client/engine/test/1629-burst-cast-in-part.test.ts",
+        "text": "assert.equal(fireballsLeft(h, D), 0, 'the two not played are erased');"
+      },
+      {
+        "file": "client/engine/test/03-stack.test.ts",
+        "text": "assert.equal(h.state.stack.length, 2, 'Burst: both Fireballs went to the stack');"
       }
     ],
     "basis_ok": true,
