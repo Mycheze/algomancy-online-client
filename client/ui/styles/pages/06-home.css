@@ -108,6 +108,10 @@
 /* Alternate modes: Standard | Beginner | Cube draft, and what Beginner is beside it */
 .homemode { display: flex; align-items: center; gap: var(--space-5); }
 .homemodehint { color: var(--color-text-muted); font-size: var(--text-12); line-height: 1.4; }
+/* the Draft tab's Format (Live Draft and the cube event formats) wraps rather than overflows; under a
+   cube event format, the line saying what it is (its settings are the event's form) */
+.homedformat { flex-wrap: wrap; }
+.homeformathint { margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--text-13); line-height: 1.45; }
 /* the custom rules on the Draft tab (pages/customrules.ts; their own pieces are
    in 18-draft-lobby): the card filter's opener as a quiet link */
 .homepage .cradvbtn { font-size: var(--text-12); color: var(--color-text-muted); }

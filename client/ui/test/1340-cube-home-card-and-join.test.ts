@@ -2,9 +2,9 @@
  *
  * §1 the way in is SMALL (owner 2026-11-14: "I don't want it to be a whole chip on the home page.
  *    Instead, it should be a small thing from the Draft selection area"): since the Draft tab's
- *    tidy-up the same day it is Alternate modes' "Cube draft" (home-cube), with my events' count —
- *    the line and its "Cube draft…" link are gone (ui/test/1370–1374 drive it); no fourth card
- *    beside Play, and none on the Constructed tab
+ *    tidy-up the same day it is an option on the Draft tab — since 2026-12-02 its Format row's "Cube"
+ *    (home-dformat), with my events' count; the line and its "Cube draft…" link are gone
+ *    (ui/test/1370–1374 drive it); no fourth card beside Play, and none on the Constructed tab
  * §2 the Join sheet lists "Your cube events" with their buttons; the code box takes an event code
  * §3 the rows themselves
  */
@@ -46,13 +46,13 @@ test('1340 §1 the Draft tab\'s small way in', () => {
   assert.doesNotMatch(html, /homeside--cube/, 'no fourth card beside Play');
   assert.equal((html.match(/class="homeside /g) ?? []).length, 3, 'League, Challenge, Matchmaking — as before the cube');
   assert.doesNotMatch(html, /homeplaysub|nav-cube/, 'the Draft tab\'s line and its link are gone');
-  const opt = /<button[^>]*data-btn="home-cube"[^>]*>[^<]*<\/button>/.exec(html)?.[0] ?? '';
-  assert.match(opt, /class="ui-segmented__option"[^>]*>Cube draft<\/button>$/, 'an option of Alternate modes, with no count with no events');
-  assert.equal((html.match(/data-btn="home-cube"/g) ?? []).length, 1, 'one way in');
+  const cubeOpt = (h: string): string => /<button[^>]*data-btn="home-dformat"[^>]*data-v="cube">[^<]*<\/button>/.exec(h)?.[0] ?? '';
+  assert.match(cubeOpt(html), /class="ui-segmented__option"[^>]*>Cube<\/button>$/, 'an option of Format, with no count with no events');
+  assert.equal((html.match(/data-v="cube"/g) ?? []).length, 1, 'one way in');
   const some = homeHtml(view({ badges: { ...view().badges, cube: 2 } }));
-  assert.match(/<button[^>]*data-btn="home-cube"[^>]*>[^<]*<\/button>/.exec(some)?.[0] ?? '', />Cube draft · 2<\/button>$/, 'my events\' count');
+  assert.match(cubeOpt(some), />Cube · 2<\/button>$/, 'my events\' count');
   const constructed = homeHtml(view({ mode: 'constructed' }));
-  assert.doesNotMatch(constructed, /home-cube/, 'the Draft area only');
+  assert.doesNotMatch(constructed, /home-dformat/, 'the Draft area only');
 });
 
 test('1340 §2 the Join sheet', () => {

@@ -20,7 +20,8 @@
  * under the pointer.
  */
 import type {
-  CubeConfig, CubeFormat, CubeMatchView, CubeMine, CubePhase, CubeRules, CubeView, SealedMath, StandingRow, Tournament,
+  CubeConfig, CubeFormat, CubeMatchView, CubeMine, CubePhase, CubeRules, CubeView, SealedMath, StandingRow, TableConfig, TableFormat,
+  TableMath, Tournament,
 } from '../../server/cube-types.ts';
 import type { Element } from '../../engine/src/types.ts';
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
@@ -68,6 +69,63 @@ export function packMath(pool: number, seats: number, packs: number | null, pack
   return { seats, packs: p, packSize: size, ok: size >= PACK_MIN && seats * p * size <= pool };
 }
 
+/* the turn drafts (§15): their numbers as server/cube-turns.ts has them (test 1741 holds the two together) */
+export const TABLE_FORMATS: readonly TableFormat[] = ['winston', 'winchester', 'housman', 'grid'];
+export const isTableFormat = (f: unknown): f is TableFormat => (TABLE_FORMATS as readonly unknown[]).includes(f);
+export const TABLE_PLAYERS: Record<TableFormat, [number, number]> = { winston: [2, 2], winchester: [2, 4], housman: [2, 4], grid: [2, 3] };
+export const TABLE_DEFAULTS: TableConfig = { grids: 18, perPlayer: 45, piles: 4, rounds: 9, hand: 5, faceUp: 9, exchanges: 3, turnSec: 60 };
+export const TABLE_LIMITS: Record<keyof TableConfig, [number, number]> = {
+  grids: [12, 30], perPlayer: [30, 75], piles: [3, 6], rounds: [6, 15], hand: [3, 7], faceUp: [5, 12], exchanges: [1, 5], turnSec: [0, 300],
+};
+export const FORMAT_WORDS: Record<CubeFormat, string> = {
+  draft: 'Cube draft', sealed: 'Sealed', winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid',
+};
+/** what each format is, in a line */
+export const FORMAT_HINTS: Record<CubeFormat, string> = {
+  draft: 'Pass packs around the table, then build from your picks.',
+  sealed: 'Each player opens a pool and builds a deck from it. No draft.',
+  winston: 'Two players. Look at three face-down piles in turn: take one, or add a card to it and look at the next.',
+  winchester: 'Two to four players. Take one of the face-up piles; then every pile gets another card.',
+  housman: 'Two to four players. Swap cards from your hand with the face-up ones, three times a round; your hand is your pick.',
+  grid: 'Two or three players. Take a row or a column of a 3×3 grid; the next player takes from what is left.',
+};
+
+/** the cards a turn draft deals for `seats` players */
+function tableNeed(format: TableFormat, c: TableConfig, seats: number): number {
+  switch (format) {
+    case 'grid': return c.grids * (9 + 3 * Math.max(0, seats - 2));
+    case 'winston': case 'winchester': return c.perPlayer * seats;
+    case 'housman': return c.rounds * (seats * c.hand + c.faceUp);
+  }
+}
+function leastPool(format: TableFormat, c: TableConfig, seats: number): number {
+  switch (format) {
+    case 'grid': {
+      const per = Array.from({ length: seats }, (_, k) => (k === seats - 1 ? 2 : 3));
+      let least = Infinity;
+      for (let s = 0; s < seats; s++) {
+        let got = 0;
+        for (let g = 0; g < c.grids; g++) got += per[((s - g) % seats + seats) % seats]!;
+        least = Math.min(least, got);
+      }
+      return least;
+    }
+    case 'winston': case 'winchester': return c.perPlayer;
+    case 'housman': return c.rounds * c.hand;
+  }
+}
+/** can a cube of `have` cards deal this turn draft for `seats` players? (server/cube-turns.ts tableMath) */
+export function tableMath(format: TableFormat, c: TableConfig, seats: number, have: number): TableMath {
+  const need = tableNeed(format, c, seats);
+  const perPlayer = leastPool(format, c, seats);
+  const [lo, hi] = TABLE_PLAYERS[format];
+  let why: string | undefined;
+  if (seats < lo || seats > hi) why = lo === hi ? `${lo} players exactly` : `${lo} to ${hi} players`;
+  else if (perPlayer < 30) why = 'each player needs at least 30 cards';
+  else if (need > have) why = `the cube has ${have} cards, it needs ${need}`;
+  return { seats, need, have, perPlayer, ok: !why, ...(why ? { why } : {}) };
+}
+
 /** A pasted list as names with their copies: `2 Fire Spirit`, `2x Fire Spirit`, `Fire Spirit`.
  * Blank lines and `//` or `#` lines are skipped; each card at most LIST_COPY_CAP. Unknown names
  * stay in: the server names them when it refuses the list. */
@@ -93,6 +151,8 @@ export interface CubeForm {
   sealedCards: number;
   sealedCopies: 1 | 2;
   sealedSame: boolean;
+  /** the turn drafts' numbers (§15) */
+  table: TableConfig;
   source: 'elements' | 'list';
   elements: Element[];
   listText: string;
@@ -113,19 +173,41 @@ export interface CubeForm {
 /** the next whole hour after the next one: a time to start at that is not "now" */
 export const laterHour = (now: number): number => Math.ceil(now / 3_600_000) * 3_600_000 + 3_600_000;
 
-export function defaultForm(hostName: string, now: number): CubeForm {
-  return {
+export function defaultForm(hostName: string, now: number, format: CubeFormat = 'draft'): CubeForm {
+  const f: CubeForm = {
     name: hostName ? `${hostName}'s cube` : 'Cube draft', format: 'draft', sealedCards: SEALED_DEFAULT, sealedCopies: 1, sealedSame: false,
+    table: { ...TABLE_DEFAULTS },
     source: 'elements', elements: [...BASE_ELEMENTS], listText: '',
     packs: null, packSize: null, minPlayers: 2, maxPlayers: 8, fillBots: true, start: 'host', startAt: laterHour(now),
     tournament: 'swiss', swissRounds: 3, rules: 'casual', bestOf: 1,
   };
+  setFormat(f, format);
+  if (format !== 'draft') f.name = hostName ? `${hostName}'s ${FORMAT_WORDS[format]}` : FORMAT_WORDS[format];
+  return f;
+}
+
+/** another format: a turn draft seats its own few players and plays a round robin, without bots;
+ *  back to a pod draft, a full table again */
+export function setFormat(f: CubeForm, format: CubeFormat): void {
+  const was = f.format;
+  f.format = format;
+  if (isTableFormat(format)) {
+    const [lo, hi] = TABLE_PLAYERS[format];
+    f.maxPlayers = hi;
+    f.minPlayers = Math.max(lo, Math.min(f.minPlayers, hi));
+    f.tournament = 'roundrobin';
+  } else if (isTableFormat(was)) {
+    f.maxPlayers = 8;
+    f.minPlayers = 2;
+    f.tournament = 'swiss';
+  }
 }
 
 export function formFromConfig(c: CubeConfig, now: number): CubeForm {
   return {
     name: c.name, format: c.format ?? 'draft', sealedCards: c.sealed?.cards ?? SEALED_DEFAULT, sealedCopies: c.sealed?.copies ?? 1,
     sealedSame: c.sealed?.same ?? false,
+    table: { ...TABLE_DEFAULTS, ...c.table },
     source: c.source.kind, elements: c.source.kind === 'elements' ? [...c.source.elements] : [...BASE_ELEMENTS],
     listText: c.source.kind === 'list' ? listText(c.source.names) : '',
     packs: c.packs, packSize: c.packSize, minPlayers: c.minPlayers, maxPlayers: c.maxPlayers, fillBots: c.fillBots,
@@ -149,7 +231,7 @@ export function formConfig(f: CubeForm): CubeConfig {
     packs: f.packs, packSize: f.packSize, minPlayers: f.minPlayers, maxPlayers: f.maxPlayers, fillBots: f.fillBots,
     startAt: f.start === 'time' ? f.startAt : null,
     tournament: f.tournament, swissRounds: f.swissRounds, rules: f.rules, bestOf: f.bestOf,
-    format: f.format, sealed: { cards: f.sealedCards, copies: f.sealedCopies, same: f.sealedSame },
+    format: f.format, sealed: { cards: f.sealedCards, copies: f.sealedCopies, same: f.sealedSame }, table: { ...f.table },
   };
 }
 
@@ -211,7 +293,9 @@ export interface CubePageView extends Omit<CubeRaw, 'skew'> {
   /** the form's numbers: its pool, and the packs at a full table and with the fewest players */
   formMath: { pool: number; full: ReturnType<typeof packMath>; least: ReturnType<typeof packMath>;
     /** sealed: the dealing at a full table and with the fewest players */
-    sealedFull: SealedMath; sealedLeast: SealedMath } | null;
+    sealedFull: SealedMath; sealedLeast: SealedMath;
+    /** a turn draft: the dealing at a full table and with the fewest players; null for the others */
+    tableFull: TableMath | null; tableLeast: TableMath | null } | null;
   /** the scheduled start's day buttons and its words */
   days: CubeDayChoice[];
   startText: string;
@@ -227,6 +311,8 @@ export function formMathOf(f: CubeForm): NonNullable<CubePageView['formMath']> {
   return {
     pool, full: packMath(pool, f.maxPlayers, f.packs, f.packSize), least: packMath(pool, f.minPlayers, f.packs, f.packSize),
     sealedFull: sealedMath(cube, f.maxPlayers, f.sealedCards, f.sealedSame), sealedLeast: sealedMath(cube, f.minPlayers, f.sealedCards, f.sealedSame),
+    tableFull: isTableFormat(f.format) ? tableMath(f.format, f.table, f.maxPlayers, pool) : null,
+    tableLeast: isTableFormat(f.format) ? tableMath(f.format, f.table, f.minPlayers, pool) : null,
   };
 }
 
@@ -303,6 +389,20 @@ export const sealedShort = (m: SealedMath, same: boolean): string => same
 const sealedOf = (c: CubeConfig): { cards: number; copies: 1 | 2; same: boolean } =>
   c.sealed ?? { cards: SEALED_DEFAULT, copies: 1, same: false };
 const isSealed = (c: CubeConfig): boolean => c.format === 'sealed';
+const tableOf = (c: CubeConfig): TableConfig => ({ ...TABLE_DEFAULTS, ...c.table });
+const clockWords = (sec: number): string => (sec <= 0 ? 'no turn clock' : sec % 60 === 0 ? `${sec / 60} min a turn` : `${sec} s a turn`);
+
+/** a turn draft's settings, in a line: "Grid · 18 grids · 60 s a turn" */
+export function tableLine(format: TableFormat, c: TableConfig): string {
+  const n = format === 'grid' ? `${c.grids} grids`
+    : format === 'housman' ? `${c.rounds} rounds · hands of ${c.hand} · ${c.faceUp} face up · ${c.exchanges} exchanges`
+      : format === 'winchester' ? `${c.perPlayer} cards each · ${c.piles} piles` : `${c.perPlayer} cards each`;
+  return `${FORMAT_WORDS[format]} · ${n} · ${clockWords(c.turnSec)}`;
+}
+
+/** "2 players · 162 of the 320 cards · at least 45 each" */
+export const tableMathLine = (m: TableMath): string =>
+  m.ok ? `${m.seats} players · ${m.need} of the ${m.have} cards · at least ${m.perPlayer} each` : `${m.seats} players: ${m.why ?? 'cannot start'}`;
 
 const nameOf = (v: CubeView, user: string): string => v.players.find(p => p.user === user)?.name ?? '?';
 
@@ -363,7 +463,7 @@ function listHtml(v: CubePageView): string {
       actionHtml: button({ label: 'Sign in', variant: 'primary', dataBtn: 'acct-open-auth' }) });
   }
   const rows = v.list ?? [];
-  const bar = `<div class="framebar"><p class="framenote">Draft packs from a shared cube with up to ${PLAYERS_MAX} players, or open sealed pools from it, then play a tournament with the decks you build.</p>
+  const bar = `<div class="framebar"><p class="framenote">Draft packs from a shared cube with up to ${PLAYERS_MAX} players, open sealed pools from it, or take turns at Winston, Winchester, Housman or Grid with a few friends, then play a tournament with the decks you build.</p>
     <span class="framespacer"></span>${button({ label: 'New event', variant: 'primary', dataBtn: 'cube-new' })}</div>`;
   if (!v.list) return `${bar}<p class="dim cubeloading">${v.listMissed ? 'Could not load your events just now.' : 'Loading…'}</p>`;
   if (!rows.length) {
@@ -402,7 +502,7 @@ function factsHtml(v: CubePageView, e: CubeView): string {
   const rows: [string, string][] = [
     ['Format', esc(isSealed(c)
       ? `Sealed · ${sl.cards} cards each · ${sl.same ? 'everyone the same pool' : 'a different pool each'} · ${sl.copies === 2 ? 'two of each card' : 'one of each card'}`
-      : 'Draft')],
+      : isTableFormat(c.format) ? tableLine(c.format, tableOf(c)) : 'Draft')],
     // the count on its own line under the elements: wrapped after them it began a line with "·"
     ['Cards', `${cards}<span class="dim cubepoolsize">${e.poolSize} cards</span>`],
     ['Players', esc(`${c.minPlayers} to ${c.maxPlayers}${c.fillBots && !isSealed(c) ? ', bots fill the table' : ''}`)],
@@ -420,6 +520,13 @@ function factsHtml(v: CubePageView, e: CubeView): string {
 
 /** the pack line(s): now, and for a full table when that differs (sealed: the pools') */
 function packsHtml(e: CubeView): string {
+  if (e.tableMath) {
+    const [now, full] = e.tableMath;
+    if (!now) return '';
+    const line = (label: string, m: TableMath): string =>
+      `<p class="cubepacks${m.ok ? '' : ' bad'}">${label ? `<span class="dim">${esc(label)}:</span> ` : ''}${esc(tableMathLine(m))}</p>`;
+    return full && full.seats !== now.seats ? line('Now', now) + line('Full table', full) : line('', now);
+  }
   if (e.sealedMath) {
     const same = sealedOf(e.config).same;
     const [now, full] = e.sealedMath;
@@ -463,7 +570,7 @@ function lobbyHtml(v: CubePageView, e: CubeView): string {
   }).join('');
   const short = c.minPlayers - e.players.length;
   const sealed = !!e.sealedMath;
-  const startOk = short <= 0 && ((sealed ? e.sealedMath![0]?.ok : e.packMath[0]?.ok) ?? false);
+  const startOk = short <= 0 && ((e.tableMath ? e.tableMath[0]?.ok : sealed ? e.sealedMath![0]?.ok : e.packMath[0]?.ok) ?? false);
   const actions = !v.signedIn
     ? button({ label: 'Sign in to join', variant: 'primary', dataBtn: 'acct-open-auth' })
     : e.isHost
@@ -495,7 +602,7 @@ function draftingHtml(v: CubePageView, e: CubeView): string {
   return `<div class="cubework">
     <section class="cubepane" data-scroll="cube-drafting">
       <h2 class="cubehead">The draft is on</h2>
-      <p>${e.joined ? 'Your pack is waiting, and its clock keeps running.' : 'The players are drafting. Decks are built next, then the matches start.'}</p>
+      <p>${e.joined ? (isTableFormat(e.config.format) ? 'The draft goes on, and your turns keep their clock.' : 'Your pack is waiting, and its clock keeps running.') : 'The players are drafting. Decks are built next, then the matches start.'}</p>
       ${e.joined ? button({ label: 'Back to the draft', variant: 'primary', dataBtn: 'cube-draft-show' }) : ''}
       <ol class="cubeseats">${e.players.map(p => `<li class="cubeseat"><span class="cubeseatname">${esc(p.name)}</span></li>`).join('')}</ol>
     </section>
@@ -817,15 +924,20 @@ function formHtml(v: CubePageView, f: CubeForm): string {
     ${row('Pools', seg('Pools', 'sealedSame', [['unique', 'Each their own'], ['same', 'Everyone the same']], f.sealedSame ? 'same' : 'unique'),
       f.sealedSame ? 'Every player builds from the exact same cards.' : 'Pools are dealt from the cube without replacement, so no two share a copy.')}
     <div class="cubemath">${sealedMathHtml}</div>`;
+  const turns = isTableFormat(f.format) ? f.format : null;
+  const [pLo, pHi] = turns ? TABLE_PLAYERS[turns] : [PLAYERS_MIN, PLAYERS_MAX];
+  const players = pLo === pHi ? `<b class="cubestepval">${pLo}</b>`
+    : `<span class="cuberange">${stepper('minPlayers', String(f.minPlayers), f.minPlayers > pLo, f.minPlayers < f.maxPlayers, 'fewest players')}
+      <span class="dim">to</span>${stepper('maxPlayers', String(f.maxPlayers), f.maxPlayers > f.minPlayers, f.maxPlayers < pHi, 'most players')}</span>`;
+  const sections = turns ? turnFormHtml(f, turns, m) : sealed ? sealing : drafting;
   return `<div class="cubeform">
     ${row('Name', `<input id="cube-f-name" class="cubeinput" maxlength="40" aria-label="the event's name" value="${esc(f.name)}">`)}
-    ${row('Format', seg('Format', 'format', [['draft', 'Draft'], ['sealed', 'Sealed']], f.format),
-      sealed ? 'Each player opens a pool and builds a deck from it. No draft.' : 'Pass packs around the table, then build from your picks.')}
+    ${row('Format', seg('Format', 'format', FORMAT_OPTIONS, f.format), esc(FORMAT_HINTS[f.format]))}
     ${row('Cards', seg('Cards', 'source', [['elements', 'Elements'], ['list', 'Paste a list']], f.source) + cards, cardsHint)}
-    ${row('Players', `<span class="cuberange">${stepper('minPlayers', String(f.minPlayers), f.minPlayers > PLAYERS_MIN, f.minPlayers < f.maxPlayers, 'fewest players')}
-      <span class="dim">to</span>${stepper('maxPlayers', String(f.maxPlayers), f.maxPlayers > f.minPlayers, f.maxPlayers < PLAYERS_MAX, 'most players')}</span>`)}
-    ${sealed ? sealing : drafting}
-    ${row('Tournament', seg('Tournament', 'tournament', [['swiss', 'Swiss'], ['roundrobin', 'Round robin'], ['exhibition', 'Exhibition']], f.tournament)
+    ${row('Players', players, turns ? 'More players join the event; this is the most a table holds.' : '')}
+    ${sections}
+    ${turns ? row('Tournament', '<span>Round robin</span>', 'Everyone plays everyone once, at any time.')
+      : row('Tournament', seg('Tournament', 'tournament', [['swiss', 'Swiss'], ['roundrobin', 'Round robin'], ['exhibition', 'Exhibition']], f.tournament)
       + (f.tournament === 'swiss' ? stepper('swissRounds', `${f.swissRounds} rounds`, f.swissRounds > 1, f.swissRounds < ROUNDS_MAX, 'rounds') : ''),
       f.tournament === 'swiss' ? 'Players with the same record meet.' : f.tournament === 'roundrobin' ? 'Everyone plays everyone once, at any time.'
         : 'Play whoever is free and new to you, as often as you like.')}
@@ -835,17 +947,55 @@ function formHtml(v: CubePageView, f: CubeForm): string {
   </div>`;
 }
 
+/** the form's Format choices: the pod draft, sealed, and the four turn drafts */
+const FORMAT_OPTIONS: [string, string][] = [
+  ['draft', 'Draft'], ['sealed', 'Sealed'], ['winston', 'Winston'], ['winchester', 'Winchester'], ['housman', 'Housman'], ['grid', 'Grid'],
+];
+const TURN_CLOCKS: [string, string][] = [['0', 'Off'], ['30', '30 s'], ['60', '1 min'], ['120', '2 min']];
+
+/** a turn draft's own numbers (§15): its steppers, the turn clock, and whether the cube deals it */
+function turnFormHtml(f: CubeForm, format: TableFormat, m: NonNullable<CubePageView['formMath']>): string {
+  const row = (label: string, controlHtml: string, hintHtml = ''): string => settingRow({ label, controlHtml, hintHtml });
+  const t = f.table;
+  const num = (k: keyof TableConfig, label: string, text: string): string => {
+    const [lo, hi] = TABLE_LIMITS[k];
+    return stepper(`table.${k}`, text, t[k] > lo, t[k] < hi, label);
+  };
+  const rows: string[] = [];
+  if (format === 'grid') rows.push(row('Grids', num('grids', 'grids', `${t.grids} grids`), 'Nine cards each; the leftovers are discarded.'));
+  if (format === 'winston' || format === 'winchester') {
+    rows.push(row('Cards each', num('perPlayer', 'cards each', `${t.perPlayer} cards`), 'The stack holds this many for every player.'));
+  }
+  if (format === 'winchester') rows.push(row('Piles', num('piles', 'piles', `${t.piles} piles`)));
+  if (format === 'housman') {
+    rows.push(row('Rounds', num('rounds', 'rounds', `${t.rounds} rounds`)));
+    rows.push(row('Hand', num('hand', 'cards in hand', `${t.hand} cards`), 'Each round your hand is what you keep.'));
+    rows.push(row('Face up', num('faceUp', 'face-up cards', `${t.faceUp} cards`)));
+    rows.push(row('Exchanges', num('exchanges', 'exchanges a round', `${t.exchanges} each`), 'Swaps each player makes a round.'));
+  }
+  rows.push(row('Turn clock', seg('Turn clock', 'turnSec', TURN_CLOCKS, String(t.turnSec)),
+    t.turnSec > 0 ? 'When it runs out, the best card by its win rate is taken for you.' : 'No clock: the host can call the event off if someone leaves.'));
+  const full = m.tableFull, least = m.tableLeast;
+  const math = !m.pool ? '<p class="cubepacks bad">No cards yet.</p>'
+    : full ? `<p class="cubepacks${full.ok ? '' : ' bad'}">${esc(tableMathLine(full))}</p>`
+      + (least && least.seats !== full.seats ? `<p class="cubepacks dim">${esc(tableMathLine(least))}</p>` : '') : '';
+  return `${rows.join('')}<div class="cubemath">${math}</div>`;
+}
+
 /** why the form cannot be sent, or '' (`fullOk`: the packs, or sealed's pools, deal at a full table) */
 export function formProblem(f: CubeForm, pool: number, fullOk: boolean): string {
   if (f.source === 'elements' && !f.elements.length) return 'Pick at least one element';
   if (!pool) return f.source === 'list' ? 'Paste a list first' : 'No cards in those elements';
-  if (!fullOk) return f.format === 'sealed' && f.sealedSame ? 'Too few cards for one pool' : 'Too few cards for a full table';
+  if (!fullOk) {
+    return f.format === 'sealed' && f.sealedSame ? 'Too few cards for one pool'
+      : isTableFormat(f.format) ? `${FORMAT_WORDS[f.format]} cannot be dealt for a full table` : 'Too few cards for a full table';
+  }
   return '';
 }
 
 function formFooterHtml(v: CubePageView, f: CubeForm, kind: 'new' | 'edit'): string {
   const m = v.formMath!;
-  const why = formProblem(f, m.pool, f.format === 'sealed' ? m.sealedFull.ok : m.full.ok);
+  const why = formProblem(f, m.pool, m.tableFull ? m.tableFull.ok : f.format === 'sealed' ? m.sealedFull.ok : m.full.ok);
   return `${button({ label: kind === 'new' ? 'Create event' : 'Save', variant: 'primary', dataBtn: kind === 'new' ? 'cube-create' : 'cube-save',
     disabled: !!why || v.busy, title: why || undefined })}${button({ label: 'Cancel', dataBtn: 'cube-sheet-close' })}
     ${why ? `<span class="cubewhy">${esc(why)}</span>` : ''}

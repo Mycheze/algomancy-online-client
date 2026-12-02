@@ -134,13 +134,26 @@ export const MoreShutChanged = {
     return page(homeHtml({ ...v, draft: { ...v.draft, custom: true, rules: RULES_CARDS } }));
   },
 };
-/** Alternate modes on Cube draft: the other rows greyed out, Host a Cube draft */
+/** Format on Cube: its line, and Host a Cube draft */
 export const CubeDraft = {
-  name: 'Draft: Alternate modes on Cube draft',
+  name: 'Draft: Format on Cube',
   render: () => {
     const v = signedIn();
-    return page(homeHtml({ ...v, draft: { ...v.draft, cube: true }, badges: { ...v.badges, cube: 2 } }));
+    return page(homeHtml({ ...v, draft: { ...v.draft, format: 'cube' }, badges: { ...v.badges, cube: 2 } }));
   },
+};
+/** Format on Grid, a turn draft: Host a Grid draft */
+export const GridDraft = {
+  name: 'Draft: Format on Grid',
+  render: () => {
+    const v = signedIn();
+    return page(homeHtml({ ...v, draft: { ...v.draft, format: 'grid' } }));
+  },
+};
+/** Constructed on Sealed Deck: Host a Sealed event */
+export const ConstructedSealed = {
+  name: 'Constructed: Sealed Deck',
+  render: () => page(homeHtml({ ...constructed(signedIn(), 'casual'), sealed: true })),
 };
 /** typing a ban: the suggestions hang under the box */
 export const BanTyping = {

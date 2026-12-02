@@ -26,11 +26,11 @@ import { playCue } from './audio.ts';
 import { alertTab } from './tabalert.ts';
 import { copyText } from './util.ts';
 import { pollInboxNow, setCubeOpener } from './inbox.ts';
-import type { CubeArrange, CubeMatchView, CubeMine, CubeView } from '../server/cube-types.ts';
+import type { CubeArrange, CubeFormat, CubeMatchView, CubeMine, CubeView, TableConfig } from '../server/cube-types.ts';
 import { sendMsg, type ClientMsg, type ServerMsg } from '../shared/protocol.ts';
 import {
   CUBE_TABS, PACKS_MAX, PLAYERS_MAX, PLAYERS_MIN, ROUNDS_MAX, PACK_MIN, SEALED_MAX, SEALED_MIN, SEALED_STEP,
-  cubeJoinRowsHtml, cubeView, defaultForm, formConfig, formFromConfig, liveBanner, paintCube, untilText,
+  TABLE_LIMITS, cubeJoinRowsHtml, cubeView, defaultForm, formConfig, formFromConfig, isTableFormat, liveBanner, paintCube, setFormat, untilText,
   type CubeForm, type CubeHooks, type CubeSheet, type CubeTab,
 } from './pages/cube.ts';
 import type { StatusTone } from './components/status.ts';
@@ -104,10 +104,10 @@ export function openCube(c?: string | null): void {
 
 /** The home's "Host a Cube draft": my events, with the New event form open — signed out, the
  * page's own line says to sign in first, and there is no form to open. */
-export function openCubeNew(): void {
+export function openCubeNew(format: CubeFormat = 'draft'): void {
   acct.leaveScreen();
   show(null);
-  if (acct.token()) { form = defaultForm(acct.currentUser()?.username ?? '', now()); sheet = { kind: 'new' }; }
+  if (acct.token()) { form = defaultForm(acct.currentUser()?.username ?? '', now(), format); sheet = { kind: 'new' }; }
   paint();
 }
 
@@ -462,6 +462,7 @@ if (typeof addEventListener === 'function') addEventListener('pagehide', () => f
 const DRAFT_ACTS: CubeActs = {
   reserve: card => send({ t: 'cube', op: 'reserve', card }),
   pick: card => send({ t: 'cube', op: 'pick', card }),
+  act: action => send({ t: 'cube', op: 'act', action }),
   arrange: a => sendArrange(a),
   // its Back ("Event"): the event page over the draft, until "Back to the draft"
   back: () => { draftHidden = true; paint(true); },
@@ -494,7 +495,7 @@ function paint(force = false): void {
   resubIfAccountChanged();
   if (!force && cubeBuild()?.open) return;
   const v = view;
-  if (v && v.phase === 'drafting' && v.joined && v.draft && !draftHidden) {
+  if (v && v.phase === 'drafting' && v.joined && (v.draft || v.turn) && !draftHidden) {
     paintCubeDraft($app, v, DRAFT_ACTS);
     return;
   }
@@ -542,6 +543,13 @@ function formStep(k: string, d: number): void {
     case 'packs': f.packs = Math.max(1, Math.min(PACKS_MAX, (f.packs ?? 3) + d)); break;
     case 'packSize': f.packSize = Math.max(PACK_MIN, Math.min(20, (f.packSize ?? 13) + d)); break;
     case 'sealedCards': f.sealedCards = Math.max(SEALED_MIN, Math.min(SEALED_MAX, f.sealedCards + d * SEALED_STEP)); break;
+    default:
+      if (k.startsWith('table.')) {
+        const key = k.slice(6) as keyof TableConfig;
+        if (!(key in TABLE_LIMITS)) break;
+        const [lo, hi] = TABLE_LIMITS[key];
+        f.table = { ...f.table, [key]: Math.max(lo, Math.min(hi, f.table[key] + d * (key === 'perPlayer' ? 5 : 1))) };
+      }
   }
 }
 
@@ -550,7 +558,12 @@ function formSet(k: string, v: string): void {
   if (!f) return;
   switch (k) {
     case 'source': if (v === 'elements' || v === 'list') f.source = v; break;
-    case 'format': if (v === 'draft' || v === 'sealed') f.format = v; break;
+    case 'format': if (v === 'draft' || v === 'sealed' || isTableFormat(v)) setFormat(f, v); break;
+    case 'turnSec': {
+      const sec = Number(v);
+      if (Number.isInteger(sec) && sec >= TABLE_LIMITS.turnSec[0] && sec <= TABLE_LIMITS.turnSec[1]) f.table = { ...f.table, turnSec: sec };
+      break;
+    }
     case 'sealedCopies': f.sealedCopies = v === '2' ? 2 : 1; break;
     case 'sealedSame': f.sealedSame = v === 'same'; break;
     case 'tournament': if (v === 'swiss' || v === 'roundrobin' || v === 'exhibition') f.tournament = v; break;
@@ -587,7 +600,7 @@ export function handleButton(btn: HTMLElement): boolean {
   switch (b) {
     // the pick screen's Back is "Event": the event page over the draft, not the way home
     case 'cube-close':
-      if (view?.phase === 'drafting' && view.joined && view.draft && !draftHidden) { draftHidden = true; paint(); return true; }
+      if (view?.phase === 'drafting' && view.joined && (view.draft || view.turn) && !draftHidden) { draftHidden = true; paint(); return true; }
       close();
       return true;
     case 'cube-draft-show': draftHidden = false; paint(); return true;

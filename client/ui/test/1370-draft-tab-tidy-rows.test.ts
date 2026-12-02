@@ -1,19 +1,19 @@
 /* 1370 — THE DRAFT TAB, TIDIED (owner, 2026-11-14: "let's actually fix this whole box up a bit …
  * That should greatly simplify the Draft Play area"), DOM-free: pages/home.ts homeHtml(view).
  *
- * §1 the rows, in order: Rules, Clock, Elements, Alternate modes, More settings (shut) — owner
+ * §1 the rows, in order: Format, Rules, Clock, Elements, Mode, More settings (shut) — owner
  *    2026-11-14: "More settings should be below the Alt modes. It looks weird in this order"; no
- *    "Draft from shared packs…" line, no reminder under Elements, no Mode row
+ *    "Draft from shared packs…" line, no reminder under Elements
  * §2 More settings shut hides Cards, Banned and Game values; open, it draws them in place, last;
  *    the disclosure says which way it is (aria-expanded)
  * §3 shut, it says how many of its settings are changed (moreChanged), so a custom game is never
  *    hidden — Simple cards only (owner 2026-11-03: "not hard to miss"), the filter, the bans (one
  *    setting), each game value
- * §4 Alternate modes: Standard | Beginner | Cube draft, Standard on by default; Cube draft greys
- *    out every other row (disabled fieldsets above and below it: inert, not hidden) and the one gold button is
- *    "Host a Cube draft"; Beginner keeps its line
- * §5 the Constructed tab is as it was
- * §6 the screenshot rig photographs the four Draft states (server/e2e/ui-shots-states.mjs)
+ * §4 Format: Live Draft | Cube | Winston | Winchester | Housman | Grid, Live Draft by default; Mode
+ *    is Standard | Beginner, Beginner keeps its line; a cube event format draws only its line, and
+ *    the one gold button hosts that event ("Host a Cube draft", "Host a Grid draft")
+ * §5 the Constructed tab: Format (Prebuilt | Sealed Deck) over the rows it had; Sealed Deck hosts
+ * §6 the screenshot rig photographs the Draft states (server/e2e/ui-shots-states.mjs)
  * §7 a repaint puts the same pictures back (owner 2026-11-14: "all the images on the screen flash
  *    for a frame"): keepArt, which paintHome paints through — since 2026-11-14 the shared one in
  *    pages/frame.ts that every page paints through (test/1375–1377)
@@ -49,19 +49,16 @@ function view(over: Partial<HomeView> = {}, draft: Partial<HomeView['draft']> = 
 const play = (h: string): string => h.slice(h.indexOf('<section class="homeplay"'), h.indexOf('</section>', h.indexOf('<section class="homeplay"')));
 const labels = (h: string): string[] => [...play(h).matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(m => m[1]!);
 const moreBtn = (h: string): string => /<button[^>]*data-btn="home-more"[^>]*>[^]*?<\/button>/.exec(h)?.[0] ?? '';
-/** every greyable row: the fieldsets' markup, joined */
-const fieldset = (h: string): string => [...h.matchAll(/<fieldset class="homerowsset"[^>]*>[^]*?<\/fieldset>/g)].map(m => m[0]).join('');
 
 test('1370 §1 the rows, in order, and the lines that went', () => {
   const html = homeHtml(view());
-  assert.deepEqual(labels(html), ['Rules', 'Clock', 'Elements', 'Alternate modes']);
+  assert.deepEqual(labels(html), ['Format', 'Rules', 'Clock', 'Elements', 'Mode']);
   const p = play(html);
-  assert.ok(p.indexOf('data-pick="now"') < p.indexOf('Alternate modes') && p.indexOf('Alternate modes') < p.indexOf('data-btn="home-more"'),
-    'More settings sits under Alternate modes');
+  assert.ok(p.indexOf('data-pick="now"') < p.indexOf('>Mode<') && p.indexOf('>Mode<') < p.indexOf('data-btn="home-more"'),
+    'More settings sits under Mode');
   assert.doesNotMatch(html, /Draft from shared packs|homeplaysub/, 'the description line is gone');
   assert.doesNotMatch(html, /elements in the room\./, 'Elements has no reminder line');
-  assert.doesNotMatch(html, />Mode</, 'no Mode row');
-  assert.doesNotMatch(html, /nav-cube|Cube draft…/, 'the line\'s link went with it');
+  assert.doesNotMatch(html, /nav-cube|Cube draft…|homerowsset/, 'the old link and the greyed rows are gone');
 });
 
 test('1370 §2 More settings: shut hides its rows, open draws them in place', () => {
@@ -73,7 +70,7 @@ test('1370 §2 More settings: shut hides its rows, open draws them in place', ()
   assert.match(shut, /<div id="cr-pool" class="crpool"><!--SLOT:pool--><\/div>/, 'the pool verdict is never behind it');
   const open = homeHtml(view({}, { more: true }));
   assert.match(moreBtn(open), /aria-expanded="true" aria-controls="home-more-rows"/);
-  assert.deepEqual(labels(open), ['Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
+  assert.deepEqual(labels(open), ['Format', 'Rules', 'Clock', 'Elements', 'Mode', 'Cards', 'Banned', 'Game values']);
   assert.match(open, /<div class="homemorerows" id="home-more-rows">/);
   for (const re of [/data-btn="cr-simple"/, /data-btn="cr-advanced"/, /<input id="cr-ban" /, /data-btn="home-sheet"[^>]*data-sheet="rules"[^>]*>Change…</])
     assert.match(open, re);
@@ -93,50 +90,57 @@ test('1370 §3 shut, it says how many of its settings are changed', () => {
   assert.match(moreBtn(homeHtml(view({}, { more: true, rules: r({ simpleOnly: true }) }))), /1 changed/, 'open too');
 });
 
-test('1370 §4 Alternate modes: Standard by default; Cube draft greys the rest out and hosts', () => {
+test('1370 §4 Format: Live Draft by default; a cube event format hosts its event', () => {
   const opt = (h: string, v: string): string => new RegExp(`<button[^>]*data-value="${v}"[^>]*>[^<]*</button>`).exec(h)?.[0] ?? '';
   const std = homeHtml(view());
+  assert.match(opt(std, 'live'), /class="ui-segmented__option on" data-btn="home-dformat"[^>]*data-v="live">Live Draft</);
+  for (const [v, label] of [['cube', 'Cube'], ['winston', 'Winston'], ['winchester', 'Winchester'], ['housman', 'Housman'], ['grid', 'Grid']] as const) {
+    assert.match(opt(std, v), new RegExp(`aria-pressed="false"[^>]*data-v="${v}">${label}<`), label);
+  }
   assert.match(opt(std, 'standard'), /class="ui-segmented__option on" data-btn="cr-beginner"[^>]*data-on="0">Standard</);
   assert.match(opt(std, 'beginner'), /aria-pressed="false"[^>]*data-on="1">Beginner</);
-  assert.match(opt(std, 'cube'), /data-btn="home-cube"[^>]*aria-pressed="false"[^>]*>Cube draft</);
-  assert.doesNotMatch(fieldset(std), /disabled/, 'positive control: Standard leaves the rows live');
   assert.match(std, /data-btn="newgame"[^>]*data-mode="draft">Create room</);
   // Beginner: the old Mode row's Beginner, with its line
   const beg = homeHtml(view({}, { rules: { ...RULES, beginner: true } }));
   assert.match(opt(beg, 'beginner'), /class="ui-segmented__option on"/);
   assert.match(beg, /<span class="homemodehint">The rulebook’s Quick Start: [^<]+<\/span>/);
-  // Cube draft: every row but Alternate modes is in the disabled fieldset
-  const cube = homeHtml(view({}, { cube: true, rules: { ...RULES, beginner: true }, fixedOpen: true, els: ['fire', 'wood'] }));
-  assert.match(opt(cube, 'cube'), /class="ui-segmented__option on" data-btn="home-cube"/);
-  assert.doesNotMatch(opt(cube, 'beginner'), / on"/, 'one option on');
-  assert.doesNotMatch(cube, /homemodehint/, 'no Beginner line under Cube draft');
-  const fs = fieldset(cube);
-  assert.equal((cube.match(/<fieldset class="homerowsset" disabled>/g) ?? []).length, 2, 'above Alternate modes and below it');
-  assert.doesNotMatch(cube, /<fieldset class="homerowsset">/);
-  for (const b of ['home-format', 'clockpick', 'home-els', 'eltoggle', 'elrandom', 'home-more']) assert.match(fs, new RegExp(`data-btn="${b}"`), `${b} is not greyed out`);
-  assert.doesNotMatch(fs, /Alternate modes|home-cube/, 'Alternate modes stays live');
-  assert.equal(labels(cube).length, 4, 'disabled, not hidden');
-  assert.match(cube, /<button class="ui-button ui-button--action homecreate" data-btn="home-cube-host" type="button" title="[^"]+">Host a Cube draft<\/button>/);
+  // Cube: its line, no live-draft rows, and Host a Cube draft
+  const cube = homeHtml(view({}, { format: 'cube', rules: { ...RULES, beginner: true }, fixedOpen: true, els: ['fire', 'wood'] }));
+  assert.match(opt(cube, 'cube'), /class="ui-segmented__option on" data-btn="home-dformat"/);
+  assert.deepEqual(labels(cube), ['Format'], 'the live draft\'s rows are not drawn');
+  assert.match(cube, /<p class="homeformathint">Pass packs from a shared cube/);
+  assert.match(cube, /<button class="ui-button ui-button--action homecreate" data-btn="home-cube-host" type="button" title="[^"]+" data-format="draft">Host a Cube draft<\/button>/);
   assert.doesNotMatch(cube, /data-btn="newgame"/);
   assert.match(cube, /data-sheet="join"/, 'Join a room stays');
-  assert.match(opt(homeHtml(view({ badges: { alerts: 0, join: 0, updates: 0, cube: 3 } })), 'cube'), />Cube draft · 3</, 'my events\' count');
+  const grid = homeHtml(view({}, { format: 'grid' }));
+  assert.match(grid, /data-btn="home-cube-host"[^>]*data-format="grid">Host a Grid draft</);
+  assert.match(grid, /Take a row or a column/);
+  assert.match(opt(homeHtml(view({ badges: { alerts: 0, join: 0, updates: 0, cube: 3 } })), 'cube'), />Cube · 3</, 'my events\' count');
 });
 
-test('1370 §5 the Constructed tab is as it was', () => {
+test('1370 §5 the Constructed tab: Format over the rows it had; Sealed Deck hosts', () => {
   const html = homeHtml(view({ mode: 'constructed' }));
-  assert.deepEqual(labels(html), ['Rules', 'Best of', 'Clock', 'Deck']);
+  assert.deepEqual(labels(html), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
+  assert.match(html, /data-btn="home-cformat"[^>]*data-v="prebuilt">Prebuilt</);
   assert.match(html, /<p class="homeplaysub">Bring a deck you built: 30 cards, at most 2 of each\.<\/p>/);
-  assert.doesNotMatch(html, /home-more|home-cube|homerowsset|Alternate modes/);
+  assert.doesNotMatch(html, /home-more|home-dformat|homerowsset/);
+  const sealed = homeHtml(view({ mode: 'constructed', sealed: true }));
+  assert.deepEqual(labels(sealed), ['Format']);
+  assert.match(sealed, /class="ui-segmented__option on" data-btn="home-cformat"[^>]*data-v="sealed">Sealed Deck</);
+  assert.match(sealed, /data-btn="home-cube-host"[^>]*data-format="sealed">Host a Sealed event</);
+  assert.doesNotMatch(sealed, /homeplaysub|data-btn="newgame"/);
 });
 
-test('1370 §6 the rig photographs Standard, More settings open, Beginner and Cube draft', () => {
+test('1370 §6 the rig photographs Live Draft, More settings open, Beginner, Cube, Grid and Sealed Deck', () => {
   const FX = { seasons: { running: 's1' }, challenge: { current: 'c1', past: 'c0' }, sharedDeck: 'd1', decks: { pub: 'dp', unlisted: 'du', maybe: 'dm' }, cc: { deck: 'd2', room: 'R', seat: 0 } };
   const home = (SCENARIOS(FX) as { page: string; state: string; steps?: { click?: string }[] }[]).filter(s => s.page === 'home');
   const steps = (state: string): string[] => (home.find(s => s.state === state)?.steps ?? []).map(s => s.click ?? '');
-  assert.ok(home.some(s => s.state === 'signed-in' && !s.steps?.length), 'Standard');
+  assert.ok(home.some(s => s.state === 'signed-in' && !s.steps?.length), 'Live Draft');
   assert.deepEqual(steps('more-open'), ['[data-btn="home-more"]']);
   assert.deepEqual(steps('beginner'), ['[data-btn="cr-beginner"][data-on="1"]']);
-  assert.deepEqual(steps('cube-draft'), ['[data-btn="home-cube"]']);
+  assert.deepEqual(steps('cube-draft'), ['[data-btn="home-dformat"][data-v="cube"]']);
+  assert.deepEqual(steps('grid-draft'), ['[data-btn="home-dformat"][data-v="grid"]']);
+  assert.deepEqual(steps('sealed-deck'), ['[data-btn="home-mode"][data-mode="constructed"]', '[data-btn="home-cformat"][data-v="sealed"]']);
   // the states that reach a row behind the disclosure open it first
   for (const s of ['customrules-open', 'ban-typing']) assert.equal(steps(s)[0], '[data-btn="home-more"]', s);
 });

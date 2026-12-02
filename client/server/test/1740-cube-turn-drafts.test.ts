@@ -26,6 +26,8 @@ const two = [{ user: 'a', name: 'Ann' }, { user: 'b', name: 'Bo' }];
 const three = [...two, { user: 'c', name: 'Cy' }];
 const cfg = (o: Partial<TableConfig> = {}): TableConfig => ({ ...TABLE_DEFAULTS, ...o });
 const all = (s: TurnState): string[] => s.seats.flatMap(x => x.picks);
+/** a move was taken (else the test fails with its sentence) */
+const yes = (r: { ok: true } | { ok: false; error: string }): void => { if (!r.ok) throw new Error(`expected ok, got: ${r.error}`); };
 /** a rank that keeps the given order */
 const first = (xs: string[]): string[] => xs;
 
@@ -47,28 +49,28 @@ test('§2 grid', () => {
   const firstSeat = s.seats[0]!.name;
   assert.equal(s.cells.length, 9);
   const top = s.cells.slice(0, 3);
-  ok(act(s, 0, { kind: 'line', line: 'r0' }, 1));
+  yes(act(s, 0, { kind: 'line', line: 'r0' }, 1));
   assert.deepEqual(s.seats[0]!.picks, top);
   assert.equal(act(s, 0, { kind: 'line', line: 'r1' }, 1).ok, false, 'not your turn');
   assert.deepEqual(turnView(s, 1).lines, ['r1', 'r2', 'c0', 'c1', 'c2'], 'the taken row is gone');
   const left = [s.cells[3], s.cells[6]];
-  ok(act(s, 1, { kind: 'line', line: 'c0' }, 2));
+  yes(act(s, 1, { kind: 'line', line: 'c0' }, 2));
   assert.deepEqual(s.seats[1]!.picks, left, 'a column across the taken row has two cards');
   assert.equal(s.round, 1, 'the rest is discarded and the next grid laid out');
   assert.equal(s.cells.filter(Boolean).length, 9);
   assert.equal(s.turn, 1, 'the other player opens the next grid');
   assert.match(s.log.join('\n'), new RegExp(`${firstSeat} took the top row \\(3 cards\\)`));
-  while (!s.done) ok(act(s, s.turn, autoAction(s, first), 3));
+  while (!s.done) yes(act(s, s.turn, autoAction(s, first), 3));
   for (const x of s.seats) assert.ok(x.picks.length >= 45, `${x.name}: at least 45`);
   assert.equal(new Set(all(s)).size, all(s).length, 'no card twice');
 
   const t = startTurns('grid', cfg(), three, cube(320), 2, 0);
   const r0 = t.cells.slice(0, 3);
-  ok(act(t, 0, { kind: 'line', line: 'r0' }, 1));
+  yes(act(t, 0, { kind: 'line', line: 'r0' }, 1));
   assert.ok(t.cells.slice(0, 3).every(c => c && !r0.includes(c)), 'three players: the first line is refilled');
-  ok(act(t, 1, { kind: 'line', line: 'r0' }, 1));
+  yes(act(t, 1, { kind: 'line', line: 'r0' }, 1));
   assert.equal(gridLines(t).length, 5, 'the second line is not');
-  ok(act(t, 2, { kind: 'line', line: 'c1' }, 1));
+  yes(act(t, 2, { kind: 'line', line: 'c1' }, 1));
   assert.equal(t.round, 1);
   assert.equal(t.turn, 1, 'the second seat opens grid 2');
 });
@@ -77,13 +79,13 @@ test('§3 winchester', () => {
   const s = startTurns('winchester', cfg({ perPlayer: 30, piles: 4 }), two, cube(320), 3, 0);
   assert.equal(s.piles.length, 4);
   assert.ok(s.piles.every(p => p.length === 1));
-  ok(act(s, 0, { kind: 'pile', pile: 2 }, 1));
+  yes(act(s, 0, { kind: 'pile', pile: 2 }, 1));
   assert.deepEqual(s.piles.map(p => p.length), [2, 2, 1, 2], 'a card onto every pile, the taken one starts again');
   assert.equal(act(s, 1, { kind: 'pile', pile: 9 }, 1).ok, false);
   const v = turnView(s, 1);
   assert.deepEqual(v.piles!.map(p => p.cards!.length), [2, 2, 1, 2], 'face up');
   assert.equal(v.seats.find(x => !x.me)!.open!.length, 1, "the other's picks are in the open");
-  while (!s.done) ok(act(s, s.turn, autoAction(s, first), 2));
+  while (!s.done) yes(act(s, s.turn, autoAction(s, first), 2));
   assert.equal(all(s).length, 60, 'every card drafted');
 });
 
@@ -93,22 +95,22 @@ test('§4 winston', () => {
   assert.equal(turnView(s, 1).piles![0]!.cards, null, 'the other player sees no pile');
   assert.equal(turnView(s, 0).piles![0]!.cards!.length, 1, 'I see the pile I look at');
   assert.equal(turnView(s, 0).piles![1]!.cards, null, 'and only that one');
-  ok(act(s, 0, { kind: 'pass' }, 1));
+  yes(act(s, 0, { kind: 'pass' }, 1));
   assert.deepEqual(s.piles.map(p => p.length), [2, 1, 1], 'a card added to the passed pile');
   assert.equal(s.look, 1);
   assert.equal(s.turn, 0, 'still my turn');
-  ok(act(s, 0, { kind: 'take' }, 1));
+  yes(act(s, 0, { kind: 'take' }, 1));
   assert.equal(s.seats[0]!.picks.length, 1);
   assert.deepEqual(s.piles.map(p => p.length), [2, 1, 1], 'the taken pile is refilled with one');
   assert.equal(s.turn, 1);
   assert.equal(s.look, 0, 'the next player starts at the first pile');
-  ok(act(s, 1, { kind: 'pass' }, 2));
-  ok(act(s, 1, { kind: 'pass' }, 2));
+  yes(act(s, 1, { kind: 'pass' }, 2));
+  yes(act(s, 1, { kind: 'pass' }, 2));
   const stack = s.stack.length;
-  ok(act(s, 1, { kind: 'pass' }, 2));
+  yes(act(s, 1, { kind: 'pass' }, 2));
   assert.equal(s.seats[1]!.picks.length, 1, 'every pile passed: the top card of the stack');
   assert.equal(s.stack.length, stack - 2, 'one onto the last pile, one taken');
-  while (!s.done) ok(act(s, s.turn, { kind: s.piles[s.look]!.length > 2 || !s.stack.length ? 'take' : 'pass' }, 3));
+  while (!s.done) yes(act(s, s.turn, { kind: s.piles[s.look]!.length > 2 || !s.stack.length ? 'take' : 'pass' }, 3));
   assert.equal(all(s).length, 60, 'every card drafted');
 });
 
@@ -119,17 +121,17 @@ test('§5 housman', () => {
   const v1 = turnView(s, 1);
   assert.equal(JSON.stringify(v1).includes(s.seats[0]!.hand[0]!), false, "the other's hand is hidden");
   const give = s.seats[0]!.hand[0]!, take = s.faceUp[4]!;
-  ok(act(s, 0, { kind: 'swap', give, take }, 1));
+  yes(act(s, 0, { kind: 'swap', give, take }, 1));
   assert.equal(s.seats[0]!.hand[0], take);
   assert.equal(s.faceUp[4], give, 'the card put down lies where the taken one was');
   assert.equal(turnView(s, 0).myExchanges, 2);
   assert.equal(act(s, 1, { kind: 'swap', give: 'nope', take: give }, 1).ok, false);
-  ok(act(s, 1, { kind: 'swap', give: s.seats[1]!.hand[0]!, take: give }, 1));
-  for (let k = 0; k < 4; k++) ok(act(s, s.turn, autoAction(s, first), 2));
+  yes(act(s, 1, { kind: 'swap', give: s.seats[1]!.hand[0]!, take: give }, 1));
+  for (let k = 0; k < 4; k++) yes(act(s, s.turn, autoAction(s, first), 2));
   assert.equal(s.round, 1, 'six exchanges end the round');
   assert.equal(s.seats[0]!.picks.length, 5, 'the hand goes to the pool');
   assert.equal(s.turn, 1, 'the other player starts round 2');
-  while (!s.done) ok(act(s, s.turn, autoAction(s, first), 3));
+  while (!s.done) yes(act(s, s.turn, autoAction(s, first), 3));
   for (const x of s.seats) assert.equal(x.picks.length, 45);
 });
 

@@ -77,6 +77,8 @@ import {
 } from './customrules.ts';
 import { deckImportHtml, deckPickerHtml, deckPickerView, importDeck, wireDeckPicker, type DeckPickerView } from './deckpicker.ts';
 import { singleCardPickerHtml, singleCardPickerView } from './singlecard.ts';
+import { FORMAT_HINTS, isTableFormat } from './cube.ts';
+import type { CubeFormat } from '../../server/cube-types.ts';
 import { ccDeckSelectHtml, competitiveCardView, yourMatchesHtml, yourMatchesView, type CompetitiveCardView } from './match.ts';
 import { queueGlanceHtml, queueStripView } from './queue.ts';
 import { identityBarView, type IdentityBarView } from './signin.ts';
@@ -214,10 +216,14 @@ const saveEls = (): void => localStorage.setItem(ELS_KEY, JSON.stringify(homeEls
 /** the Draft tab's More settings is open (Cards, Banned, Game values). Module
  * state, not remembered: every visit starts with it shut. */
 let homeMore = false;
-/** Alternate modes is on Cube draft: the other rows are greyed out and Create
- * room is "Host a Cube draft". Module state, not remembered — Standard and
- * Beginner are the custom rules' own (customrulespanel.ts keeps them). */
-let homeCube = false;
+/** the Draft tab's Format: Live Draft (the game's own draft, the default), or
+ * one of the cube event formats, which host an event instead of a room. Module
+ * state, not remembered: every visit starts on Live Draft. */
+export const DRAFT_FORMATS = ['live', 'cube', 'winston', 'winchester', 'housman', 'grid'] as const;
+export type DraftFormat = typeof DRAFT_FORMATS[number];
+let homeDraftFormat: DraftFormat = 'live';
+/** the Constructed tab's Format is Sealed Deck (else Prebuilt). Module state, not remembered */
+let homeSealed = false;
 
 /** what paintHome draws of the pick (HomeState's `els` and `fixedOpen`) */
 export const homePick = (): { els: readonly string[]; fixedOpen: boolean } => ({ els: homeEls, fixedOpen: homeFixedTrio });
@@ -270,6 +276,8 @@ export interface HomeView {
   mode: HomeMode;
   format: HomeFormat;
   sheet: HomeSheet | null;
+  /** the Constructed tab's Format is Sealed Deck (absent: Prebuilt) */
+  sealed?: boolean;
   draft: {
     /** how many elements a fixed pick wants (Custom rules may change it) */
     k: number;
@@ -289,8 +297,8 @@ export interface HomeView {
     rules: CustomRulesView;
     /** More settings is open: Cards, Banned and Game values are drawn (absent: shut) */
     more?: boolean;
-    /** Alternate modes is on Cube draft (absent: off) */
-    cube?: boolean;
+    /** the Draft tab's Format (absent: Live Draft) */
+    format?: DraftFormat;
   };
   /** the clock picker for the tab that is showing — Competitive's is the
    * match clock (`mode: 'competitive'`, its own setting) */
@@ -323,7 +331,7 @@ export interface HomeView {
     join: number;
     /** update-log entries since it was last opened — Updates */
     updates: number;
-    /** my cube events (docs/25 §10) — on Alternate modes' Cube draft; absent or 0: no count */
+    /** my cube events (docs/25 §10) — on the Draft tab's Cube format; absent or 0: no count */
     cube?: number;
   };
   slots: HomeSlots;
@@ -377,8 +385,9 @@ export function homeView(st: HomeState): HomeView {
     draft: {
       k, els: st.els, fixedOpen: st.fixedOpen, setCount: crp.setCount(),
       fixedError: fixedVerdict.error, customError: customVerdict.error, custom: !!customVerdict.rules,
-      rules: rulesView, more: homeMore, cube: homeCube,
+      rules: rulesView, more: homeMore, format: homeDraftFormat,
     },
+    sealed: homeSealed,
     clock: clockPickView(mode === 'constructed' && homeIsMatch({ format: homeFormat(), competitive: ccView }) ? 'competitive' : mode),
     error: st.error,
     joinError: joinMsg,
@@ -505,35 +514,59 @@ function moreHtml(d: HomeView['draft']): string {
     + '</div></div>';
 }
 
-/** Alternate modes: Standard | Beginner (the custom rules' cr-beginner, as the
- * Mode row was) | Cube draft (home-cube), with my cube events' count */
-function altModesHtml(v: HomeView): string {
-  const d = v.draft, r = d.rules, cubeOn = !!d.cube, n = v.badges.cube ?? 0;
+/** the Draft tab's Format: the game's live draft, or a cube event's draft */
+const DRAFT_FORMAT_WORDS: Record<DraftFormat, string> = {
+  live: 'Live Draft', cube: 'Cube', winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid',
+};
+/** the cube event format each one hosts (pages/cube.ts CubeFormat) */
+const EVENT_FORMAT: Record<Exclude<DraftFormat, 'live'>, CubeFormat> = {
+  cube: 'draft', winston: 'winston', winchester: 'winchester', housman: 'housman', grid: 'grid',
+};
+const CUBE_HINT = 'Pass packs from a shared cube around a table of up to 12 (bots fill empty seats), then play a tournament.';
+
+function draftFormatRow(v: HomeView): string {
+  const fmt = v.draft.format ?? 'live', n = v.badges.cube ?? 0;
+  return row('Format', segmented({
+    ariaLabel: 'Draft format', size: 'sm', className: 'homedformat',
+    options: DRAFT_FORMATS.map(f => ({
+      // my cube events' count rides on Cube, as text (a segmented option's label is text)
+      label: f === 'cube' && n > 0 ? `Cube · ${n}` : DRAFT_FORMAT_WORDS[f], value: f, on: fmt === f, dataBtn: 'home-dformat',
+      attrs: { 'data-v': f },
+      title: f === 'live' ? 'the game\u2019s own draft: draft as you play' : f === 'cube' ? CUBE_HINT : FORMAT_HINTS[EVENT_FORMAT[f]],
+    })),
+  }));
+}
+
+/** Live Draft's Mode: Standard | Beginner (the custom rules' cr-beginner) */
+function modeRowHtml(v: HomeView): string {
+  const r = v.draft.rules;
   const control = segmented({
-    ariaLabel: 'Alternate modes', size: 'sm',
+    ariaLabel: 'Mode', size: 'sm',
     options: [
-      { label: 'Standard', value: 'standard', on: !cubeOn && !r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '0' },
+      { label: 'Standard', value: 'standard', on: !r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '0' },
         title: r.beginner ? 'back to the standard game' : 'the full game' },
-      { label: 'Beginner', value: 'beginner', on: !cubeOn && r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '1' },
-        title: 'the rulebook’s Quick Start: two elements (Fire + Wood suggested), simple cards only, packs of 5' },
-      // my cube events' count rides on the option, as text (a segmented option's label is text)
-      { label: n > 0 ? `Cube draft · ${n}` : 'Cube draft', value: 'cube', on: cubeOn, dataBtn: 'home-cube',
-        title: n > 0 ? `draft with a group, then play a tournament · ${n} of your events` : 'draft with a group, then play a tournament' },
+      { label: 'Beginner', value: 'beginner', on: r.beginner, dataBtn: 'cr-beginner', attrs: { 'data-on': '1' },
+        title: 'the rulebook\u2019s Quick Start: two elements (Fire + Wood suggested), simple cards only, packs of 5' },
     ],
   });
-  return row('Alternate modes', `<div class="homemode">${control}${!cubeOn && r.beginner ? `<span class="homemodehint">${esc(BEGINNER_HINT)}</span>` : ''}</div>`);
+  return row('Mode', `<div class="homemode">${control}${r.beginner ? `<span class="homemodehint">${esc(BEGINNER_HINT)}</span>` : ''}</div>`);
 }
 
 function draftRowsHtml(v: HomeView): { rows: string; go: string } {
-  const d = v.draft, k = d.k, r = d.rules;
+  const d = v.draft, k = d.k;
   const picked = d.els.length === k;
   const rules = v.format === 'competitive' ? { 'data-rules': 'competitive' } : {};
-  // Cube draft: the rest is greyed out and inert, not hidden — a disabled
-  // fieldset disables every control inside it (buttons, the ban box, the chips).
-  // Two of them, because Alternate modes sits between Elements and More settings
-  // (owner, 2026-11-14: "More settings should be below the Alt modes")
-  const set = (html: string): string => `<fieldset class="homerowsset"${d.cube ? ' disabled' : ''}>${html}</fieldset>`;
-  const rows = set(rulesRow(v)
+  const fmt = d.format ?? 'live';
+  if (fmt !== 'live') {
+    // a cube event: its settings are the event's own form, opened by the button
+    const what = DRAFT_FORMAT_WORDS[fmt];
+    const rows = draftFormatRow(v)
+      + `<p class="homeformathint">${esc(fmt === 'cube' ? CUBE_HINT : FORMAT_HINTS[EVENT_FORMAT[fmt]])} Its cards, players and numbers are set on the next page.</p>`;
+    return { rows, go: create(fmt === 'cube' ? 'Host a Cube draft' : `Host a ${what} draft`, {
+      dataBtn: 'home-cube-host', attrs: { 'data-format': EVENT_FORMAT[fmt] }, title: 'make an event, share its code, draft, then play' }) };
+  }
+  const rows = draftFormatRow(v)
+    + rulesRow(v)
     + row('Clock', clockPickHtml(v.clock, { look: 'segmented' }))
     + row('Elements', segmented({
       ariaLabel: 'Elements', size: 'sm',
@@ -541,12 +574,9 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
         { label: 'Choose in the room', value: 'room', on: !d.fixedOpen, dataBtn: 'home-els', attrs: { 'data-pick': 'room' } },
         { label: 'Pick now', value: 'now', on: d.fixedOpen, dataBtn: 'home-els', attrs: { 'data-pick': 'now' } },
       ],
-    }) + (d.fixedOpen ? elementPickHtml(d) : '')))
-    + altModesHtml(v)
-    + set(moreHtml(d) + poolLineHtml(r));
-  if (d.cube) {
-    return { rows, go: create('Host a Cube draft', { dataBtn: 'home-cube-host', title: 'draft with a group, then play a tournament' }) };
-  }
+    }) + (d.fixedOpen ? elementPickHtml(d) : ''))
+    + modeRowHtml(v)
+    + moreHtml(d) + poolLineHtml(d.rules);
   const custom = d.custom ? 'Create custom room' : 'Create room';
   const go = d.fixedOpen
     ? create(picked ? `${custom} · ${d.els.map(cap).join(' + ')}` : `Pick ${k} elements (${d.els.length}/${k})`, {
@@ -563,9 +593,28 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
 export const homeIsMatch = (v: Pick<HomeView, 'format' | 'competitive'>): boolean =>
   v.format === 'competitive' || v.competitive.bestOf === 3;
 
+/** Constructed's Format: Prebuilt (a deck you built) | Sealed Deck (a cube event's sealed pools) */
+function deckFormatRow(v: HomeView): string {
+  return row('Format', segmented({
+    ariaLabel: 'Constructed format', size: 'sm',
+    options: [
+      { label: 'Prebuilt', value: 'prebuilt', on: !v.sealed, dataBtn: 'home-cformat', attrs: { 'data-v': 'prebuilt' }, title: 'play a deck you built' },
+      { label: 'Sealed Deck', value: 'sealed', on: !!v.sealed, dataBtn: 'home-cformat', attrs: { 'data-v': 'sealed' },
+        title: FORMAT_HINTS.sealed },
+    ],
+  }));
+}
+
 function constructedRowsHtml(v: HomeView): { rows: string; go: string } {
   const c = v.competitive;
-  const choices = rulesRow(v)
+  if (v.sealed) {
+    return {
+      rows: deckFormatRow(v)
+        + `<p class="homeformathint">Everyone opens a pool from a shared cube and builds a deck from it, then the group plays a tournament. Its cards, pool size and players are set on the next page.</p>`,
+      go: create('Host a Sealed event', { dataBtn: 'home-cube-host', attrs: { 'data-format': 'sealed' }, title: 'make an event, share its code, open pools, then play' }),
+    };
+  }
+  const choices = deckFormatRow(v) + rulesRow(v)
     + row('Best of', segmented({
       ariaLabel: 'Best of', size: 'sm',
       options: ([1, 3] as const).map(n => ({
@@ -628,7 +677,7 @@ function playHtml(v: HomeView): string {
     <div class="homeplayhead">
       <h1 id="home-play-h">Play</h1>
       ${modeTilesHtml(v)}
-      ${v.mode === 'draft' ? '' : '<p class="homeplaysub">Bring a deck you built: 30 cards, at most 2 of each.</p>'}
+      ${v.mode === 'draft' || v.sealed ? '' : '<p class="homeplaysub">Bring a deck you built: 30 cards, at most 2 of each.</p>'}
     </div>
     <div class="homerows">${rows}</div>
     <div class="homeplayfoot">
@@ -959,8 +1008,6 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
     // …and Standard, from Beginner, is the standard game again: the elements
     // go back to being chosen in the room
     if (b === 'cr-beginner' && btn.dataset['on'] !== '1' && wasBeginner) homeFixedTrio = false;
-    // Standard and Beginner share Alternate modes with Cube draft: either one leaves it
-    if (b === 'cr-beginner') homeCube = false;
     renderHome();
     return true;
   }
@@ -971,13 +1018,20 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
   if (b === 'home-els') { homeFixedTrio = btn.dataset['pick'] === 'now'; renderHome(); return true; }
   if (b === 'home-sheet') { openHomeSheet(btn.dataset['sheet']); renderHome(); return true; }
   if (b === 'home-sheet-close') { closeHomeSheet(); renderHome(); return true; }
-  // the Draft tab's More settings, and Alternate modes' Cube draft (owner, 2026-11-14)
+  // the Draft tab's More settings, its Format, and Constructed's Format
   if (b === 'home-more') { homeMore = !homeMore; renderHome(); return true; }
-  if (b === 'home-cube') { homeCube = true; renderHome(); return true; }
+  if (b === 'home-dformat') {
+    const f = btn.dataset['v'];
+    if ((DRAFT_FORMATS as readonly string[]).includes(f ?? '')) homeDraftFormat = f as DraftFormat;
+    renderHome();
+    return true;
+  }
+  if (b === 'home-cformat') { homeSealed = btn.dataset['v'] === 'sealed'; renderHome(); return true; }
   if (b === 'home-cube-host') {
-    // the cube page, straight onto its New event form; signed out it says to
-    // sign in first (its list does), so there is no form to open
-    cube.openCubeNew();
+    // the cube page, straight onto its New event form in that format; signed out
+    // it says to sign in first (its list does), so there is no form to open
+    const f = btn.dataset['format'];
+    cube.openCubeNew(f === 'sealed' || isTableFormat(f) ? f : 'draft');
     return true;
   }
   if (b === 'eltoggle') {

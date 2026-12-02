@@ -51,3 +51,49 @@ html:not(.touch) .cdtile.cdreserved:hover > .ttart { outline-width: 4px; outline
 
 /* the cube builder's Suggest and Submit deck: one line each, at 1024 too */
 .cbtool { flex: none; white-space: nowrap; }
+
+/* the turn drafts (pages/turndraft.ts, docs/25 §15): the shared layout in the pack's place. A card's
+   height is its width × 1000/720; --pw is the width the band fits (boardFit) */
+.tdbar .tdprompt { flex: 0 1 auto; margin-left: auto; overflow: hidden; color: var(--color-text-muted); font-size: var(--text-13);
+  text-overflow: ellipsis; white-space: nowrap; }
+.tdmine .tdbar .tdprompt { color: var(--color-text); font-weight: 700; }
+.cdseat.tdactive { border-color: var(--color-warning); }
+.tdcount { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.tdbody { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.tdlog { margin: 0; color: var(--color-text-muted); font-size: var(--text-12); }
+.tdtile { flex: none; width: var(--pw); }
+.tdtile.cdreserved > .ttart { outline: 4px solid var(--color-accent); outline-offset: -4px; }
+.tdempty { width: var(--pw); aspect-ratio: 720 / 1000; border: 1px dashed var(--color-border); border-radius: var(--radius-md); }
+.tdwlabel { color: var(--color-text-muted); font-size: var(--text-12); white-space: nowrap; }
+.tdrowcards { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* grid: three by three, a Take row beside each row, a Take column under each column */
+.tdgrid { display: grid; grid-template-columns: repeat(3, var(--pw)) auto; align-items: center; gap: var(--space-2); }
+.tdgrid .tdline--c { justify-self: center; }
+.tdtile.tdlit > .ttart { outline: 4px solid var(--color-accent); outline-offset: -4px; }
+
+/* winchester: the piles side by side, each fanned down so every card's name shows */
+.tdpiles { display: flex; align-items: flex-start; gap: var(--space-5); }
+.tdpile { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); width: var(--pw); }
+.tdfan { display: flex; flex-direction: column; }
+.tdfan > .tdtile + .tdtile { margin-top: calc(var(--pw) * -1.111); }
+.tdpile.tdpicked .tdtile > .ttart { outline: 4px solid var(--color-accent); outline-offset: -4px; }
+
+/* winston: the stack and the three face-down piles; the one being looked at ringed, and its cards beside them */
+.tdwinston { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); }
+.tdwpile { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: var(--pw); }
+.tdback { width: var(--pw); aspect-ratio: 720 / 1000; border-radius: var(--radius-md); box-shadow: var(--shadow-1);
+  background: var(--cardback, none) center / cover no-repeat, var(--color-surface-raised); }
+.tdwpile.tdstack .tdback { opacity: .7; }
+.tdwpile.tdlook .tdback { outline: 4px solid var(--color-accent); outline-offset: -4px; }
+.tdlooked { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-4); border-left: 1px solid var(--color-border); }
+
+/* housman: the face-up cards, my hand under them */
+.tdhous { display: flex; flex-direction: column; gap: var(--space-1); }
+.tdhous .tdrowcards { margin-bottom: var(--space-2); }
+.tdhous .tdtile[aria-disabled="true"] { cursor: default; }
+
+/* grid and winchester draft in the open: another player's picks, on a press */
+.tdopen { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--text-12); }
+.tdopenlist { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.tdopenname { color: var(--color-text-muted); cursor: zoom-in; }
