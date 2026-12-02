@@ -91,3 +91,12 @@ test('spec 27: signed out, your own name is typed on your seat; nobody else\'s',
   assert.doesNotMatch(roomHtml(view({ named: false })), /id="tname"/, 'signed in, the account name stands');
 });
 
+
+test('spec 27: a room of three or more warns that multiplayer is in beta; a duel\'s room does not', () => {
+  const three = roomHtml(view());
+  assert.match(three, /class="[^"]*rmbeta/);
+  assert.match(three, /Multiplayer is still in beta! You are likely to come across bugs and issues\./);
+  assert.match(three, /report it with the 📝 icon in the sidebar!/);
+  const duel = roomHtml(view({ players: [P('Ana', { you: true, host: true }), P('Bo')] }));
+  assert.doesNotMatch(duel, /rmbeta|still in beta/);
+});

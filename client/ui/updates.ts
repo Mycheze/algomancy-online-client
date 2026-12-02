@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-02', kind: 'new', text: 'Free-for-all games of three and four players are open to everyone, in beta: a room of three or more says so. Found something wrong? Report it with the 📝 button. The room screen also works on a phone now.' },
   { date: '2026-12-01', kind: 'new', text: 'Free-for-all: every battle now plays out on your screen a step at a time, the ones you are not in too, each opening with its quick look at who invades whom.' },
   { date: '2026-12-01', kind: 'new', text: 'Free-for-all: Propose a fix works at tables (everyone still in the game has to agree), and a finished table can be watched again from its results or your profile.' },
   { date: '2026-12-01', kind: 'fix', text: 'Free-for-all: a player conceding no longer freezes the game when everyone else had finished the step, and a player who is out is told so instead of being shown a wait.' },

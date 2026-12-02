@@ -225,11 +225,17 @@ function actionHtml(v: RoomView): string {
 const sayBlocked = (b: string | null): string =>
   b && /signed in|two-player|expired/.test(b) ? cap(b) : '';
 
+/** spec 27: free-for-all is in beta, and a room of three or more is about to be one */
+export const BETA_WARNING = 'Multiplayer is still in beta! You are likely to come across bugs and issues. '
+  + 'Your feedback would be greatly appreciated! If you find something wrong, report it with the 📝 icon in the sidebar!';
+
 export function roomHtml(v: RoomView): string {
   const r = v.room;
+  const beta = r.players.length > 2
+    ? statusMessage({ tone: 'warn', boxed: true, className: 'rmbeta', text: BETA_WARNING }) : '';
   const seats = seatSpots(r).map(s => (s.seat === null ? openSeatHtml(s.x, s.y) : seatHtml(v, s.seat, s.x, s.y))).join('');
   const note = sayBlocked(r.host ? r.blocked : null) || v.error;
-  const main = `<div class="rmroom">
+  const main = `<div class="rmwrap">${beta}<div class="rmroom">
     <section class="rmtable" aria-label="Seats">
       <div class="rmfelt">${tableCentreHtml(r)}</div>
       ${seats}
@@ -242,7 +248,7 @@ export function roomHtml(v: RoomView): string {
       ${note ? statusMessage({ tag: 'p', tone: 'error', className: 'rmnote', text: note }) : ''}
       ${actionHtml(v)}
     </section>
-  </div>`;
+  </div></div>`;
   return frameHtml({
     page: 'roompage', title: `Room ${r.code}`, fill: true,
     titleHtml: `Room <span class="roomcode">${esc(r.code)}</span>`,

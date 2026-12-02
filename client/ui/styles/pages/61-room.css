@@ -2,8 +2,11 @@
    the settings, your choice and the one button on the right. No page scroll:
    only the deck list scrolls. Each player is ringed in their seat's colour,
    the board's --rgn0..3. */
+/* a room of three or more opens with the beta warning over the table */
+.roompage .rmwrap { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.roompage .rmbeta { flex: none; margin-top: var(--space-6); font-size: var(--text-16); font-weight: 600; text-align: center; }
 .roompage .rmroom {
-  height: 100%; min-height: 0; display: flex; gap: var(--space-8);
+  flex: 1; min-height: 0; display: flex; gap: var(--space-8);
   padding: var(--space-6) 0; box-sizing: border-box;
 }
 .roompage .rmtable { flex: 1; min-width: 0; position: relative; }
@@ -166,4 +169,15 @@
   .roompage .rmseat { width: 128px; min-height: 136px; }
   .roompage .rmav { width: 60px; height: 60px; }
   .roompage .rmel { min-height: 76px; }
+}
+
+/* a phone: the table on top, the settings and the button under it, and the page scrolls */
+@media (max-width: 700px) {
+  .roompage .rmwrap { height: auto; }
+  .roompage .rmroom { flex-direction: column; flex: none; }
+  .roompage .rmtable { flex: none; height: min(80vw, 380px); margin: 60px 0; }
+  .roompage .rmside { width: 100%; }
+  .roompage .rmseat { width: 104px; min-height: 112px; }
+  .roompage .rmav { width: 48px; height: 48px; }
+  .roompage .rmbeta { font-size: var(--text-14, 14px); }
 }

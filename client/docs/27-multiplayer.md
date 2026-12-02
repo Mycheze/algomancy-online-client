@@ -785,6 +785,8 @@ The design went through a canvas the owner approved the same day (the Artifact "
   until they return.
 - **Duels only:** a Best of 3 or Competitive constructed match (it needs everyone signed in) and custom
   rules seat two; the open seat closes.
+- **Beta.** Once a third player is in the room, a banner over the table says multiplayer is in beta, bugs are
+  likely, and asks for reports with the 📝 button (owner, 2026-12-02, launching it). A duel's room has none.
 - **Start.** Two players: each player's own join is replayed into an ordinary two-player room carrying the
   room's settings and settled elements, dealt at once (`rooms.ts settleReservation`), so the duel is the
   one it always was, a match included. Three or four: a table.
