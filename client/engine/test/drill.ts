@@ -1711,5 +1711,6 @@ function progressAction(s: GameState, answerSeat?: Seat, blockFully = false): Ac
 export function drillable(name: string): boolean {
   const c = getCard(name);
   if (c.kind === 'spellToken') return false;          // created, never played
+  if (c.kind === 'object') return false;              // a game object is never played; 1731 holds the refusal
   return true;
 }
