@@ -621,6 +621,7 @@ card('Tiderunner Initiate', { playsIntoFormation: true });
  */
 const tidesCanPlay = (g: E, name: string, region: number, seat: Seat): boolean => {
   const c = getCard(name);
+  if (c.kind === 'object') return false;   // a game object is never played
   if (c.mana === 'X' && (c.xMin ?? 0) > 0) return false;
   return inlineCostPayable(g, seat, name, region, false) && inlineTargetsFillable(g, seat, name, region);
 };

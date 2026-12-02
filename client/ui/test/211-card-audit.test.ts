@@ -85,9 +85,10 @@ test('the index covers the catalogue and the registry, and confuses neither for 
   const rows = allRows();
   assert.equal(new Set(rows.map(r => r.name)).size, rows.length, 'a name appears twice');
   // three different questions, three different answers — see ui/cardindex.ts
-  assert.equal(rows.length, 540); // +2 on 2026-09-17: Light & Dark Resource
+  assert.equal(rows.length, 541); // +2 on 2026-09-17: Light & Dark Resource; +1 the Dummy Card
   // CR D8.1b: +1, Training Construct — scripted, a marker, never playable
-  assert.equal(rows.filter(r => r.scripted).length, 496);
+  // + the Dummy Card, a challenge's face-down filler — scripted, a marker, never playable
+  assert.equal(rows.filter(r => r.scripted).length, 497);
   assert.equal(rows.filter(r => r.playable).length, 483);
   for (const r of rows) {
     if (r.playable) assert.ok(r.scripted, `${r.name}: playable but not scripted`);

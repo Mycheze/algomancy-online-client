@@ -38,7 +38,9 @@ export interface Printed {
   power: number;
   toughness: number;
   type: string;
-  kind: 'unit' | 'spell' | 'spellUnit' | 'spellToken';
+  /** 'object': a game object that is no unit and no spell, and is never played
+   * (the Weekly Challenge's Dummy Card, `DUMMY_CARD`) */
+  kind: 'unit' | 'spell' | 'spellUnit' | 'spellToken' | 'object';
   timing: 'deploy' | 'battle' | 'haste';
   attrs: Attr[];
   virus: boolean;
@@ -1636,7 +1638,7 @@ export interface EffectAttrMod {
  * leaves the token out. And a text that prints "nontoken spell" (Animated
  * Spark, Ravenous Fireslinger, …) says so itself.
  */
-export function isPlayedSpellKind(kind: StackItem['kind']): boolean {
+export function isPlayedSpellKind(kind: StackItem['kind'] | Printed['kind']): boolean {
   return kind === 'spell' || kind === 'spellUnit' || kind === 'spellToken';
 }
 
@@ -2619,6 +2621,23 @@ export function getCard(name: string): CardDef {
   return def;
 }
 
+/** The Weekly Challenge's face-down filler card (registry.ts): kind 'object' */
+export const DUMMY_CARD = 'Dummy Card';
+
+/** a card that is a game object, never played, cast or attached (kind 'object');
+ * false for a name the registry does not know */
+export function isObjectCard(name: string | undefined): boolean {
+  if (name === undefined) return false;
+  const def = REGISTRY.get(name) ?? REGISTRY.get(canonicalCardName(name));
+  return def?.kind === 'object';
+}
+
+/** the stack kind a card is played as; a game object is never played */
+export function playedKind(def: Printed): Exclude<Printed['kind'], 'object'> {
+  if (def.kind === 'object') throw new Error(`${def.name} cannot be played`);
+  return def.kind;
+}
+
 export function allCardNames(): string[] {
   return [...REGISTRY.keys()];
 }
@@ -2688,8 +2707,8 @@ export function ambushEffect(name: CardName): EffectDef {
  * (Void Mandible) can reach it without a runtime import of the engine — the
  * layering every other card module keeps.
  */
-export const CARD_PLAY_KINDS: ReadonlySet<StackItem['kind']> =
-  new Set<StackItem['kind']>(['unit', 'spell', 'spellUnit', 'ambush']);
+export const CARD_PLAY_KINDS: ReadonlySet<StackItem['kind'] | Printed['kind']> =
+  new Set<StackItem['kind'] | Printed['kind']>(['unit', 'spell', 'spellUnit', 'ambush']);
 
 export const ELEMENT_OF_PIP: Record<string, string> = {
   r: 'fire', b: 'water', e: 'earth', g: 'wood', m: 'metal', l: 'light', d: 'dark',

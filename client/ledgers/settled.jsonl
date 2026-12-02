@@ -1815,3 +1815,6 @@
 {"id":"CT-584","on":"2026-12-01","as":"done"}
 {"id":"#447","on":"2026-12-01","as":"fixed","to":["CT-584"]}
 {"id":"#451","on":"2026-12-02","as":"ticket","to":["BL-87"],"note":"The owner asking where the dummy challenge cards are: the same request as #439, filed as BL-87, which never reached the queue because its two design asks were open. The asks are settled from his words (no element; implementation choice left to the work run), so BL-87 is now ready."}
+{"id":"BL-87","on":"2026-12-02","as":"done"}
+{"id":"#439","on":"2026-12-02","as":"fixed","to":["BL-87"]}
+{"id":"#451","on":"2026-12-02","as":"fixed","to":["BL-87"]}

@@ -108,10 +108,10 @@ const GLIMPSE_CARDS: GlimpseCard[] = allCardNames()
 const POOL = allCardNames().length;
 
 test('§1 the Glimpse list is DERIVED and complete — a NEW Glimpse card fails here CT-81', () => {
-  // CR D8.1b: registry.ts registers Training Construct too, so registry-only is 495
-  assert.equal(POOL, 495,
-    `this file imports src/cards/registry.ts only, which registers 495 cards. Seeing ${POOL} `
-    + 'means the pool moved (a card was added) or an import changed — if it is 496, apply.ts '
+  // CR D8.1b: registry.ts registers Training Construct and the Dummy Card too, so registry-only is 496
+  assert.equal(POOL, 496,
+    `this file imports src/cards/registry.ts only, which registers 496 cards. Seeing ${POOL} `
+    + 'means the pool moved (a card was added) or an import changed — if it is 497, apply.ts '
     + 'is now in this file\'s graph and brings its own synthetic. Either way, recount.');
   assert.deepEqual(GLIMPSE_CARDS.map(c => c.name).sort(), [
     'Celestial Purge', 'Dematerialize', 'Foretell', 'Glook', 'Lifebound Seer', 'Lilbot',

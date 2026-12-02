@@ -22,7 +22,7 @@
  * read and write is wrapped, and a builder that cannot save still builds.
  */
 import type { CardName } from '../engine/src/types.ts';
-import { checkChallengeDeck, newChallengeGame, type ChallengeDef } from '../engine/src/challenge.ts';
+import { DUMMY_CARD, checkChallengeDeck, newChallengeGame, type ChallengeDef } from '../engine/src/challenge.ts';
 import type { DeckPile } from './deckarrange.ts';
 import { button } from './components/button.ts';
 import { panel } from './components/panel.ts';
@@ -57,10 +57,20 @@ export function counts(list: readonly string[]): { name: string; n: number }[] {
   return [...m].map(([name, n]) => ({ name, n }));
 }
 
-/** what the list would cost if every copy were used — the most it can */
+/** what the list would cost if every copy were used — the most it can. A
+ * Dummy Card never counts (docs/21 "What counts as used"). */
 export function costIfAllUsed(list: readonly string[]): { unique: number; extra: number } {
-  const c = counts(list);
+  const c = counts(list).filter(x => x.name !== DUMMY_CARD);
   return { unique: c.length, extra: c.reduce((s, x) => s + Math.max(0, x.n - 2), 0) };
+}
+
+/** the Dummy Cards in the list */
+export const dummies = (list: readonly string[]): number => list.filter(c => c === DUMMY_CARD).length;
+
+/** The button that puts one more Dummy Card at the bottom of the deck */
+export function dummyButtonHtml(): string {
+  return button({ label: 'Add a dummy card', dataBtn: 'ch-dummy',
+    attrs: { title: 'A face-down card that can be recycled or discarded but never played, and never counts in your score' } });
 }
 
 /** the engine's verdict, as one line or null */
@@ -155,6 +165,7 @@ export function tablePill(list: readonly string[]): { text: string; tone: 'ok' |
 /** The table's own tools: Import a deck (its sheet), and Play. */
 export function tableToolsHtml(list: readonly string[], importing: boolean): string {
   return button({ label: 'Import a deck', dataBtn: 'ch-import', attrs: { 'aria-expanded': String(importing) } })
+    + dummyButtonHtml()
     + button({ label: 'Play', variant: 'primary', dataBtn: 'ch-play', disabled: !!deckProblem(list) });
 }
 
@@ -193,6 +204,7 @@ export function builderHtml(v: BuilderView): string {
   const problem = deckProblem(list);
   const hand = problem ? null : openingHand(v.def, list);
   const cost = costIfAllUsed(list);
+  const dummy = dummies(list);
   const rows = blocks(list).map(bl => `<li class="chrow">
       <span class="chpos">${bl.n > 1 ? `${bl.start + 1}–${bl.start + bl.n}` : bl.start + 1}</span>
       <span class="chname" data-prev="${esc(bl.name)}">${esc(bl.name)}</span>
@@ -202,10 +214,11 @@ export function builderHtml(v: BuilderView): string {
     <div class="cbtools">
       <button class="primary" data-btn="ch-tabletop">Build on the table</button>
       <button data-btn="ch-import" aria-expanded="${v.importing}">Import a deck</button>
+      ${dummyButtonHtml()}
       ${list.length ? '<button data-btn="ch-clear">Clear</button>' : ''}
       ${v.undo ? `<span class="chundo">${esc(v.undo)} <button data-btn="ch-undo">Undo</button></span>` : ''}
       <span class="dim">${list.length} card${list.length === 1 ? '' : 's'} · ${cost.unique} name${cost.unique === 1 ? '' : 's'}${
-        cost.extra ? ` · ${cost.extra} extra` : ''}</span>
+        cost.extra ? ` · ${cost.extra} extra` : ''}${dummy ? ` · ${dummy} dumm${dummy === 1 ? 'y' : 'ies'}, never scored` : ''}</span>
     </div>
     ${v.importing ? `<div class="chimport">${v.decks.length
       ? v.decks.map(d => `<button data-btn="ch-importdeck" data-id="${esc(d.id)}">${esc(d.name)} <span class="dim">${d.cards.length}</span></button>`).join('')

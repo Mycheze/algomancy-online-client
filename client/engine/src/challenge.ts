@@ -23,7 +23,7 @@ import type { Action, CardName, EngineEvent, GameState, Seat, StackItem } from '
 import { apply, createGame, forcedAction, legalActions } from './apply.ts';
 import { E, IllegalAction } from './engine.ts';
 import { Harness } from './harness.ts';
-import { canonicalCardName, getCard } from './cards/dsl.ts';
+import { canonicalCardName, DUMMY_CARD, getCard } from './cards/dsl.ts';
 import { DECK_LIST } from './cards/registry.ts';
 import { ANY_ACTIVATIONS, type LessonDeal } from './lessondeal.ts';
 import { rngShuffle } from './rng.ts';
@@ -144,16 +144,19 @@ export function challengeDeal(def: ChallengeDef): LessonDeal {
   };
 }
 
+export { DUMMY_CARD };
+
 const DECK_POOL = new Set(DECK_LIST);
-/** a name a challenge deck may hold: the real deck pool, nothing lesson-only,
- * no token, no resource face (DECK_LIST already says all of that) */
+/** a card the score counts: the real deck pool, nothing lesson-only, no token,
+ * no resource face (DECK_LIST already says all of that), and no Dummy Card */
 function isDeckCard(name: CardName): boolean {
   return DECK_POOL.has(name);
 }
 
-/** A challenge deck: 1–200 cards from the real deck pool, any number of
- * copies, no 30 floor. Names come back canonical (an alias is the same card),
- * position for position — the order IS the deck. */
+/** A challenge deck: 1–200 cards from the real deck pool, plus any number of
+ * Dummy Cards (docs/21 § Deck: face-down filler, never played, never scored),
+ * any number of copies, no 30 floor. Names come back canonical (an alias is
+ * the same card), position for position — the order IS the deck. */
 export function checkChallengeDeck(cards: unknown): { ok: true; cards: CardName[] } | { ok: false; error: string } {
   if (!Array.isArray(cards) || cards.some(c => typeof c !== 'string')) {
     return { ok: false, error: 'a deck must be a list of card names' };
@@ -162,7 +165,7 @@ export function checkChallengeDeck(cards: unknown): { ok: true; cards: CardName[
     return { ok: false, error: `a challenge deck holds 1–200 cards (got ${cards.length})` };
   }
   const list = (cards as string[]).map(canonicalCardName);
-  const bad = [...new Set(list.filter(n => !isDeckCard(n)))];
+  const bad = [...new Set(list.filter(n => !isDeckCard(n) && n !== DUMMY_CARD))];
   if (bad.length) {
     return { ok: false, error: `not a deck card: ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ` (+${bad.length - 5} more)` : ''}` };
   }

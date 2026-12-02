@@ -77,6 +77,12 @@ Skill    = par ÷ raw × 100, rounded half up    — HIGHER is better (skillOf)
   where the engine has instance identity.
 - Cards that were only drawn, or never left the deck, cost nothing.
 - Spell tokens are not cards.
+- **Dummy Cards** (owner, 2026-11-29 and 2026-12-02) never count, whatever happens to them:
+  they "don't count as cards and only function as game objects". A deck may hold any number,
+  anywhere in its order, for a line that needs X cards in the deck. One is shown as the card
+  back; it can be drawn, bottomed, recycled (for any resource, as any card can) and discarded,
+  and no action plays, casts, prophesies, augments or grafts it. It has no element, so it pays
+  no affinity. In the engine it is `DUMMY_CARD`, a registered card of kind `'object'`.
 
 **The leaderboard:** one per challenge.
 - Ranked by the stamped `raw` ascending — the same order as Skill descending, but exact, so

@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-02', kind: 'new', text: 'Weekly Challenges: "Add a dummy card" puts a face-down filler card in your deck. It can be recycled or discarded but never played, and it never counts in your score.' },
   { date: '2026-12-02', kind: 'new', text: 'Free-for-all, in beta: three or four players in one game. Create a room as usual and share the code. Expect some bugs, and please report anything wrong with the 📝 button.' },
   { date: '2026-12-02', kind: 'new', text: 'A new room screen: everyone sits around a table, the host picks the settings, an empty seat invites a friend, and elements are picked one each, by vote, by the host or at random. It works on a phone too.' },
   { date: '2026-12-02', kind: 'new', text: 'Free-for-all games you finish while signed in show on your profile with your placing, and can be watched again. They stay out of your 1v1 record and the ladder.' },

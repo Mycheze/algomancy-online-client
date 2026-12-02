@@ -208,7 +208,7 @@ const emptySeat = (name: string): SeatStats => ({
 /** printed kind of a card, tolerant of names the registry does not know
  * (a synthetic token, or a card removed since the game was played) */
 function kindOf(card: CardName): 'unit' | 'spell' | 'spellUnit' | 'spellToken' | null {
-  try { return getCard(card).kind; } catch { return null; }
+  try { const k = getCard(card).kind; return k === 'object' ? null : k; } catch { return null; }
 }
 
 /** Spread one played card across its elements: a mono card gives 1 to its

@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 import '../../engine/src/cards/registry.ts';
 import { DECK_LIST } from '../../engine/src/cards/registry.ts';
 import { getCard } from '../../engine/src/cards/dsl.ts';
-import { checkChallengeDeck, newChallengeGame, type ChallengeDef } from '../../engine/src/challenge.ts';
+import { DUMMY_CARD, checkChallengeDeck, newChallengeGame, type ChallengeDef } from '../../engine/src/challenge.ts';
 
 const g = globalThis as Record<string, unknown>;
 const store = new Map<string, string>();
@@ -138,4 +138,17 @@ test('§6 the table’s toolbar: a count pill, Import a deck, Play; the note ove
   const note = B.tableNoteHtml('Have 3 units in play');
   assert.match(note, /^<p class="ttchnote dim">Have 3 units in play · Cards on the table are not in the deck\. The table is saved in this browser only\.<\/p>$/);
   assert.equal('bridgeFor' in B, false, 'the card browser’s bridge is retired');
+});
+
+test('BL-87: Dummy Cards are a legal deck, offered on both toolbars, and never in the cost of the deck', () => {
+  const list = [DUMMY_CARD, A, DUMMY_CARD, A, A, DUMMY_CARD];
+  assert.equal(B.deckProblem(list), null, 'a deck may carry them');
+  assert.deepEqual(B.costIfAllUsed(list), { unique: 1, extra: 1 }, 'three of A: one name, one extra, and no dummies');
+  assert.equal(B.dummies(list), 3);
+  const html = B.builderHtml({ def: DEF, list, decks: [], importing: false });
+  assert.match(html, /data-btn="ch-dummy"[^>]*>Add a dummy card</);
+  assert.match(html, /6 cards · 1 name · 1 extra · 3 dummies, never scored/);
+  assert.doesNotMatch(B.builderHtml({ def: DEF, list: [A], decks: [], importing: false }), /dumm(?:y|ies), never scored/);
+  assert.match(B.tableToolsHtml(list, false), /data-btn="ch-dummy"[^>]*>Add a dummy card</);
+  assert.ok(B.openingHand(DEF, list)!.includes(DUMMY_CARD), 'dealt like any card');
 });

@@ -35,7 +35,7 @@
  */
 import type { CardName, EffectPart, Entity, EntityId, FormationSpot, Seat, StackItem, TargetRef } from '../../types.ts';
 import type { E, InlineCostAsk } from '../../engine.ts';
-import { ambushEffect, card, getCard, isGraftMultiplier, isSpellEffect, requiresTargets, specForSlot, unitRestrict, type EffectCtx, type EffectDef, type ResolvedTarget } from '../dsl.ts';
+import { ambushEffect, card, getCard, isGraftMultiplier, isSpellEffect, playedKind, requiresTargets, specForSlot, unitRestrict, type EffectCtx, type EffectDef, type ResolvedTarget } from '../dsl.ts';
 import { selfOf, isEnt, isUnitCard, inlineMode, eraseFromPlay, perSeatRows } from './helpers.ts';
 
 // ─────────────────────────── shared helpers ───────────────────────────
@@ -412,7 +412,7 @@ const declareInlinePlay = (
   // The item exists before its questions so its costs can be paid against it
   // (CR 702.4e); its id is still taken LAST — see below.
   const item: StackItem = {
-    id: -1, kind: def.kind, card: name, label: name,
+    id: -1, kind: playedKind(def), card: name, label: name,
     controller: seat, region: ctx.region, negated: false, parts,
     ...(opts.unstable ? { unstable: true } : {}),
     // CR 102.5a (CT-245): a card played out of SOMEBODY ELSE's zone (Wake the
