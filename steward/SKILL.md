@@ -294,6 +294,15 @@ sources, in this order, and record what each one said (or that it said nothing):
    permissive reading; printed text beats engine defaults.
 5. **How the engine already treats the analogous cards**, and the tests that pin it.
 
+**Their shapes — do not probe them** (2026-11-30 to 12-01: six runs spent 3–14
+commands each on `Object.keys`, `name||Name`, `Array.isArray` guesses). The CR is
+`{rules:[{num, key, text, examples, basis, …}], glossary, annexD}`; the oracle is
+`{<name>: [row]}` (row: `cost` pips, `total_cost`, `type`, `text`); `printed.json`
+is `{<name>: {cost, mana, timing, kind, text, …}}`. From the repo root:
+`node -e 'const {rules}=require("./data/comprehensive-rules/Algomancy-Comprehensive-Rules.json");for(const r of rules)if(/Stasis Sentr/i.test(r.text))console.log(r.num,r.basis,r.text)'`
+and `node -e 'const o=require("./data/cards/AlgomancyCards-OracleText.json"),p=require("./client/engine/src/cards/printed.json");for(const n of process.argv.slice(1))console.log(n,o[n]?.[0],p[n])' Fireball`.
+A record's source file is `data/comprehensive-rules/rules/U<nn>.json`, found by its `key`.
+
 The RAQ beats our own earlier rulings: if a thread contradicts the CR record,
 follow the thread, record the reversal in the CR record citing it, and fix the
 engine. **Do not ask about that.**
