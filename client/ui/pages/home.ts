@@ -113,7 +113,7 @@ export const HOME_MODES = ['draft', 'constructed'] as const;
 export type HomeMode = typeof HOME_MODES[number];
 export const HOME_FORMATS = ['casual', 'competitive'] as const;
 export type HomeFormat = typeof HOME_FORMATS[number];
-export const HOME_SHEETS = ['join', 'info', 'updates', 'rules', 'import', 'single', 'alerts-signin'] as const;
+export const HOME_SHEETS = ['join', 'info', 'updates', 'rules', 'import', 'alerts-signin'] as const;
 export type HomeSheet = typeof HOME_SHEETS[number];
 
 /** the Play card's tab and Constructed's format are REMEMBERED (legal.ts
@@ -224,14 +224,16 @@ let homeCube = false;
  * sealed pools — then build, then play the one game. Module state, not remembered. */
 export const DRAFT_FORMATS = ['live', 'winston', 'winchester', 'housman', 'grid'] as const;
 export type DraftFormat = typeof DRAFT_FORMATS[number];
-export const CONSTRUCTED_FORMATS = ['prebuilt', 'sealed'] as const;
+export const CONSTRUCTED_FORMATS = ['prebuilt', 'sealed', 'single'] as const;
 export type ConstructedFormat = typeof CONSTRUCTED_FORMATS[number];
 let homeDraftFormat: DraftFormat = 'live';
 /** the Draft tab's other formats are shown (else Live Draft and "More formats"). Module state, not remembered */
 let homeFormatsOpen = false;
+/** …and the Constructed tab's (else Prebuilt and "More formats") */
+let homeConsFormatsOpen = false;
 let homeConsFormat: ConstructedFormat = 'prebuilt';
 const FORMAT_WORDS: Record<DraftFormat | ConstructedFormat, string> = {
-  live: 'Live Draft', winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid', prebuilt: 'Prebuilt', sealed: 'Sealed Deck',
+  live: 'Live Draft', winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid', prebuilt: 'Prebuilt', sealed: 'Sealed Deck', single: 'Single Card Duel',
 };
 /** each format in a line: the Format row's hint, and its options' hover */
 export const FORMAT_HINTS: Record<DraftFormat | ConstructedFormat, string> = {
@@ -242,6 +244,7 @@ export const FORMAT_HINTS: Record<DraftFormat | ConstructedFormat, string> = {
   grid: 'Two or three players draft a cube first: take a row or a column of a 3×3 grid; the next player takes from what is left.',
   prebuilt: 'Bring a deck you built.',
   sealed: 'Everyone opens a pool from a cube of five elements and builds a deck from it, then you play.',
+  single: 'Thirty copies of one card against thirty of your opponent’s. It rates the cards, not you.',
 };
 
 /** what paintHome draws of the pick (HomeState's `els` and `fixedOpen`) */
@@ -295,8 +298,9 @@ export interface HomeView {
   mode: HomeMode;
   format: HomeFormat;
   sheet: HomeSheet | null;
-  /** the Constructed tab's Format row (absent: Prebuilt) */
+  /** the Constructed tab's Format row (absent: Prebuilt), and whether it shows every format */
   consFormat?: ConstructedFormat;
+  consFormatsOpen?: boolean;
   draft: {
     /** how many elements a fixed pick wants (Custom rules may change it) */
     k: number;
@@ -410,7 +414,7 @@ export function homeView(st: HomeState): HomeView {
       fixedError: fixedVerdict.error, customError: customVerdict.error, custom: !!customVerdict.rules,
       rules: rulesView, more: homeMore, cube: homeCube, format: homeDraftFormat, formatsOpen: homeFormatsOpen,
     },
-    consFormat: homeConsFormat,
+    consFormat: homeConsFormat, consFormatsOpen: homeConsFormatsOpen,
     clock: clockPickView(mode === 'constructed' && homeIsMatch({ format: homeFormat(), competitive: ccView }) ? 'competitive' : mode),
     error: st.error,
     joinError: joinMsg,
@@ -566,7 +570,7 @@ function formatRowHtml<F extends DraftFormat | ConstructedFormat>(formats: reado
     options: shown.map(f => ({ label: FORMAT_WORDS[f], value: f, on: on === f, dataBtn, attrs: { 'data-v': f }, title: FORMAT_HINTS[f] })),
   });
   const open = shut ? button({ labelHtml: `<span>More formats</span>${icon('chevron-right')}`, variant: 'link', className: 'homemore homeformatsmore',
-    dataBtn: 'home-formats', attrs: { 'aria-expanded': 'false' }, title: formats.slice(1).map(f => FORMAT_WORDS[f]).join(', ') }) : '';
+    dataBtn: 'home-formats', attrs: { 'aria-expanded': 'false', 'data-tab': dataBtn }, title: formats.slice(1).map(f => FORMAT_WORDS[f]).join(', ') }) : '';
   return row('Format', shut ? `<div class="homeformatshut">${control}${open}</div>` : control);
 }
 
@@ -617,15 +621,26 @@ export const homeIsMatch = (v: Pick<HomeView, 'format' | 'competitive'>): boolea
 function constructedRowsHtml(v: HomeView): { rows: string; go: string } {
   const c = v.competitive;
   const fmt = v.consFormat ?? 'prebuilt';
+  const formatRow = formatRowHtml(CONSTRUCTED_FORMATS, fmt, 'home-cformat', { open: !!v.consFormatsOpen });
+  if (fmt === 'single') {
+    // CR D8.2: a constructed room that brings a card, not a deck
+    return {
+      rows: formatRow + row('Card', `<div class="homesingle">${v.slots.scpicker}</div>`,
+        button({ label: 'Card ladder', variant: 'link', className: 'linkbtn', dataBtn: 'meta-ladder', title: 'the cards rated by Single Card Duels' })),
+      go: create(v.singleCard ? `Create duel · ${v.singleCard}` : 'Pick a card first', {
+        dataBtn: 'newgame', attrs: { 'data-mode': 'constructed', 'data-single': '1' }, disabled: !v.singleCard,
+      }),
+    };
+  }
   if (fmt === 'sealed') {
     // the pools are opened and built in the room, and the game is one game
     return {
-      rows: formatRowHtml(CONSTRUCTED_FORMATS, fmt, 'home-cformat') + rulesRow(v) + row('Clock', clockPickHtml(v.clock, { look: 'segmented' })),
+      rows: formatRow + rulesRow(v) + row('Clock', clockPickHtml(v.clock, { look: 'segmented' })),
       go: create('Create room', { dataBtn: 'newgame', attrs: { 'data-mode': 'constructed', 'data-format': 'sealed',
         ...(v.format === 'competitive' ? { 'data-rules': 'competitive' } : {}) } }),
     };
   }
-  const choices = formatRowHtml(CONSTRUCTED_FORMATS, fmt, 'home-cformat') + rulesRow(v)
+  const choices = formatRow + rulesRow(v)
     + row('Best of', segmented({
       ariaLabel: 'Best of', size: 'sm',
       options: ([1, 3] as const).map(n => ({
@@ -652,8 +667,7 @@ function constructedRowsHtml(v: HomeView): { rows: string; go: string } {
   const importBtn = v.deckPicker.signedIn ? '' : button({ label: 'Import a deck…', variant: 'link', className: 'homeimport', ...opens('import') });
   const rows = format
     + row('Clock', clockPickHtml(v.clock, { look: 'segmented' }))
-    + row('Deck', deckPickerHtml(v.deckPicker, { importHtml: importBtn }))
-    + `<div class="homesilly">${button({ labelHtml: '…or something sillier: <b>Single Card Duel</b>', variant: 'link', className: 'homesillybtn', ...opens('single') })}</div>`;
+    + row('Deck', deckPickerHtml(v.deckPicker, { importHtml: importBtn }));
   return {
     rows,
     go: create(v.hasDeck ? 'Create room' : 'Pick a deck first', { dataBtn: 'newgame', attrs: { 'data-mode': 'constructed' }, disabled: !v.hasDeck }),
@@ -688,7 +702,6 @@ function playHtml(v: HomeView): string {
     <div class="homeplayhead">
       <h1 id="home-play-h">Play</h1>
       ${modeTilesHtml(v)}
-      ${v.mode === 'draft' || v.consFormat === 'sealed' ? '' : '<p class="homeplaysub">Bring a deck you built: 30 cards, at most 2 of each.</p>'}
     </div>
     <div class="homerows">${rows}</div>
     <div class="homeplayfoot">
@@ -775,7 +788,7 @@ function joinBody(v: HomeView): string {
 /** each sheet's id on the page (the root's; its title is `<id>-title`) */
 const SHEET_IDS: Record<HomeSheet, string> = {
   join: 'home-join', info: 'home-info', updates: 'home-updates', rules: 'home-rules', import: 'home-import',
-  single: 'home-single', 'alerts-signin': 'home-alerts',
+  'alerts-signin': 'home-alerts',
 };
 
 function sheetHtml(v: HomeView): string {
@@ -794,14 +807,6 @@ function sheetHtml(v: HomeView): string {
         bodyHtml: `<p class="homesheetnote">An algomancer.cc deck link, or a pasted list. Sign in to keep decks of your own.</p>
           ${deckImportHtml()}
           ${v.deckPicker.msg ? statusMessage({ tone: 'note', className: 'deckmsg', text: v.deckPicker.msg }) : ''}` });
-    case 'single':
-      return sheet({ ...base, id: SHEET_IDS.single, title: 'Single Card Duel', className: 'homesheet singleduel',
-        bodyHtml: `<p class="cardsub">Thirty copies of one card. Your opponent picks theirs blind. It rates
-          the cards, not you — see the ${button({ label: 'card ladder', variant: 'link', className: 'linkbtn', dataBtn: 'meta-ladder' })}.</p>
-          ${s.scpicker}`,
-        footerHtml: create(v.singleCard ? `Create duel · ${v.singleCard}` : 'Pick a card first', {
-          dataBtn: 'newgame', attrs: { 'data-mode': 'constructed', 'data-single': '1' }, disabled: !v.singleCard,
-        }) });
     case 'info':
       return sheet({ ...base, id: SHEET_IDS.info, title: 'Algomancy Online (Unofficial Client)', width: 'lg',
         placement: 'anchor-bottom-left', className: 'homesheet homeinfosheet', bodyHtml: s.info });
@@ -1034,14 +1039,23 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
   // the Draft tab's More settings, and Alternate modes' Cube draft (owner, 2026-11-14)
   if (b === 'home-more') { homeMore = !homeMore; renderHome(); return true; }
   if (b === 'home-cube') { homeCube = true; renderHome(); return true; }
-  if (b === 'home-formats') { homeFormatsOpen = true; renderHome(); return true; }
+  if (b === 'home-formats') {
+    if (btn.dataset['tab'] === 'home-cformat') homeConsFormatsOpen = true; else homeFormatsOpen = true;
+    renderHome();
+    return true;
+  }
   if (b === 'home-dformat') {
     const f = btn.dataset['v'];
     if ((DRAFT_FORMATS as readonly string[]).includes(f ?? '')) homeDraftFormat = f as DraftFormat;
     renderHome();
     return true;
   }
-  if (b === 'home-cformat') { homeConsFormat = btn.dataset['v'] === 'sealed' ? 'sealed' : 'prebuilt'; renderHome(); return true; }
+  if (b === 'home-cformat') {
+    const f = btn.dataset['v'];
+    homeConsFormat = (CONSTRUCTED_FORMATS as readonly string[]).includes(f ?? '') ? f as ConstructedFormat : 'prebuilt';
+    renderHome();
+    return true;
+  }
   if (b === 'home-cube-host') {
     // the cube page, straight onto its New event form; signed out it says to
     // sign in first (its list does), so there is no form to open

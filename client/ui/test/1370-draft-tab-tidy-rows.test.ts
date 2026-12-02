@@ -125,7 +125,7 @@ test('1370 §4 Alternate modes: Standard by default; Cube draft greys the rest o
 test('1370 §5 the Constructed tab is as it was', () => {
   const html = homeHtml(view({ mode: 'constructed' }));
   assert.deepEqual(labels(html), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
-  assert.match(html, /<p class="homeplaysub">Bring a deck you built: 30 cards, at most 2 of each\.<\/p>/);
+  assert.doesNotMatch(html, /homeplaysub/, 'no line under the tiles');
   assert.doesNotMatch(html, /home-more|home-cube|homerowsset|Alternate modes/);
 });
 

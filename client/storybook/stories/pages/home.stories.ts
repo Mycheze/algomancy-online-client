@@ -207,10 +207,10 @@ export const ImportSheet = {
   name: 'Sheet: import a deck (signed out)',
   render: () => page(homeHtml(constructed(view({ sheet: 'import' }), 'casual'))),
 };
-export const SingleDuelSheet = {
-  name: 'Sheet: Single Card Duel',
+export const SingleDuel = {
+  name: 'Constructed: Single Card Duel',
   render: () => page(homeHtml(constructed(signedIn({
-    sheet: 'single', singleCard: 'Ignis Sprite',
+    consFormat: 'single', singleCard: 'Ignis Sprite',
     slots: { ...signedIn().slots, scpicker: singleCardPickerHtml({ card: 'Ignis Sprite', art: '', makesUnits: true, copies: 30, draft: '', suggestions: '', deckCount: 528 }) },
   }), 'casual'))),
 };

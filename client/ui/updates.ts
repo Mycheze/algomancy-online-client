@@ -45,7 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
-  { date: '2026-12-02', kind: 'new', text: 'New room formats: draft a cube first with Winston, Winchester, Housman or Grid, or open a Sealed Deck, then build and play. Pick one in the Format row when you create a room, or in the room settings.' },
+  { date: '2026-12-02', kind: 'new', text: 'New room formats: draft a cube first with Winston, Winchester, Housman or Grid, or open a Sealed Deck, then build and play. Find them under More formats on the Draft and Constructed tabs, where Single Card Duel now lives too.' },
   { date: '2026-12-02', kind: 'new', text: 'Free-for-all, in beta: three or four players in one game. Create a room as usual and share the code. Expect some bugs, and please report anything wrong with the 📝 button.' },
   { date: '2026-12-02', kind: 'new', text: 'A new room screen: everyone sits around a table, the host picks the settings, an empty seat invites a friend, and elements are picked one each, by vote, by the host or at random. It works on a phone too.' },
   { date: '2026-12-02', kind: 'new', text: 'Free-for-all games you finish while signed in show on your profile with your placing, and can be watched again. They stay out of your 1v1 record and the ladder.' },

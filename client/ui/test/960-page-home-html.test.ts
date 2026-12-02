@@ -209,7 +209,7 @@ test('960 §3 Draft: rules, clock, elements, Alternate modes, More settings, Cre
 });
 
 test('960 §4 Constructed: Casual and Competitive #356 BL-73 CT-546', () => {
-  // casual, signed out: the bundled decks, Import… opens a sheet, Single Card Duel is a quiet link
+  // casual, signed out: the bundled decks, Import… opens a sheet; Single Card Duel is a format behind More formats
   const out = homeHtml(cons(view()));
   assert.match(out, /data-btn="home-mode"[^>]*aria-pressed="true"[^>]*data-mode="constructed"/);
   assert.match(out, /data-btn="home-format"[^>]*aria-pressed="true"[^>]*data-format="casual"/);
@@ -217,7 +217,8 @@ test('960 §4 Constructed: Casual and Competitive #356 BL-73 CT-546', () => {
   assert.match(out, /<select id="h-deck"/);
   assert.doesNotMatch(out, /id="h-deckurl"/, 'the import boxes are in the Import sheet now');
   assert.match(buttonOf(out, 'home-sheet', 'data-sheet="import"'), /Import a deck…/);
-  assert.match(buttonOf(out, 'home-sheet', 'data-sheet="single"'), /Single Card Duel/);
+  assert.match(buttonOf(out, 'home-formats'), /title="Sealed Deck, Single Card Duel"/);
+  assert.doesNotMatch(out, /homeplaysub|homesilly/, 'no line under the tiles, no link under the deck');
   assert.match(buttonOf(out, 'newgame'), /type="button" disabled data-mode="constructed">Pick a deck first</);
   assert.match(buttonOf(homeHtml(cons(view({ hasDeck: true }))), 'newgame'), /data-mode="constructed">Create room</);
   // signed in: My decks, no Import
@@ -292,7 +293,6 @@ test('960 §6 the sheets: one at a time, from the view, each dismissable', () =>
     updates: [/ui-sheet--anchor-bottom-right/, /<!--SLOT:updates-->/],
     rules: [/Game values/, /data-btn="cr-step"/, /data-btn="cr-values"/, /data-btn="home-sheet-close"[^>]*>Done</],
     import: [/id="h-deckurl"/, /data-btn="deckimporturl"/, /id="h-decktext"/, /data-btn="deckimporttext"/],
-    single: [/<!--SLOT:scpicker-->/, /data-btn="meta-ladder"/, /data-btn="newgame" type="button" disabled data-mode="constructed" data-single="1">Pick a card first/],
     'alerts-signin': [/Sign in to get friend invites/, /data-btn="acct-open-auth"/],
   };
   assert.deepEqual(Object.keys(want).sort(), [...HOME_SHEETS].sort(), 'a sheet is not checked here');
@@ -307,7 +307,7 @@ test('960 §6 the sheets: one at a time, from the view, each dismissable', () =>
   }
   assert.match(homeHtml(view({ sheet: 'join', slots: { ...view().slots, invites: '', yourMatches: '', leagueMatches: '' } })),
     /Nothing waiting for you — ask for a code\./);
-  assert.match(homeHtml(view({ sheet: 'single', singleCard: 'Ignis <Sprite>' })), /data-single="1">Create duel · Ignis &lt;Sprite&gt;</);
+  assert.match(homeHtml(cons(view({ consFormat: 'single', singleCard: 'Ignis <Sprite>' }))), /data-single="1">Create duel · Ignis &lt;Sprite&gt;</);
   assert.match(homeHtml(view({ sheet: 'info' })), /class="ui-icon-button ui-icon-button--inline on homeinfo"/, 'its button shows it is open');
 });
 
@@ -333,7 +333,7 @@ test('960 §8 every data-btn the old home drew is still reachable from the new o
     'queue-open', 'cc-bo', 'cc-new'];
   const states: HomeView[] = [
     view(), signedIn(), view({ draft: { ...view().draft, fixedOpen: true } }), cons(view()), cons(signedIn(), 'competitive'),
-    ...HOME_SHEETS.map(s => signedIn({ sheet: s })), view({ sheet: 'import' }),
+    ...HOME_SHEETS.map(s => signedIn({ sheet: s })), view({ sheet: 'import' }), cons(view({ consFormat: 'single' })),
   ];
   const seen = new Set(states.flatMap(s => btns(homeHtml(s))));
   for (const b of OLD) assert.ok(seen.has(b), `data-btn="${b}" can no longer be reached on the home screen`);
