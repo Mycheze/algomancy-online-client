@@ -238,3 +238,10 @@ on `CR 608.2b`, `BL-45`, `CT-12`, `#163`, and on anything over 240 characters or
 of date order). Three unrelated visible changes can be three entries. A push
 with nothing a player can see — tests, ledgers, deploy scripts, docs — gets
 none.
+
+**One feature is one entry, however many rounds built it.** The list is what
+players see on the live site, so it is written for master, not for `staging`:
+a push to `staging` adds no line. Work that reaches master after several
+staging rounds lands with one line per thing a player would notice (a new
+mode, a new screen), dated the day it goes live, never a line per round of
+fixes to something they never saw.
