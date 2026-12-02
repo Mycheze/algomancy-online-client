@@ -14,7 +14,8 @@ import { DECK_LIST } from '../../engine/src/cards/registry.ts';
 import type { TableConfig, TableFormat, TurnDraftView } from '../../server/cube-types.ts';
 import * as S from '../../server/cube-turns.ts';
 import * as P from '../pages/cube.ts';
-import { NO_CHOICE, turnBandHtml, turnTitleHtml, type TurnPageView } from '../pages/turndraft.ts';
+import { NO_CHOICE, turnBandHtml, turnDraftHtml, turnTitleHtml, type TurnPageView } from '../pages/turndraft.ts';
+import { draftTable } from './cubedraft-fixture.ts';
 import { turnKey, turnTap } from '../cubedraft.ts';
 
 const C = (from: number, n: number): string[] => DECK_LIST.slice(from, from + n);
@@ -110,6 +111,10 @@ test('§3 the band', () => {
 
   assert.match(turnTitleHtml({ t: grid({ round: 4 }) }), /Grid<\/span><small class="cddir">Grid 4 of 18/);
   assert.match(turnTitleHtml({ t: { ...grid(), format: 'winston', stack: 54 } }), /54 in the stack/);
+  const whole = turnDraftHtml(page(grid(), { msLeft: 42_000 }), draftTable(C(0, 3), [], []));
+  assert.match(whole, /class="[^"]*cdpage[^"]*"/, 'the pick screen\'s page');
+  assert.match(whole, /<span class="cdclock" role="timer"[^>]*>0:42<\/span>/, 'the clock in the toolbar');
+  assert.match(whole, /<section class="ttpool cdpack tdboard tdboard--grid tdmine"/, 'the layout in the band');
 });
 
 test('§4 the form', () => {

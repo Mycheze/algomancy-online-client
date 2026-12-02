@@ -147,14 +147,14 @@ test('960 §2 the toolbar: Decks Cards Metagame | account | Learn Test Rules Ale
     'signed out, Alerts says to sign in');
 });
 
-test('960 §3 Draft: rules, clock, elements, Alternate modes, More settings, Create room', () => {
+test('960 §3 Draft: format, rules, clock, elements, mode, More settings, Create room', () => {
   const html = homeHtml(view());
   const main = region(html, 'main');
   // the rows, in order, each under its label — More settings shut, then open
   const labelsOf = (m: string): (string | undefined)[] => [...m.matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(x => x[1]);
-  assert.deepEqual(labelsOf(main), ['Rules', 'Clock', 'Elements', 'Alternate modes']);
+  assert.deepEqual(labelsOf(main), ['Format', 'Rules', 'Clock', 'Elements', 'Mode']);
   const more = region(homeHtml(view({ draft: { ...view().draft, more: true } })), 'main');
-  assert.deepEqual(labelsOf(more), ['Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
+  assert.deepEqual(labelsOf(more), ['Format', 'Rules', 'Clock', 'Elements', 'Mode', 'Cards', 'Banned', 'Game values']);
   // report #356: the rules set, on Draft too — Casual first and on, each option's tooltip says what it means
   assert.match(main, /data-btn="home-format" type="button" data-value="casual" aria-pressed="true" title="Casual: both players take the resource step, the haste step and deployment at the same time[^"]*" data-format="casual">Casual</);
   assert.match(main, /data-btn="home-format" type="button" data-value="competitive" aria-pressed="false" title="Competitive: the printed turn order\. The initiative player takes [^"]*" data-format="competitive">Competitive</);
@@ -226,13 +226,13 @@ test('960 §4 Constructed: Casual and Competitive #356 BL-73 CT-546', () => {
   assert.doesNotMatch(mine, /data-sheet="import"/);
   // report #356: Rules and Best of are two choices, both shown, with no subtext line for the rules
   const consLabels = (h: string): string[] => [...region(h, 'main').matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(m => m[1]!);
-  assert.deepEqual(consLabels(out), ['Rules', 'Best of', 'Clock', 'Deck']);
+  assert.deepEqual(consLabels(out), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
   assert.match(out, /data-btn="cc-bo" type="button" data-value="1" aria-pressed="true" data-bo="1">1 game</, 'Casual: one game first');
   assert.match(out, /data-btn="home-format"[^>]*title="Casual: [^"]*" data-format="casual">Casual</);
   assert.doesNotMatch(out, /Players take each step in turn/);
   // Casual, Best of 3: a match — the sideboard line, the match clock, the CC picker, and a Create match that says Casual
   const casualBo3 = homeHtml(cons(signedIn(), 'casual', 3));
-  assert.deepEqual(consLabels(casualBo3), ['Rules', 'Best of', 'Clock', 'Deck']);
+  assert.deepEqual(consLabels(casualBo3), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
   assert.match(casualBo3, /data-btn="home-format"[^>]*aria-pressed="true"[^>]*data-format="casual"/);
   assert.match(casualBo3, /data-bo="3">3 games</);
   assert.match(casualBo3, /A sideboard of up to 7, swapped between games\./);

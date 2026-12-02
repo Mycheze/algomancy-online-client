@@ -49,6 +49,7 @@ test('§2 the config is checked', () => {
     name: "Ann's cube", source: undefined, packs: null, packSize: null, minPlayers: 2, maxPlayers: 8, fillBots: true,
     startAt: null, tournament: 'swiss', swissRounds: 3, rules: 'casual', bestOf: 1,
     format: 'draft', sealed: { cards: 75, copies: 1, same: false },
+    table: { grids: 18, perPlayer: 45, piles: 4, rounds: 9, hand: 5, faceUp: 9, exchanges: 3, turnSec: 60 },
   });
   assert.deepEqual(d.config.source, { kind: 'elements', elements: ['fire', 'water', 'earth', 'wood', 'metal'] });
   const bad = (raw: unknown, re: RegExp): void => {
