@@ -56,5 +56,9 @@ export default {
     + 'pages headed "_ MULTIPLAYER" (grep for "FREE FOR ALL" and "TEAM BATTLE STRUCTURE"). '
     + 'It answers the region/priority/counterattack questions this entry used to be '
     + 'blocked on, and the answers are in `decided` above verbatim. '
-    + 'Related but separate: BL-08, keeping a big table fast.',
+    + 'Related but separate: BL-08, keeping a big table fast. '
+    + 'FREE-FOR-ALL AT 3 AND 4 SEATS IS LIVE (launch merge 71b2fb38, deployed 2026-12-02): the design, '
+    + 'what was built and the "Still not built" list are client/docs/27-multiplayer.md §14.5a-14.6, '
+    + 'the next round\'s brief is 27b-multiplayer-next-round.md. Left for THIS entry: teams 2v2 '
+    + '(doc 27 §8, plan step 7) and the doneWhen lines that name 2v2.',
 } satisfies BacklogTicket;

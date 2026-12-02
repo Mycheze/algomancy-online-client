@@ -36,5 +36,7 @@ export default {
   notes:
     'Prior art already in the tree: simultaneous hidden deployment (deployDone[], '
     + 'deploySnapshot, viewFor(state, seat, frozenOpp)) is exactly this pattern working '
-    + 'at 1v1. Generalizing IT is the most promising path, not inventing something new.',
+    + 'at 1v1. Generalizing IT is the most promising path, not inventing something new. '
+    + 'BL-07\'s free-for-all tables are live since 2026-12-02; this entry\'s plan is '
+    + 'client/docs/27-multiplayer.md §7.3 (Casual parallel rounds) and §14.6 step 8, none of it built yet.',
 } satisfies BacklogTicket;
