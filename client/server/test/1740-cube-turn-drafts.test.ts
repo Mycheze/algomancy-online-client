@@ -1,0 +1,194 @@
+/* docs/25 §15 — THE TURN DRAFTS: Winston, Winchester, Housman and Grid.
+ *
+ * §1 the math: each format's cards and the least pool a player is sure of; the player counts
+ * §2 grid: rows and columns, the second pick from what is left, the discard, the first player rotating,
+ *    three players' refill; every pool ≥ 30
+ * §3 winchester: a pile taken, a card dealt onto every pile; nothing lost
+ * §4 winston: take, pass (a card added), the last pass takes the stack's top; hidden piles
+ * §5 housman: swaps keep the hand's size, hands are hidden, the hands become the pools
+ * §6 the clock: an overdue turn is played for the player, at its due time
+ * §7 the event: a grid event from the lobby through the draft into building, over the controller
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cubeFixture } from './cube-fixture.ts';
+import {
+  TABLE_DEFAULTS, act, advanceTurns, autoAction, gridLines, startTurns, tableMath, turnView,
+} from '../cube-turns.ts';
+import type { TableConfig, TurnState } from '../cube-types.ts';
+
+const X = await cubeFixture('t1740');
+test.after(() => X.cleanup());
+const { C, ev, ok, clock } = X;
+
+const cube = (n: number): string[] => Array.from({ length: n }, (_, i) => `c${i}`);
+const two = [{ user: 'a', name: 'Ann' }, { user: 'b', name: 'Bo' }];
+const three = [...two, { user: 'c', name: 'Cy' }];
+const cfg = (o: Partial<TableConfig> = {}): TableConfig => ({ ...TABLE_DEFAULTS, ...o });
+const all = (s: TurnState): string[] => s.seats.flatMap(x => x.picks);
+/** a rank that keeps the given order */
+const first = (xs: string[]): string[] => xs;
+
+test('§1 the math', () => {
+  assert.deepEqual(tableMath('grid', cfg(), 2, 320), { seats: 2, need: 162, have: 320, perPlayer: 45, ok: true });
+  assert.equal(tableMath('grid', cfg(), 3, 320).need, 18 * 12, 'three players: the first line is refilled');
+  assert.equal(tableMath('grid', cfg({ grids: 12 }), 2, 320).perPlayer, 30);
+  assert.equal(tableMath('housman', cfg(), 2, 320).need, 171, "Lucky Paper's 171");
+  assert.equal(tableMath('housman', cfg(), 2, 320).perPlayer, 45);
+  assert.equal(tableMath('winston', cfg(), 2, 320).need, 90);
+  assert.equal(tableMath('winston', cfg(), 3, 320).ok, false, 'winston is for two');
+  assert.equal(tableMath('winchester', cfg(), 4, 320).need, 180);
+  assert.equal(tableMath('grid', cfg(), 2, 100).ok, false);
+  assert.match(tableMath('grid', cfg(), 2, 100).why ?? '', /needs 162/);
+});
+
+test('§2 grid', () => {
+  const s = startTurns('grid', cfg(), two, cube(320), 1, 0);
+  const firstSeat = s.seats[0]!.name;
+  assert.equal(s.cells.length, 9);
+  const top = s.cells.slice(0, 3);
+  ok(act(s, 0, { kind: 'line', line: 'r0' }, 1));
+  assert.deepEqual(s.seats[0]!.picks, top);
+  assert.equal(act(s, 0, { kind: 'line', line: 'r1' }, 1).ok, false, 'not your turn');
+  assert.deepEqual(turnView(s, 1).lines, ['r1', 'r2', 'c0', 'c1', 'c2'], 'the taken row is gone');
+  const left = [s.cells[3], s.cells[6]];
+  ok(act(s, 1, { kind: 'line', line: 'c0' }, 2));
+  assert.deepEqual(s.seats[1]!.picks, left, 'a column across the taken row has two cards');
+  assert.equal(s.round, 1, 'the rest is discarded and the next grid laid out');
+  assert.equal(s.cells.filter(Boolean).length, 9);
+  assert.equal(s.turn, 1, 'the other player opens the next grid');
+  assert.match(s.log.join('\n'), new RegExp(`${firstSeat} took the top row \\(3 cards\\)`));
+  while (!s.done) ok(act(s, s.turn, autoAction(s, first), 3));
+  for (const x of s.seats) assert.ok(x.picks.length >= 45, `${x.name}: at least 45`);
+  assert.equal(new Set(all(s)).size, all(s).length, 'no card twice');
+
+  const t = startTurns('grid', cfg(), three, cube(320), 2, 0);
+  const r0 = t.cells.slice(0, 3);
+  ok(act(t, 0, { kind: 'line', line: 'r0' }, 1));
+  assert.ok(t.cells.slice(0, 3).every(c => c && !r0.includes(c)), 'three players: the first line is refilled');
+  ok(act(t, 1, { kind: 'line', line: 'r0' }, 1));
+  assert.equal(gridLines(t).length, 5, 'the second line is not');
+  ok(act(t, 2, { kind: 'line', line: 'c1' }, 1));
+  assert.equal(t.round, 1);
+  assert.equal(t.turn, 1, 'the second seat opens grid 2');
+});
+
+test('§3 winchester', () => {
+  const s = startTurns('winchester', cfg({ perPlayer: 30, piles: 4 }), two, cube(320), 3, 0);
+  assert.equal(s.piles.length, 4);
+  assert.ok(s.piles.every(p => p.length === 1));
+  ok(act(s, 0, { kind: 'pile', pile: 2 }, 1));
+  assert.deepEqual(s.piles.map(p => p.length), [2, 2, 1, 2], 'a card onto every pile, the taken one starts again');
+  assert.equal(act(s, 1, { kind: 'pile', pile: 9 }, 1).ok, false);
+  const v = turnView(s, 1);
+  assert.deepEqual(v.piles!.map(p => p.cards!.length), [2, 2, 1, 2], 'face up');
+  assert.equal(v.seats.find(x => !x.me)!.open!.length, 1, "the other's picks are in the open");
+  while (!s.done) ok(act(s, s.turn, autoAction(s, first), 2));
+  assert.equal(all(s).length, 60, 'every card drafted');
+});
+
+test('§4 winston', () => {
+  const s = startTurns('winston', cfg({ perPlayer: 30 }), two, cube(320), 4, 0);
+  assert.deepEqual(s.piles.map(p => p.length), [1, 1, 1]);
+  assert.equal(turnView(s, 1).piles![0]!.cards, null, 'the other player sees no pile');
+  assert.equal(turnView(s, 0).piles![0]!.cards!.length, 1, 'I see the pile I look at');
+  assert.equal(turnView(s, 0).piles![1]!.cards, null, 'and only that one');
+  ok(act(s, 0, { kind: 'pass' }, 1));
+  assert.deepEqual(s.piles.map(p => p.length), [2, 1, 1], 'a card added to the passed pile');
+  assert.equal(s.look, 1);
+  assert.equal(s.turn, 0, 'still my turn');
+  ok(act(s, 0, { kind: 'take' }, 1));
+  assert.equal(s.seats[0]!.picks.length, 1);
+  assert.deepEqual(s.piles.map(p => p.length), [2, 1, 1], 'the taken pile is refilled with one');
+  assert.equal(s.turn, 1);
+  assert.equal(s.look, 0, 'the next player starts at the first pile');
+  ok(act(s, 1, { kind: 'pass' }, 2));
+  ok(act(s, 1, { kind: 'pass' }, 2));
+  const stack = s.stack.length;
+  ok(act(s, 1, { kind: 'pass' }, 2));
+  assert.equal(s.seats[1]!.picks.length, 1, 'every pile passed: the top card of the stack');
+  assert.equal(s.stack.length, stack - 2, 'one onto the last pile, one taken');
+  while (!s.done) ok(act(s, s.turn, { kind: s.piles[s.look]!.length > 2 || !s.stack.length ? 'take' : 'pass' }, 3));
+  assert.equal(all(s).length, 60, 'every card drafted');
+});
+
+test('§5 housman', () => {
+  const s = startTurns('housman', cfg(), two, cube(320), 5, 0);
+  assert.equal(s.seats[0]!.hand.length, 5);
+  assert.equal(s.faceUp.length, 9);
+  const v1 = turnView(s, 1);
+  assert.equal(JSON.stringify(v1).includes(s.seats[0]!.hand[0]!), false, "the other's hand is hidden");
+  const give = s.seats[0]!.hand[0]!, take = s.faceUp[4]!;
+  ok(act(s, 0, { kind: 'swap', give, take }, 1));
+  assert.equal(s.seats[0]!.hand[0], take);
+  assert.equal(s.faceUp[4], give, 'the card put down lies where the taken one was');
+  assert.equal(turnView(s, 0).myExchanges, 2);
+  assert.equal(act(s, 1, { kind: 'swap', give: 'nope', take: give }, 1).ok, false);
+  ok(act(s, 1, { kind: 'swap', give: s.seats[1]!.hand[0]!, take: give }, 1));
+  for (let k = 0; k < 4; k++) ok(act(s, s.turn, autoAction(s, first), 2));
+  assert.equal(s.round, 1, 'six exchanges end the round');
+  assert.equal(s.seats[0]!.picks.length, 5, 'the hand goes to the pool');
+  assert.equal(s.turn, 1, 'the other player starts round 2');
+  while (!s.done) ok(act(s, s.turn, autoAction(s, first), 3));
+  for (const x of s.seats) assert.equal(x.picks.length, 45);
+});
+
+test('§6 the clock plays an overdue turn at its due time', () => {
+  const s = startTurns('grid', cfg({ turnSec: 30 }), two, cube(320), 6, 1000);
+  assert.equal(turnView(s, 0).deadline, 31_000);
+  assert.equal(advanceTurns(s, 30_999, x => autoAction(x, first)), false);
+  assert.equal(advanceTurns(s, 61_000, x => autoAction(x, first)), true);
+  assert.equal(s.round, 1, 'both turns ran out: 31 s and 61 s');
+  assert.equal(s.since, 61_000);
+  const off = startTurns('grid', cfg({ turnSec: 0 }), two, cube(320), 6, 0);
+  assert.equal(turnView(off, 0).deadline, null, 'no clock');
+});
+
+test('§7 a grid event, lobby to building', () => {
+  const [host, bea, cal] = X.people(3);
+  const code = ok(C.createCube(host!, { name: 'Grid night', format: 'grid', table: { grids: 12 } }, clock.T)).code;
+  let e = ev(code);
+  assert.equal(e.config.maxPlayers, 3, 'grid seats three at most');
+  assert.equal(e.config.fillBots, false, 'no bots');
+  assert.equal(e.config.tournament, 'roundrobin');
+  assert.equal(C.createCube(host!, { format: 'winston', maxPlayers: 3 }, clock.T).ok, false, 'winston is for two');
+  ok(C.joinCube(e, bea!, clock.T));
+  const v = C.viewFor(e, host!.id, clock.T);
+  assert.equal(v.tableMath![0]!.seats, 2);
+  assert.equal(v.tableMath![0]!.ok, true);
+  ok(C.startCube(e, host!, clock.T));
+  e = ev(code);
+  assert.equal(e.phase, 'drafting');
+  assert.equal(C.joinCube(e, cal!, clock.T).ok, false, 'started');
+  for (let guard = 0; ev(code).phase === 'drafting'; guard++) {
+    assert.ok(guard < 100);
+    const t = ev(code).turn!;
+    const who = t.seats[t.turn]!.user;
+    const tv = C.viewFor(ev(code), who, clock.T).turn!;
+    assert.ok(tv.myTurn);
+    assert.equal(C.turnMove(ev(code), t.seats.find(x => x.user !== who)!.user, { kind: 'line', line: 'r0' }, clock.T).ok, false, 'not their turn');
+    ok(C.turnMove(ev(code), who, { kind: 'line', line: tv.lines![0] }, clock.T));
+  }
+  e = ev(code);
+  assert.equal(e.phase, 'building');
+  for (const p of e.players) assert.ok(p.pool!.length >= 30, `${p.name}: a pool to build from`);
+  X.buildAll(code);
+  assert.equal(ev(code).phase, 'playing');
+  assert.equal(ev(code).pairings.length, 1, 'two players: one match');
+});
+
+test('§7b a player who leaves mid-draft has their turns played', () => {
+  const [host, bea] = X.people(2, 'Lv');
+  const code = ok(C.createCube(host!, { format: 'winchester', table: { perPlayer: 30, turnSec: 0 } }, clock.T)).code;
+  ok(C.joinCube(ev(code), bea!, clock.T));
+  ok(C.startCube(ev(code), host!, clock.T));
+  ok(C.leaveCube(ev(code), bea!, clock.T));
+  for (let guard = 0; ev(code).phase === 'drafting'; guard++) {
+    assert.ok(guard < 200);
+    const t = ev(code).turn!;
+    assert.equal(t.seats[t.turn]!.user, host!.id, 'it is always my turn: the other turns are played at once');
+    const i = t.piles.findIndex(p => p.length);
+    ok(C.turnMove(ev(code), host!.id, { kind: 'pile', pile: i }, clock.T));
+  }
+  assert.equal(ev(code).phase, 'building');
+});

@@ -52,6 +52,7 @@ export type ClientMsg =
   | { t: 'cube'; op: 'sub'; code: string; token: string | null }
   | { t: 'cube'; op: 'unsub' }
   | { t: 'cube'; op: 'reserve' | 'pick'; card: string }
+  | { t: 'cube'; op: 'act'; action: unknown }
   /** a shared deck table (server/api-collab.ts, docs/26). `seq` counts this
    * socket's own moves; every view answers with the last one it has handled */
   | { t: 'collab'; op: 'sub'; code: string; token: string | null }
