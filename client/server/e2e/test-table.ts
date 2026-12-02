@@ -22,9 +22,17 @@ class Client {
   msgs: Msg[] = [];
   errors: string[] = [];
   leaks: string[] = [];
-  constructor(port: number) {
+  /** the table's pushes this seat has read: one per move that landed anywhere */
+  pushes = 0;
+  private inbox: Promise<void> = Promise.resolve();
+  /** each seat reads its messages in order but after its own delay, as two browsers on two
+   *  networks would, so the loop below cannot lean on one seat hearing a move first */
+  constructor(port: number, lagMs: number) {
     this.ws = new WebSocket(`ws://localhost:${port}`);
-    this.ws.addEventListener('message', ev => this.onMsg(JSON.parse(String((ev as MessageEvent).data)) as Msg));
+    this.ws.addEventListener('message', ev => {
+      const m = JSON.parse(String((ev as MessageEvent).data)) as Msg;
+      this.inbox = this.inbox.then(() => sleep(Math.floor(jitter() * lagMs))).then(() => this.onMsg(m));
+    });
   }
   open(): Promise<void> {
     if (this.ws.readyState === WebSocket.OPEN) return Promise.resolve();
@@ -36,6 +44,7 @@ class Client {
     if (m.seat !== undefined) this.seat = m.seat;
     if (m.legal) this.legal = m.legal;
     if (m.view) {
+      this.pushes++;
       this.view = m.view;
       const me = this.seat!;
       for (const p of m.view.players) {
@@ -59,6 +68,8 @@ async function until(cond: () => boolean, ms = 10_000): Promise<boolean> {
 
 let rng = 12345;
 const rand = (): number => { rng = (rng * 1664525 + 1013904223) >>> 0; return rng / 0x100000000; };
+let lag = 777;
+const jitter = (): number => { lag = (lag * 1664525 + 1013904223) >>> 0; return lag / 0x100000000; };
 
 /** a human's move: anything legal but conceding, a little biased to move on */
 function choose(legal: Action[]): Action | null {
@@ -77,7 +88,7 @@ async function main(): Promise<void> {
     const reg = await (await fetch(base + '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: 'Ana', password: 'a good password' }) })).json() as { ok?: boolean; token?: string };
     ok(reg.ok && reg.token, 'Ana has an account');
-    const a = new Client(srv.port), b = new Client(srv.port);
+    const a = new Client(srv.port, 3), b = new Client(srv.port, 12);
     await a.open(); await b.open();
     a.send({ t: 'join', room: '', seat: null, name: 'Ana', token: reg.token, on: false, mode: 'shared', table: { size: 4, bots: 2 } });
     ok(await until(() => a.msgs.some(m => m.t === 'joined' && m.waiting?.table)), 'the creator sits at a waiting table');
@@ -96,11 +107,13 @@ async function main(): Promise<void> {
         if (c.view?.phase === 'gameover' || c.view?.players[c.seat!]?.out) continue;
         const act = choose(c.legal);
         if (!act) continue;
-        const before = c.msgs.length;
+        // a move is answered by a refusal to its sender or by one push to every seat (table.ts
+        // pushAll); the next move waits for both humans' pushes, so neither picks off a stale board
+        const pushed = [a.pushes, b.pushes], refused = c.errors.length;
         c.send({ t: 'action', action: act });
         moved = true;
         moves++;
-        await until(() => c.msgs.length > before, 3000);
+        await until(() => c.errors.length > refused || (a.pushes > pushed[0]! && b.pushes > pushed[1]!), 10_000);
       }
       if (!moved) await sleep(20);
     }
@@ -109,8 +122,8 @@ async function main(): Promise<void> {
     ok(placed.length === 4, 'every seat has a placing');
     ok(a.view.players.some((p: any) => p.place === 1), 'someone won');
     ok(a.leaks.length === 0 && b.leaks.length === 0, `no hidden information reached the wrong seat (${[...a.leaks, ...b.leaks].slice(0, 3).join('; ')})`);
-    const illegal = [...a.errors, ...b.errors].filter(e => !/not your|do not have priority|already/.test(e));
-    ok(illegal.length === 0, `no legal move was refused (${illegal.slice(0, 3).join('; ')})`);
+    const refused = [...a.errors, ...b.errors];
+    ok(refused.length === 0, `no legal move was refused (${refused.slice(0, 3).join('; ')})`);
     const me = await (await fetch(base + '/api/me', { headers: { authorization: `Bearer ${reg.token}` } })).json() as
       { me?: { tables?: { games: number; recent: { place: number | null; size: number }[] }; history?: unknown[] } };
     ok(me.me?.tables?.games === 1, `the finished table is a game played on Ana's account (${me.me?.tables?.games})`);
