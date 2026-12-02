@@ -69,12 +69,14 @@ import {
 export interface CubeActs {
   reserve(card: string): void;
   pick(card: string): void;
-  /** a turn draft's move (docs/25 §15) */
+  /** a turn draft's move (docs/27 §17) */
   act?(action: TurnAction): void;
   /** the table's layout changed: keep it (ui/cube.ts debounces the send) */
   arrange?(a: CubeArrange): void;
   /** Back ("Event"): the table has closed itself; show the event page */
   back?(): void;
+  /** Back's label (a room's draft: "Room") */
+  backLabel?: string;
 }
 
 // ── the pure part (test 1344) ─────────────────────────────────────────
@@ -263,7 +265,7 @@ function draftHost(code: string): tt.TableHost {
     key: hostKey(code),
     inUrl: false,
     title: () => cur?.view.config.name ?? '',
-    backLabel: 'Event',
+    backLabel: cur?.acts.backLabel ?? 'Event',
     cards: () => L().piles.flatMap(p => p.cards),
     side: () => L().side,
     sideMax: SIDEBOARD_MAX,

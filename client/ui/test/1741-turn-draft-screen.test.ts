@@ -1,22 +1,25 @@
-/* docs/25 §15 — THE TURN DRAFTS' SCREEN AND FORM, DOM-free.
+/* docs/27 §17 — A ROOM'S FORMAT: THE PICK SCREEN, THE ROOM PAGE AND THE HOME PAGE, DOM-free.
  *
- * §1 the page's numbers are the server's: pages/cube.ts tableMath and its defaults agree with
- *    server/cube-turns.ts on every format, player count and setting tried
- * §2 a tap: a line or a pile is chosen, the same one again is the move; Housman's two cards then Swap;
+ * §1 a tap: a line or a pile is chosen, the same one again is the move; Housman's two cards then Swap;
  *    Winston's Take and Pass; nothing when it is not my turn, or the line is not legal
- * §3 the band: each format's layout, the moves in the bar, hidden cards never drawn, the title
- * §4 the form: a turn format seats its own players, plays a round robin, and has its own rows;
- *    back to Draft is a full table again
+ * §2 the band: each format's layout, the moves in the bar, hidden cards never drawn, the title; the
+ *    whole screen is the builder's with the layout in the band
+ * §3 the room page: the host's Format row and the format's numbers; a guest's chips; a pool format
+ *    chooses the cube's elements (no deck); after the start, the stage page and its way back
+ * §4 the view the pick screen and the builder draw from, made from the room's
+ * §5 the home page: each tab's Format row, an extra row over the rows it had; a pool format's Create
+ *    room says which format it is
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DECK_LIST } from '../../engine/src/cards/registry.ts';
-import type { TableConfig, TableFormat, TurnDraftView } from '../../server/cube-types.ts';
-import * as S from '../../server/cube-turns.ts';
-import * as P from '../pages/cube.ts';
+import type { TurnDraftView } from '../../server/cube-types.ts';
 import { NO_CHOICE, turnBandHtml, turnDraftHtml, turnTitleHtml, type TurnPageView } from '../pages/turndraft.ts';
-import { draftTable } from './cubedraft-fixture.ts';
+import { roomHtml, type RoomView, type RoomWire } from '../pages/room.ts';
+import { homeHtml, type HomeView } from '../pages/home.ts';
 import { turnKey, turnTap } from '../cubedraft.ts';
+import { roomCubeView } from '../roomdraft.ts';
+import { draftTable } from './cubedraft-fixture.ts';
 
 const C = (from: number, n: number): string[] => DECK_LIST.slice(from, from + n);
 const seats = (mine: boolean): TurnDraftView['seats'] => [
@@ -30,28 +33,7 @@ const page = (t: TurnDraftView, over: Partial<TurnPageView> = {}): TurnPageView 
   event: 'E', t, choice: NO_CHOICE, sent: false, msLeft: null, split: 0.6, pw: 100, openPicks: null, ...over,
 });
 
-test('§1 the page and the server count the same', () => {
-  assert.deepEqual(P.TABLE_DEFAULTS, S.TABLE_DEFAULTS);
-  assert.deepEqual(P.TABLE_LIMITS, S.TABLE_LIMITS);
-  assert.deepEqual(P.TABLE_PLAYERS, S.TABLE_PLAYERS);
-  assert.deepEqual(P.TABLE_FORMATS, S.TABLE_FORMATS);
-  const tries: Partial<TableConfig>[] = [{}, { grids: 12 }, { perPlayer: 30, piles: 6 }, { rounds: 6, hand: 3, faceUp: 12 }, { grids: 30, perPlayer: 75 }];
-  let n = 0;
-  for (const f of S.TABLE_FORMATS as TableFormat[]) {
-    for (const over of tries) {
-      for (const seatsN of [1, 2, 3, 4, 5]) {
-        for (const have of [90, 171, 320, 640]) {
-          const c = { ...S.TABLE_DEFAULTS, ...over };
-          assert.deepEqual(P.tableMath(f, c, seatsN, have), S.tableMath(f, c, seatsN, have), `${f} ${JSON.stringify(over)} ${seatsN} ${have}`);
-          n++;
-        }
-      }
-    }
-  }
-  assert.equal(n, 400);
-});
-
-test('§2 a tap chooses, the same tap again moves', () => {
+test('§1 a tap chooses, the same tap again moves', () => {
   const t = grid();
   let r = turnTap(t, NO_CHOICE, 'cd-t-line', 'r1');
   assert.deepEqual(r, { choice: { ...NO_CHOICE, line: 'r1' }, move: null });
@@ -79,7 +61,7 @@ test('§2 a tap chooses, the same tap again moves', () => {
   assert.notEqual(turnKey(grid()), turnKey(grid({ log: ['Ann took the top row (3 cards)'] })), 'a move changes the layout\'s key');
 });
 
-test('§3 the band', () => {
+test('§2 the band', () => {
   const g = turnBandHtml(page(grid({ cells: C(40, 9).map((x, i) => (i < 3 ? null : x)), lines: ['r1', 'r2', 'c0', 'c1', 'c2'] }), { choice: { ...NO_CHOICE, line: 'r1' } }));
   assert.equal((g.match(/class="tdcell tdempty"/g) ?? []).length, 3);
   const btnOf = (line: string): string => new RegExp(`<button[^>]*data-line="${line}"[^>]*>`).exec(g)?.[0] ?? '';
@@ -93,11 +75,9 @@ test('§3 the band', () => {
   assert.doesNotMatch(theirs, /cd-t-confirm/, 'no move while Ann chooses');
   assert.match(theirs, /Ann is choosing/);
 
-  const secret = 'Hidden Card Name';
   const ws = turnBandHtml(page({ ...grid(), format: 'winston', myTurn: false, seats: seats(false), look: 0,
     piles: [{ count: 2, cards: null }, { count: 1, cards: null }, { count: 1, cards: null }] }));
   assert.doesNotMatch(ws, /data-card=/, 'face down: no card is drawn');
-  assert.doesNotMatch(ws, new RegExp(secret));
   const mine = turnBandHtml(page({ ...grid(), format: 'winston', look: 2,
     piles: [{ count: 2, cards: null }, { count: 1, cards: null }, { count: 2, cards: C(0, 2) }], stack: 10 }));
   assert.equal((mine.match(/data-card=/g) ?? []).length, 2, 'the pile I look at');
@@ -112,32 +92,100 @@ test('§3 the band', () => {
   assert.match(turnTitleHtml({ t: grid({ round: 4 }) }), /Grid<\/span><small class="cddir">Grid 4 of 18/);
   assert.match(turnTitleHtml({ t: { ...grid(), format: 'winston', stack: 54 } }), /54 in the stack/);
   const whole = turnDraftHtml(page(grid(), { msLeft: 42_000 }), draftTable(C(0, 3), [], []));
-  assert.match(whole, /class="[^"]*cdpage[^"]*"/, 'the pick screen\'s page');
   assert.match(whole, /<span class="cdclock" role="timer"[^>]*>0:42<\/span>/, 'the clock in the toolbar');
   assert.match(whole, /<section class="ttpool cdpack tdboard tdboard--grid tdmine"/, 'the layout in the band');
 });
 
-test('§4 the form', () => {
-  const f = P.defaultForm('Ann', 0, 'grid');
-  assert.equal(f.format, 'grid');
-  assert.equal(f.name, "Ann's Grid");
-  assert.deepEqual([f.minPlayers, f.maxPlayers, f.tournament], [2, 3, 'roundrobin']);
-  const c = P.formConfig(f);
-  assert.deepEqual(c.table, S.TABLE_DEFAULTS);
-  P.setFormat(f, 'winston');
-  assert.deepEqual([f.minPlayers, f.maxPlayers], [2, 2]);
-  P.setFormat(f, 'draft');
-  assert.deepEqual([f.minPlayers, f.maxPlayers, f.tournament], [2, 8, 'swiss'], 'back to a full table');
-  const g = P.defaultForm('Ann', 0, 'housman');
-  const m = P.formMathOf(g);
-  assert.equal(m.tableFull!.need, 261, 'four players');
-  assert.equal(m.tableLeast!.need, 171, 'two');
-  assert.equal(P.formProblem(g, m.pool, m.tableFull!.ok), '');
-  const html = P.cubeHtml(P.cubeView({
-    code: null, event: null, list: [], listMissed: false, loading: false, signedIn: true, skew: 0, tab: 'standings',
-    sheet: { kind: 'new' }, form: g, msg: '', msgTone: 'note', busy: false, arming: null, swapPick: null, banner: null, online: true,
-  }));
-  for (const label of ['Rounds', 'Hand', 'Face up', 'Exchanges', 'Turn clock']) assert.match(html, new RegExp(`ui-setting-row__label">${label}<`), label);
-  assert.doesNotMatch(html, /data-k="tournament"|cube-f-bots|data-k="packs"/, 'no tournament choice, no bots, no packs');
-  assert.match(html, /4 players · 261 of the 320 cards · at least 45 each/);
+const P = (name: string, o: Partial<RoomWire['players'][number]> = {}): RoomWire['players'][number] =>
+  ({ name, fav: null, ready: false, you: false, host: false, signedIn: false, done: false, ...o });
+const wire = (over: Partial<RoomWire> = {}, settings: Partial<RoomWire['settings']> = {}): RoomWire => ({
+  pregame: true, code: 'QXRT', custom: false, capacity: 3, elements: 5, host: true, blocked: null,
+  settings: { mode: 'draft', rules: 'casual', clock: null, method: 'pick', bestOf: 1, hostEls: [], format: 'grid', buildMin: 10, ...settings },
+  players: [P('Ana', { you: true, host: true }), P('Bo')],
+  mine: { choice: {}, deckId: null, deckName: null }, named: false, stage: 'lobby',
+  ...over,
+});
+const view = (w: RoomWire): RoomView => ({
+  room: w, chrome: { signedIn: false, alerts: 0 }, friendsHtml: '', signedIn: false, inviteOpen: false,
+  menuFor: null, decks: null, deckKey: null, error: '',
+});
+const rowLabels = (h: string): string[] => [...h.matchAll(/<span class="rmlabel">([^<]+)<\/span>/g)].map(m => m[1]!);
+
+test('§3 the room page', () => {
+  const host = roomHtml(view(wire()));
+  assert.deepEqual(rowLabels(host), ['Game', 'Format', 'Grids', 'Turn clock', 'Build time', 'Rules', 'Clock', 'Elements']);
+  assert.match(host, /data-key="format" data-value="grid"|data-value="grid"[^>]*data-key="format"/);
+  for (const f of ['live', 'winston', 'winchester', 'housman']) assert.match(host, new RegExp(`data-value="${f}"`), f);
+  assert.doesNotMatch(host, /data-value="sealed"/, 'Sealed is a Constructed format');
+  assert.doesNotMatch(host, /Best of/, 'a drafted deck plays one game');
+  assert.match(host, /data-btn="room-el"/, 'the cube\'s elements are chosen');
+  assert.doesNotMatch(host, /data-btn="room-deck"/, 'no deck is brought');
+  assert.match(host, /2 players · Grid/);
+  assert.match(host, /<button[^>]*title="Two or three players draft a five-element cube[^"]*"[^>]*data-value="grid"|data-value="grid"[^>]*title="Two or three/, 'what a format is, on hover');
+  assert.doesNotMatch(host, /rmnote2/, 'and no note under the settings');
+
+  const sealed = roomHtml(view(wire({}, { mode: 'constructed', format: 'sealed', sealedCards: 60 })));
+  assert.deepEqual(rowLabels(sealed), ['Game', 'Format', 'Pool size', 'Build time', 'Rules', 'Clock', 'Elements']);
+  const prebuilt = roomHtml(view(wire({}, { mode: 'constructed', format: 'prebuilt' })));
+  assert.deepEqual(rowLabels(prebuilt), ['Game', 'Format', 'Rules', 'Clock', 'Best of'], 'Prebuilt is the constructed room it was');
+
+  const guest = roomHtml(view(wire({ host: false, players: [P('Ana', { host: true }), P('Bo', { you: true })] },
+    { format: 'winchester', table: { grids: 18, perPlayer: 45, piles: 4, rounds: 9, hand: 5, faceUp: 9, exchanges: 3, turnSec: 60 } })));
+  const chips = [...guest.matchAll(/<span class="rmchip">([^<]+)<\/span>/g)].map(m => m[1]);
+  assert.deepEqual(chips.slice(0, 6), ['Draft', 'Winchester', '45 cards each', '4 piles', '1m turns', '10m to build']);
+
+  const drafting = roomHtml(view(wire({ stage: 'drafting', players: [P('Ana', { you: true, host: true }), P('Bo')] })));
+  assert.match(drafting, /The draft is on/);
+  assert.match(drafting, /data-btn="room-stage-show"[^>]*>Back to the draft</);
+  assert.doesNotMatch(drafting, /data-btn="tstart"|data-btn="room-set"/, 'nothing to set once it started');
+  const building = roomHtml(view(wire({ stage: 'building', players: [P('Ana', { you: true, host: true, done: true }), P('Bo')] })));
+  assert.match(building, />Back to your deck</);
+  assert.match(building, /You<span class="rmdim">deck in<\/span>[^]*Bo<span class="rmdim">building<\/span>/);
+});
+
+test('§4 the view the pick screen and the builder draw from', () => {
+  const t = grid();
+  const v = roomCubeView(wire({ stage: 'drafting', turn: t, now: 5 }));
+  assert.equal(v.turn, t);
+  assert.equal(v.phase, 'drafting');
+  assert.equal(v.config.name, 'Room QXRT');
+  const b = roomCubeView(wire({ stage: 'building', pool: C(0, 45), built: C(0, 30) }, { mode: 'constructed', format: 'sealed' }));
+  assert.equal(b.phase, 'building');
+  assert.equal(b.config.format, 'sealed');
+  assert.equal(b.myPool!.length, 45);
+  assert.deepEqual(b.myDeck, { main: C(0, 30), side: [] });
+});
+
+const ART = { src: 'a.jpg', card: 'A', focusY: 30 };
+const home = (over: Partial<HomeView> = {}, draft: Partial<HomeView['draft']> = {}): HomeView => ({
+  account: { resolving: false, me: null }, nameBox: '', signedIn: false, mode: 'draft', format: 'casual', sheet: null,
+  draft: { k: 3, els: [], fixedOpen: false, setCount: 35, fixedError: undefined, customError: undefined, custom: false,
+    rules: { active: null, rules: { v: 1, simpleOnly: false, query: '', bans: [], preset: null } as never, summary: [], values: [], beginner: false,
+      advancedOpen: false, banDraft: '', deckCount: 528, simpleCount: 300, suggestions: '', queryNote: '', pool: '' }, ...draft },
+  clock: { mode: 'draft', auto: true, now: 60 * 60_000, byModeMin: 60 }, error: '',
+  deckPicker: { current: null, signedIn: false, mine: [], defaults: null, msg: '' }, hasDeck: false,
+  competitive: { signedIn: false, decks: null, bestOf: 1, pick: null }, singleCard: null,
+  leagueLive: true, challengeLive: true, badges: { alerts: 0, join: 0, updates: 0 },
+  slots: { league: '', challenge: '', queue: '', invites: '', yourMatches: '', leagueMatches: '', scpicker: '', info: '', updates: '' },
+  art: { backdrop: ART, draft: ART, constructed: ART, league: ART, challenge: ART, queue: ART },
+  ...over,
+});
+const labels = (h: string): string[] => [...h.matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(m => m[1]!);
+
+test('§5 the home page: Format is one more row', () => {
+  const live = homeHtml(home());
+  assert.deepEqual(labels(live), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes'], 'every row the Draft tab had, and Format');
+  assert.match(live, /class="ui-segmented__option on" data-btn="home-dformat"[^>]*data-v="live">Live Draft</);
+  assert.match(live, /data-btn="home-cube"/, 'Cube draft is where it was');
+  const grid = homeHtml(home({}, { format: 'grid' }));
+  assert.deepEqual(labels(grid), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes']);
+  assert.match(grid, /<button[^>]*data-btn="newgame"[^>]*data-format="grid"[^>]*>Create room</, 'a room, made the usual way');
+  assert.match(grid, /title="[^"]*take a row or a column of a 3×3 grid[^"]*"/, 'what the format is, on hover');
+  assert.doesNotMatch(grid, /ui-setting-row__hint[^>]*>[^<]*3×3/, 'and not as a line under the row');
+  const cons = homeHtml(home({ mode: 'constructed' }));
+  assert.deepEqual(labels(cons), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
+  const sealed = homeHtml(home({ mode: 'constructed', consFormat: 'sealed' }));
+  assert.deepEqual(labels(sealed), ['Format', 'Rules', 'Clock'], 'no deck to bring, and one game');
+  assert.match(sealed, /<button[^>]*data-btn="newgame"[^>]*data-format="sealed"[^>]*>Create room</);
+  assert.doesNotMatch(sealed, /homeplaysub/);
 });

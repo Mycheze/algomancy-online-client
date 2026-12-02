@@ -39,11 +39,8 @@ import { checkMatchDeck } from '../engine/src/matchdeck.ts';
 import { draftDeckList } from '../engine/src/cards/registry.ts';
 import { importDeckText } from './decks.ts';
 import { MIN_PICKS, advance, draftView, packMath, pick, reserve, seatOf, startDraft } from './cube-draft.ts';
-import { autoBuild, botPick, scorePack, type WinRates } from './cube-bot.ts';
+import { autoBuild, botPick, type WinRates } from './cube-bot.ts';
 import { SEALED_DEFAULT, SEALED_MAX, SEALED_MIN, dealSealed, sealedCube, sealedMath } from './cube-sealed.ts';
-import {
-  TABLE_DEFAULTS, TABLE_LIMITS, TABLE_PLAYERS, act, advanceTurns, autoAction, isTableFormat, startTurns, tableMath, turnSeatOf, turnView,
-} from './cube-turns.ts';
 import { pairExhibition, pairSwiss, roundDone, roundRobin, scoreLine, standings, swapPlayers } from './cube-tourney.ts';
 import { addNote, allCubes, getCube, saveCube } from './cube-store.ts';
 import { matchRules, registerSeat, reserveMatchId, startMatch, voidMatch } from './match.ts';
@@ -51,7 +48,7 @@ import { getMatch, matchOpen, matchScore, saveMatch, type Match } from './match-
 import { MATCH_CLOCK_MS, closeMatchRoom, createRoom, getRoom } from './rooms.ts';
 import type {
   CubeConfig, CubeEvent, CubeMatchView, CubeMine, CubePlayer, CubeSource, CubeView, Pairing,
-  PairingOutcome, SealedConfig, TableConfig, TableFormat, Tournament, TurnAction, TurnState,
+  PairingOutcome, SealedConfig, Tournament,
 } from './cube-types.ts';
 
 /* ── HOOKS ─────────────────────────────────────────────────────────────── */
@@ -141,10 +138,6 @@ const TOURNAMENTS: Tournament[] = ['swiss', 'roundrobin', 'exhibition'];
 /** a sealed event: pools are dealt at the start, and there is no draft */
 export const isSealed = (c: CubeConfig): boolean => c.format === 'sealed';
 const sealedOf = (c: CubeConfig): SealedConfig => c.sealed ?? { cards: SEALED_DEFAULT, copies: 1, same: false };
-/** a turn draft (docs/25 §15): Winston, Winchester, Housman or Grid */
-export const tableFormatOf = (c: CubeConfig): TableFormat | null => (isTableFormat(c.format) ? c.format : null);
-const tableOf = (c: CubeConfig): TableConfig => ({ ...TABLE_DEFAULTS, ...c.table });
-const FORMAT_NAMES: Record<TableFormat, string> = { winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid' };
 
 type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -220,24 +213,17 @@ export function parseConfig(raw: unknown, hostName: string, now: number, prev?: 
     pool = prev.pool;
   }
 
-  const fv = pickRaw('format');
-  const format = fv === undefined || fv === 'draft' ? 'draft' : fv === 'sealed' || isTableFormat(fv) ? fv : null;
-  if (!format) return { error: 'unknown format' };
-  const turnFormat = isTableFormat(format) ? format : null;
-  // a turn draft seats its own few players (docs/25 §15)
-  const [pLo, pHi] = turnFormat ? TABLE_PLAYERS[turnFormat] : CUBE_LIMITS.players;
-  const maxPlayers = intIn(pickRaw('maxPlayers') ?? (turnFormat ? pHi : undefined), pLo, pHi, turnFormat ? pHi : 8,
-    turnFormat ? `${FORMAT_NAMES[turnFormat]}: players` : 'Max players');
+  const [pLo, pHi] = CUBE_LIMITS.players;
+  const maxPlayers = intIn(pickRaw('maxPlayers'), pLo, pHi, 8, 'Max players');
   if (typeof maxPlayers === 'string') return { error: maxPlayers };
-  const minPlayers = intIn(pickRaw('minPlayers'), pLo, maxPlayers, Math.max(pLo, Math.min(2, maxPlayers)), 'Min players');
+  const minPlayers = intIn(pickRaw('minPlayers'), pLo, maxPlayers, Math.min(2, maxPlayers), 'Min players');
   if (typeof minPlayers === 'string') return { error: minPlayers };
   const packs = intOrNull(pickRaw('packs'), CUBE_LIMITS.packs[0], CUBE_LIMITS.packs[1], 'Packs');
   if (typeof packs === 'string') return { error: packs };
   const packSize = intOrNull(pickRaw('packSize'), CUBE_LIMITS.packSize[0], CUBE_LIMITS.packSize[1], 'Pack size');
   if (typeof packSize === 'string') return { error: packSize };
   const fb = pickRaw('fillBots');
-  // bots only pod-draft
-  const fillBots = format === 'draft' && (fb === undefined ? true : fb !== false);
+  const fillBots = fb === undefined ? true : fb !== false;
   let startAt: number | null = null;
   const sa = pickRaw('startAt');
   if (sa !== undefined && sa !== null && sa !== '') {
@@ -247,15 +233,16 @@ export function parseConfig(raw: unknown, hostName: string, now: number, prev?: 
     startAt = Math.round(t);
   }
   const tv = pickRaw('tournament');
-  // a turn draft's few players play each other once
-  const tournament: Tournament = turnFormat ? 'roundrobin'
-    : tv === undefined ? 'swiss' : TOURNAMENTS.includes(tv as Tournament) ? tv as Tournament : ('' as Tournament);
+  const tournament: Tournament = tv === undefined ? 'swiss' : TOURNAMENTS.includes(tv as Tournament) ? tv as Tournament : ('' as Tournament);
   if (!tournament) return { error: 'unknown tournament' };
   const swissRounds = intIn(pickRaw('swissRounds'), CUBE_LIMITS.swissRounds[0], CUBE_LIMITS.swissRounds[1], 3, 'Rounds');
   if (typeof swissRounds === 'string') return { error: swissRounds };
   const rules = pickRaw('rules') === 'competitive' ? 'competitive' : 'casual';
   const bo = Number(pickRaw('bestOf') ?? 1);
   if (bo !== 1 && bo !== 3) return { error: 'best of 1 or 3' };
+  const fv = pickRaw('format');
+  const format = fv === undefined || fv === 'draft' ? 'draft' : fv === 'sealed' ? 'sealed' : null;
+  if (!format) return { error: 'unknown format' };
   const sRaw: Raw = isObj(o['sealed']) ? o['sealed'] : {};
   const sBase = base.sealed;
   const sPick = (k: keyof SealedConfig): unknown => (k in sRaw ? sRaw[k] : sBase?.[k]);
@@ -264,24 +251,11 @@ export function parseConfig(raw: unknown, hostName: string, now: number, prev?: 
   const cp = Number(sPick('copies') ?? 1);
   if (cp !== 1 && cp !== 2) return { error: 'copies of a card: 1 or 2' };
   const sealed: SealedConfig = { cards, copies: cp, same: sPick('same') === true };
-  const tRaw: Raw = isObj(o['table']) ? o['table'] : {};
-  const table = { ...TABLE_DEFAULTS };
-  for (const k of Object.keys(TABLE_DEFAULTS) as (keyof TableConfig)[]) {
-    const [lo, hi] = TABLE_LIMITS[k];
-    const x = intIn(k in tRaw ? tRaw[k] : base.table?.[k], lo, hi, TABLE_DEFAULTS[k], TABLE_WORDS[k]);
-    if (typeof x === 'string') return { error: x };
-    table[k] = x;
-  }
   return {
-    config: { name, source, packs, packSize, minPlayers, maxPlayers, fillBots, startAt, tournament, swissRounds, rules, bestOf: bo, format, sealed, table },
+    config: { name, source, packs, packSize, minPlayers, maxPlayers, fillBots, startAt, tournament, swissRounds, rules, bestOf: bo, format, sealed },
     pool,
   };
 }
-
-const TABLE_WORDS: Record<keyof TableConfig, string> = {
-  grids: 'Grids', perPlayer: 'Cards each', piles: 'Piles', rounds: 'Rounds', hand: 'Hand size', faceUp: 'Face-up cards',
-  exchanges: 'Exchanges', turnSec: 'Turn clock (seconds)',
-};
 
 /* ── LOOKUPS ───────────────────────────────────────────────────────────── */
 
@@ -376,13 +350,7 @@ function seatCounts(e: CubeEvent): [number, number] {
   if (e.draft) return [e.draft.seats.length, e.draft.seats.length];
   const humans = e.players.length;
   const full = Math.max(e.config.maxPlayers, humans);
-  return [e.config.fillBots && e.config.format !== 'sealed' && !tableFormatOf(e.config) ? full : humans, full];
-}
-
-/** a turn draft's dealing math for `seats` players */
-function tableMathOf(e: CubeEvent, seats: number): ReturnType<typeof tableMath> | null {
-  const f = tableFormatOf(e.config);
-  return f ? tableMath(f, tableOf(e.config), seats, e.pool.length) : null;
+  return [e.config.fillBots && !isSealed(e.config) ? full : humans, full];
 }
 
 /** the sealed dealing math for `seats` players */
@@ -392,25 +360,7 @@ function sealedMathOf(e: CubeEvent, seats: number): ReturnType<typeof sealedMath
 }
 
 /** the lobby's Start: the draft, or the sealed pools */
-const beginEvent = (e: CubeEvent, now: number): Op =>
-  (isSealed(e.config) ? beginSealed(e, now) : tableFormatOf(e.config) ? beginTurns(e, now) : beginDraft(e, now));
-
-/** a turn draft: the people in the lobby take turns at one layout (docs/25 §15) */
-function beginTurns(e: CubeEvent, now: number): Op {
-  const f = tableFormatOf(e.config)!;
-  const humans = e.players.filter(p => !p.dropped);
-  if (humans.length < e.config.minPlayers) return no(`at least ${e.config.minPlayers} players are needed`);
-  const m = tableMath(f, tableOf(e.config), humans.length, e.pool.length);
-  if (!m.ok) return no(`${FORMAT_NAMES[f]}: ${m.why}`);
-  wrCache.set(e.code, hooks.winRates());
-  e.turn = startTurns(f, tableOf(e.config), humans.map(p => ({ user: p.user, name: p.name })), e.pool, e.seed ?? 0, now);
-  e.phase = 'drafting';
-  e.startedAt = now;
-  for (const p of humans) addNote(e, p.user, 'starting', now);
-  console.log(`[cube] ${e.code}: ${f} draft started — ${humans.length} players, ${m.need} cards`);
-  touch(e);
-  return OK;
-}
+const beginEvent = (e: CubeEvent, now: number): Op => (isSealed(e.config) ? beginSealed(e, now) : beginDraft(e, now));
 
 /** sealed: deal every player a pool and go straight to building (docs/25 §14) */
 function beginSealed(e: CubeEvent, now: number): Op {
@@ -513,60 +463,14 @@ export function pickCard(e: CubeEvent, user: string, card: string, now: number):
 
 /** the last pick: every player's pool is their seat's picks; bots leave (their seats stay in the file) */
 function endDraft(e: CubeEvent, now: number): void {
+  const d = e.draft!;
   for (const p of e.players) {
-    const picks = e.turn ? e.turn.seats[turnSeatOf(e.turn, p.user)]?.picks
-      : e.draft ? e.draft.seats[seatOf(e.draft, p.user)]?.picks : undefined;
-    if (picks) p.pool = [...picks];
+    const s = seatOf(d, p.user);
+    if (s >= 0) p.pool = [...d.seats[s]!.picks];
   }
   e.phase = 'building';
   for (const k of [...suggestCache.keys()]) if (k.startsWith(`${e.code}:`)) suggestCache.delete(k);
   console.log(`[cube] ${e.code}: draft over at ${new Date(now).toISOString()} — building`);
-}
-
-/* ── THE TURN DRAFTS ──────────────────────────────────────────────────── */
-
-/** a move off the wire, or null */
-export function parseAction(raw: unknown): TurnAction | null {
-  if (!isObj(raw)) return null;
-  const k = raw['kind'];
-  if (k === 'take' || k === 'pass') return { kind: k };
-  if (k === 'pile' && Number.isInteger(raw['pile'])) return { kind: 'pile', pile: raw['pile'] as number };
-  if (k === 'line' && typeof raw['line'] === 'string') return { kind: 'line', line: raw['line'] };
-  if (k === 'swap' && typeof raw['give'] === 'string' && typeof raw['take'] === 'string') {
-    return { kind: 'swap', give: raw['give'], take: raw['take'] };
-  }
-  return null;
-}
-
-/** my move in a turn draft */
-export function turnMove(e: CubeEvent, user: string, raw: unknown, now: number): Op {
-  if (e.phase !== 'drafting' || !e.turn) return no('the draft is not running');
-  const seat = turnSeatOf(e.turn, user);
-  if (seat < 0) return no('you have no seat at this draft');
-  const a = parseAction(raw);
-  if (!a) return no('that is not a move');
-  const r = act(e.turn, seat, a, now);
-  if (!r.ok) return no(r.error);
-  runTurns(e, now);
-  if (e.turn.done) endDraft(e, now);
-  touch(e);
-  return OK;
-}
-
-/** the move made for a player out of time, or gone: the bots' score picks the card */
-const autoFor = (e: CubeEvent) => (s: TurnState): TurnAction =>
-  autoAction(s, (cards, picks) => scorePack(cards, picks, winRatesOf(e), botSeed(e, s.turn)).map(x => x.card));
-
-/** the clock's moves, and the turns of a player who left (made at once) */
-function runTurns(e: CubeEvent, now: number): boolean {
-  const s = e.turn!;
-  let changed = advanceTurns(s, now, autoFor(e));
-  for (let guard = 0; !s.done && guard < 5000 && playerOf(e, s.seats[s.turn]!.user)?.dropped; guard++) {
-    const r = act(s, s.turn, autoFor(e)(s), now);
-    if (!r.ok) break;
-    changed = true;
-  }
-  return changed;
 }
 
 /* ── BUILDING ──────────────────────────────────────────────────────────── */
@@ -628,9 +532,7 @@ export function arrangeCards(e: CubeEvent, user: string, raw: unknown): Op {
   if (!p) return no('you are not in this event');
   if (p.dropped) return no('you have left this event');
   let held: string[] | undefined;
-  if (e.phase === 'drafting' && e.turn) {
-    held = e.turn.seats[turnSeatOf(e.turn, user)]?.picks;
-  } else if (e.phase === 'drafting' && e.draft) {
+  if (e.phase === 'drafting' && e.draft) {
     const s = seatOf(e.draft, user);
     held = s >= 0 ? e.draft.seats[s]!.picks : undefined;
   } else if (e.phase === 'building' || e.phase === 'playing') held = p.pool;
@@ -857,10 +759,6 @@ export function dropPlayer(e: CubeEvent, user: string, on: boolean, now: number,
     if (e.config.tournament === 'exhibition' && pl.deck) { pl.ready = true; pl.readySince = now; }
   }
   e.edits.push({ at: now, what: `${on ? why : 'undropped'} ${pl.name}` });
-  if (on && e.phase === 'drafting' && e.turn) {
-    runTurns(e, now);
-    if (e.turn.done) endDraft(e, now);
-  }
   if (e.phase === 'building' && active(e).length && active(e).every(x => x.deck)) beginTournament(e, now);
   progress(e, now);
   touch(e);
@@ -1007,12 +905,6 @@ function sweepOne(e: CubeEvent, now: number): void {
     }
     return;
   }
-  if (e.phase === 'drafting' && e.turn) {
-    if (!runTurns(e, now)) return;
-    if (e.turn.done) endDraft(e, now);
-    touch(e);
-    return;
-  }
   if (e.phase === 'drafting' && e.draft) {
     const changed = advance(e.draft, now, seat => suggestionFor(e, seat) ?? e.draft!.seats[seat]!.queue[0]![0]!);
     if (!changed) return;
@@ -1066,12 +958,6 @@ export function viewFor(e: CubeEvent, userId: string | null, now: number): CubeV
     const seat = seatOf(e.draft, userId);
     if (seat >= 0) draft = draftView(e.draft, seat, now, suggestionFor(e, seat));
   }
-  let turn: CubeView['turn'] = null;
-  if (e.phase === 'drafting' && e.turn && userId) {
-    const seat = turnSeatOf(e.turn, userId);
-    if (seat >= 0) turn = turnView(e.turn, seat);
-  }
-  const tm = [tableMathOf(e, cur), tableMathOf(e, full)];
   const tourney = e.phase === 'playing' || e.phase === 'done';
   const mine = me ? e.pairings.filter(p => p.posted && !p.result && p.b !== null && involves(p, me.user)) : [];
   const my = mine.find(p => !!liveMatch(p)) ?? mine[0];
@@ -1087,8 +973,6 @@ export function viewFor(e: CubeEvent, userId: string | null, now: number): CubeV
     packMath: [packMath(e.pool.length, cur, e.config.packs, e.config.packSize), packMath(e.pool.length, full, e.config.packs, e.config.packSize)],
     sealedMath: isSealed(e.config) ? [sealedMathOf(e, cur), sealedMathOf(e, full)] : null,
     draft,
-    turn,
-    tableMath: tm[0] && tm[1] ? [tm[0], tm[1]] : null,
     myPool: me?.pool ? [...me.pool] : null,
     myDeck: me?.deck ? { main: [...me.deck.main], side: [...me.deck.side] } : null,
     myArrange: me?.arrange ? {

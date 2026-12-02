@@ -43,6 +43,11 @@ export interface CubeBuildActs {
   back(): void;
   /** the table's layout changed: keep it (ui/cube.ts debounces the send) */
   arrange?(a: CubeArrange): void;
+  /** a room's build (docs/27 §16): Back's label, the build's countdown in the toolbar, and no
+   *  `?table=` in the address (a reload goes back into the room, not to an event) */
+  backLabel?: string;
+  toolsHtml?(): string;
+  inUrl?: false;
 }
 
 /** a deck's least: checkDeck's 30 */
@@ -134,8 +139,9 @@ export function cubeHost(b: Build): tt.TableHost {
   const h: tt.TableHost = {
     kind: 'deck',
     key: `cube:${b.code}`,
+    ...(b.acts.inUrl === false ? { inUrl: false } : {}),
     title: () => b.view.config.name,
-    backLabel: 'Event',
+    backLabel: b.acts.backLabel ?? 'Event',
     cards: () => b.main,
     side: () => b.side,
     maybe: () => b.maybe,
@@ -163,7 +169,7 @@ export function cubeHost(b: Build): tt.TableHost {
         problems,
       };
     },
-    toolsHtml: () => toolsHtml(b),
+    toolsHtml: () => (b.acts.toolsHtml?.() ?? '') + toolsHtml(b),
     note: () => b.note,
     button: el => {
       const which = el.dataset['btn'];

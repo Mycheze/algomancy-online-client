@@ -1,4 +1,4 @@
-/* THE TURN DRAFTS' PICK SCREEN — Winston, Winchester, Housman and Grid (docs/25 §15).
+/* THE TURN DRAFTS' PICK SCREEN — Winston, Winchester, Housman and Grid (docs/27 §17).
  *
  * The same screen as a pod draft's (pages/cubedraft.ts): the builder with the deck table below and
  * a band above it — here the band is the shared layout the players take turns at, not a pack.

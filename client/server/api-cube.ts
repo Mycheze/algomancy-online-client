@@ -17,7 +17,7 @@
  *
  * SOCKET. Handled in main.ts ABOVE `join`, like the queue — a socket on the event page is in no
  * room. `{t:'cube', op:'sub', code, token}` subscribes it to ONE event (a second sub moves it);
- * `unsub`; `reserve` / `pick` {card}; a turn draft's `act` {action} (cube-types.ts TurnAction). The server pushes `{t:'cube', view}` on every change, and
+ * `unsub`; `reserve` / `pick` {card}. The server pushes `{t:'cube', view}` on every change, and
  * `{t:'cube', matched}` when a pairing including that account is posted or exhibition pairs them.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -26,7 +26,7 @@ import { addrOf, json, rateLimited, readBody, str, tokenOf } from './api-util.ts
 import { accountForToken } from './accounts.ts';
 import {
   arrangeCards, cancelCube, configCube, createCube, cubesFor, endCube, getCube, hostDrop, joinCube, kickPlayer, leaveCube,
-  parseOutcome, pickCard, turnMove, playMatch, postNow, reserveCard, setReady, setResult, startCube, submitDeck,
+  parseOutcome, pickCard, playMatch, postNow, reserveCard, setReady, setResult, startCube, submitDeck,
   suggestDeck, swapPairing, viewFor, type Actor, type Op,
 } from './cube.ts';
 import type { CubeEvent, CubeMatchView } from './cube-types.ts';
@@ -163,18 +163,6 @@ export function cubeSocketMessage(ws: WebSocket, msg: Extract<Received, { t: 'cu
     if (!r.ok) {
       sendTo(ws, { t: 'cube', error: r.error });
       // and the truth, so a stale screen (a pack already gone) puts itself right
-      sendTo(ws, { t: 'cube', view: viewFor(e, s.user, now) });
-    }
-    return;
-  }
-  if (op === 'act') {
-    const s = subs.get(ws);
-    const e = s ? getCube(s.code) : undefined;
-    if (!s || !e) return sendTo(ws, { t: 'cube', error: 'open the event first' });
-    if (!s.user) return sendTo(ws, { t: 'cube', error: 'log in first' });
-    const r = turnMove(e, s.user, msg['action'], now);
-    if (!r.ok) {
-      sendTo(ws, { t: 'cube', error: r.error });
       sendTo(ws, { t: 'cube', view: viewFor(e, s.user, now) });
     }
     return;

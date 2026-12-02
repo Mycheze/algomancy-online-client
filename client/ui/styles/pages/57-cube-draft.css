@@ -52,7 +52,7 @@ html:not(.touch) .cdtile.cdreserved:hover > .ttart { outline-width: 4px; outline
 /* the cube builder's Suggest and Submit deck: one line each, at 1024 too */
 .cbtool { flex: none; white-space: nowrap; }
 
-/* the turn drafts (pages/turndraft.ts, docs/25 §15): the shared layout in the pack's place. A card's
+/* the turn drafts (pages/turndraft.ts, docs/27 §17): the shared layout in the pack's place. A card's
    height is its width × 1000/720; --pw is the width the band fits (boardFit) */
 .tdbar .tdprompt { flex: 0 1 auto; margin-left: auto; overflow: hidden; color: var(--color-text-muted); font-size: var(--text-13);
   text-overflow: ellipsis; white-space: nowrap; }

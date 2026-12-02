@@ -1,4 +1,4 @@
-/* docs/25 §15 — THE TURN DRAFTS: Winston, Winchester, Housman and Grid.
+/* docs/27 §17 — THE TURN DRAFTS: Winston, Winchester, Housman and Grid.
  *
  * §1 the math: each format's cards and the least pool a player is sure of; the player counts
  * §2 grid: rows and columns, the second pick from what is left, the discard, the first player rotating,
@@ -7,19 +7,25 @@
  * §4 winston: take, pass (a card added), the last pass takes the stack's top; hidden piles
  * §5 housman: swaps keep the hand's size, hands are hidden, the hands become the pools
  * §6 the clock: an overdue turn is played for the player, at its due time
- * §7 the event: a grid event from the lobby through the draft into building, over the controller
+ * §7 the room (docs/27 §17): a Grid room drafts, then builds, then is ready to deal; Sealed deals its
+ *    pools and the build clock builds the decks left; a player who leaves has their turns made; the
+ *    host sets the format and its numbers
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cubeFixture } from './cube-fixture.ts';
+import type { WebSocket } from 'ws';
+import type { Element } from '../../engine/src/types.ts';
+import { draftDeckList } from '../../engine/src/cards/registry.ts';
+import { autoBuild } from '../cube-bot.ts';
+import {
+  allBuilt, beginPooled, canStart, capacity, elementsFor, joinPregame, leavePregame, openPregame, pregameAct, pregameView,
+  setSetting, submitBuilt, sweepPooled, type Pregame, type RoomFormat,
+} from '../pregame.ts';
 import {
   TABLE_DEFAULTS, act, advanceTurns, autoAction, gridLines, startTurns, tableMath, turnView,
 } from '../cube-turns.ts';
 import type { TableConfig, TurnState } from '../cube-types.ts';
 
-const X = await cubeFixture('t1740');
-test.after(() => X.cleanup());
-const { C, ev, ok, clock } = X;
 
 const cube = (n: number): string[] => Array.from({ length: n }, (_, i) => `c${i}`);
 const two = [{ user: 'a', name: 'Ann' }, { user: 'b', name: 'Bo' }];
@@ -146,51 +152,93 @@ test('§6 the clock plays an overdue turn at its due time', () => {
   assert.equal(turnView(off, 0).deadline, null, 'no clock');
 });
 
-test('§7 a grid event, lobby to building', () => {
-  const [host, bea, cal] = X.people(3);
-  const code = ok(C.createCube(host!, { name: 'Grid night', format: 'grid', table: { grids: 12 } }, clock.T)).code;
-  let e = ev(code);
-  assert.equal(e.config.maxPlayers, 3, 'grid seats three at most');
-  assert.equal(e.config.fillBots, false, 'no bots');
-  assert.equal(e.config.tournament, 'roundrobin');
-  assert.equal(C.createCube(host!, { format: 'winston', maxPlayers: 3 }, clock.T).ok, false, 'winston is for two');
-  ok(C.joinCube(e, bea!, clock.T));
-  const v = C.viewFor(e, host!.id, clock.T);
-  assert.equal(v.tableMath![0]!.seats, 2);
-  assert.equal(v.tableMath![0]!.ok, true);
-  ok(C.startCube(e, host!, clock.T));
-  e = ev(code);
-  assert.equal(e.phase, 'drafting');
-  assert.equal(C.joinCube(e, cal!, clock.T).ok, false, 'started');
-  for (let guard = 0; ev(code).phase === 'drafting'; guard++) {
+const sock = (): WebSocket => ({ readyState: 1 }) as unknown as WebSocket;
+let codes = 0;
+const FIVE: Element[] = ['fire', 'water', 'earth', 'wood', 'metal'];
+const roomOf = (format: RoomFormat, mode: 'draft' | 'constructed' = 'draft'): Pregame =>
+  openPregame(`TD${codes++}`, { mode, competitive: false, clock: null, format });
+const sit = (pg: Pregame, name: string): WebSocket => { const ws = sock(); joinPregame(pg, ws, name, null, null, '{}', null); return ws; };
+const rank = (cards: string[]): string[] => cards;
+const suggest = (pool: string[]): string[] => autoBuild(pool, new Map()).main;
+
+test('§7 a Grid room: the draft, then the build, then the game is ready to deal', () => {
+  const pg = roomOf('grid');
+  assert.equal(pg.settings.format, 'grid');
+  assert.equal(capacity(pg), 3, 'grid seats three at most');
+  const a = sit(pg, 'Ann'), b = sit(pg, 'Bo');
+  assert.equal(elementsFor(pg, 2), 5, 'a pool format drafts a five-element cube');
+  beginPooled(pg, draftDeckList(FIVE), FIVE, 1, 0);
+  assert.equal(pg.stage, 'drafting');
+  assert.throws(() => sit(pg, 'Cy'), /has started/, 'nobody new sits down once it starts');
+  assert.throws(() => setSetting(a, 'rules', 'competitive'), /has started/);
+  const wsOf = (key: string): WebSocket => (pg.players.find(p => p.key === key)!.ws!);
+  for (let guard = 0; pg.stage === 'drafting'; guard++) {
     assert.ok(guard < 100);
-    const t = ev(code).turn!;
-    const who = t.seats[t.turn]!.user;
-    const tv = C.viewFor(ev(code), who, clock.T).turn!;
-    assert.ok(tv.myTurn);
-    assert.equal(C.turnMove(ev(code), t.seats.find(x => x.user !== who)!.user, { kind: 'line', line: 'r0' }, clock.T).ok, false, 'not their turn');
-    ok(C.turnMove(ev(code), who, { kind: 'line', line: tv.lines![0] }, clock.T));
+    const t = pg.turn!;
+    const who = wsOf(t.seats[t.turn]!.user);
+    const v = pregameView(pg, who);
+    assert.ok(v.turn!.myTurn);
+    assert.throws(() => pregameAct(who === a ? b : a, { kind: 'line', line: 'r0' }, 1, rank), /not your turn/);
+    pregameAct(who, { kind: 'line', line: v.turn!.lines![0]! }, 1, rank);
   }
-  e = ev(code);
-  assert.equal(e.phase, 'building');
-  for (const p of e.players) assert.ok(p.pool!.length >= 30, `${p.name}: a pool to build from`);
-  X.buildAll(code);
-  assert.equal(ev(code).phase, 'playing');
-  assert.equal(ev(code).pairings.length, 1, 'two players: one match');
+  assert.equal(pg.stage, 'building');
+  assert.ok(pg.buildUntil! > 0);
+  const ann = pg.players.find(p => p.ws === a)!;
+  assert.ok(ann.pool!.length >= 45);
+  assert.deepEqual(pregameView(pg, a).pool, ann.pool, 'my pool in my view');
+  const outside = draftDeckList(FIVE).find(n => !ann.pool!.includes(n))!;
+  assert.throws(() => submitBuilt(a, [...ann.pool!.slice(0, 29), outside]), /not in your pool/);
+  submitBuilt(a, suggest(ann.pool!));
+  assert.equal(allBuilt(pg), false, 'Bo has not built yet');
+  submitBuilt(b, suggest(pg.players.find(p => p.ws === b)!.pool!));
+  assert.equal(allBuilt(pg), true);
 });
 
-test('§7b a player who leaves mid-draft has their turns played', () => {
-  const [host, bea] = X.people(2, 'Lv');
-  const code = ok(C.createCube(host!, { format: 'winchester', table: { perPlayer: 30, turnSec: 0 } }, clock.T)).code;
-  ok(C.joinCube(ev(code), bea!, clock.T));
-  ok(C.startCube(ev(code), host!, clock.T));
-  ok(C.leaveCube(ev(code), bea!, clock.T));
-  for (let guard = 0; ev(code).phase === 'drafting'; guard++) {
+test('§7b Sealed: the pools are dealt at the start; the build clock builds the decks left', () => {
+  const pg = roomOf('sealed', 'constructed');
+  assert.equal(pg.settings.mode, 'constructed');
+  const a = sit(pg, 'Ann'); sit(pg, 'Bo');
+  assert.equal(canStart(pg), 'make your pick first', 'the cube\'s elements are chosen, not a deck');
+  beginPooled(pg, draftDeckList(FIVE), FIVE, 2, 1000);
+  assert.equal(pg.stage, 'building');
+  const [p1, p2] = pg.players;
+  assert.equal(p1!.pool!.length, 60);
+  assert.equal(new Set([...p1!.pool!, ...p2!.pool!]).size, 120, 'each their own pool');
+  submitBuilt(a, suggest(p1!.pool!));
+  let r = sweepPooled(1000 + 9 * 60_000, rank, suggest);
+  assert.ok(!r.deal.includes(pg), 'the clock has not run out');
+  r = sweepPooled(1000 + 10 * 60_000, rank, suggest);
+  assert.ok(r.deal.includes(pg), 'the clock ran out: Bo\'s deck is the suggested one');
+  assert.ok(p2!.deck!.length >= 30);
+});
+
+test('§7c a player who leaves mid-draft has their turns made', () => {
+  const pg = roomOf('winchester');
+  pg.settings.table = { ...pg.settings.table, perPlayer: 30, turnSec: 0 };
+  const a = sit(pg, 'Ann'), b = sit(pg, 'Bo');
+  beginPooled(pg, draftDeckList(FIVE), FIVE, 3, 0);
+  leavePregame(b);
+  sweepPooled(1, rank, suggest);
+  for (let guard = 0; pg.stage === 'drafting'; guard++) {
     assert.ok(guard < 200);
-    const t = ev(code).turn!;
-    assert.equal(t.seats[t.turn]!.user, host!.id, 'it is always my turn: the other turns are played at once');
-    const i = t.piles.findIndex(p => p.length);
-    ok(C.turnMove(ev(code), host!.id, { kind: 'pile', pile: i }, clock.T));
+    const t = pg.turn!;
+    assert.equal(t.seats[t.turn]!.user, pg.players.find(p => p.ws === a)!.key, 'always my turn: Bo\'s are made at once');
+    pregameAct(a, { kind: 'pile', pile: t.piles.findIndex(x => x.length) }, 2, rank);
   }
-  assert.equal(ev(code).phase, 'building');
+  assert.equal(pg.stage, 'building');
+});
+
+test('§7d the host sets the format and its numbers in the room', () => {
+  const pg = roomOf('live');
+  const a = sit(pg, 'Ann');
+  setSetting(a, 'format', 'housman');
+  assert.equal(pg.settings.mode, 'draft');
+  setSetting(a, 'table.rounds', 12);
+  assert.equal(pg.settings.table.rounds, 12);
+  assert.throws(() => setSetting(a, 'table.rounds', 99), /6–15/);
+  setSetting(a, 'format', 'sealed');
+  assert.equal(pg.settings.mode, 'constructed');
+  assert.throws(() => setSetting(a, 'bestOf', 3), /one game/);
+  setSetting(a, 'mode', 'draft');
+  assert.equal(pg.settings.format, 'live', 'the Draft/Constructed switch goes back to the plain formats');
 });

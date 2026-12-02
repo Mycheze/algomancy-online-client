@@ -134,26 +134,13 @@ export const MoreShutChanged = {
     return page(homeHtml({ ...v, draft: { ...v.draft, custom: true, rules: RULES_CARDS } }));
   },
 };
-/** Format on Cube: its line, and Host a Cube draft */
+/** Alternate modes on Cube draft: the other rows greyed out, Host a Cube draft */
 export const CubeDraft = {
-  name: 'Draft: Format on Cube',
+  name: 'Draft: Alternate modes on Cube draft',
   render: () => {
     const v = signedIn();
-    return page(homeHtml({ ...v, draft: { ...v.draft, format: 'cube' }, badges: { ...v.badges, cube: 2 } }));
+    return page(homeHtml({ ...v, draft: { ...v.draft, cube: true }, badges: { ...v.badges, cube: 2 } }));
   },
-};
-/** Format on Grid, a turn draft: Host a Grid draft */
-export const GridDraft = {
-  name: 'Draft: Format on Grid',
-  render: () => {
-    const v = signedIn();
-    return page(homeHtml({ ...v, draft: { ...v.draft, format: 'grid' } }));
-  },
-};
-/** Constructed on Sealed Deck: Host a Sealed event */
-export const ConstructedSealed = {
-  name: 'Constructed: Sealed Deck',
-  render: () => page(homeHtml({ ...constructed(signedIn(), 'casual'), sealed: true })),
 };
 /** typing a ban: the suggestions hang under the box */
 export const BanTyping = {
@@ -239,4 +226,14 @@ export const ClockPicker = {
     ${clockPickHtml({ mode: 'competitive', auto: true, now: 45 * 60_000, byModeMin: 45 }, { look: 'segmented' })}
     ${clockPickHtml({ mode: 'constructed', auto: false, now: 45 * 60_000, byModeMin: 45 })}
   </div>`),
+};
+/** docs/27 §17: the Draft tab's Format on Grid, over the rows it always had */
+export const DraftGrid = {
+  name: 'Draft: Format on Grid',
+  render: () => { const v = signedIn(); return page(homeHtml({ ...v, draft: { ...v.draft, format: 'grid' } })); },
+};
+/** …and Constructed's on Sealed Deck */
+export const ConstructedSealed = {
+  name: 'Constructed: Sealed Deck',
+  render: () => page(homeHtml({ ...constructed(signedIn(), 'casual'), consFormat: 'sealed' })),
 };

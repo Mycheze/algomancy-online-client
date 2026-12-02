@@ -811,3 +811,42 @@ simple" to judge on staging. Everything keys to each player's seat colour, `--rg
 - **Who is who**: an avatar is a player's initial, or, where two share one, the initials of their words
   or their first two letters ("BA", "BB" for Bot Ash and Bot Brine).
 
+
+## 17. A room's format: where the decks come from (owner's request 2026-12-02)
+
+The home page's Draft and Constructed tabs each gain a **Format** row, one more row over the ones they had:
+Draft is **Live Draft** (the default, the game's own draft) | Winston | Winchester | Housman | Grid; Constructed
+is **Prebuilt** (the deck you bring) | **Sealed Deck**. Create room makes the same ready-up room as ever
+(§15): people join by code or invite, the host sets the room there, and the format is one of its settings
+(`RoomSettings.format`, `mode` following it). Cube draft (Alternate modes, docs/25) stays the only
+tournament; every room here is one game, a duel or a 3–4 player free-for-all.
+
+A **pool format** (Sealed and the four turn drafts) makes the decks in the room after the host's Start:
+
+1. The elements are settled as §15 says, but a pool's cube is **five** elements (`POOL_ELEMENTS`), one copy
+   of each deck card (320 for the base five): three would not deal a 3-player Grid or a 4-player Housman.
+2. `drafting` (turn drafts): the format's state machine (`server/cube-turns.ts`, rules from Lucky Paper;
+   Winston the classic three face-down piles) runs in the room. Each player's screen is the cube draft's
+   pick screen with the format's layout in the pack's place (`ui/pages/turndraft.ts`). A turn has a clock
+   (Off / 30 s / 1 m / 2 m); when it runs out, or for a player who has left, the move is made with the bots'
+   score. Sealed skips this: each player is dealt their own pool (45 / 60 / 75 / 90).
+3. `building`: each player builds from their pool in the cube builder (Suggest, Submit deck) against the
+   build clock (5 / 10 / 15 / 20 m). A deck is ≥ 30 from the pool, the copy cap; no sideboard (one game).
+   When the clock runs out, a player's deck not in is their suggested one.
+4. Every deck in: the room deals the game as a constructed game with those decks — two players replayed into
+   a room, three or four at a table — exactly as a Prebuilt room's Start does.
+
+Nobody new sits down once a pool format starts (a reload takes its seat back). Back on the pick screen or
+the builder ("Room") shows the room page with where it stands and the way back.
+
+| format | players | the host's numbers |
+|---|---|---|
+| Grid | 2–3 | grids (18) |
+| Winston | 2 | cards each (45) |
+| Winchester | 2–4 | cards each (45), piles (4) |
+| Housman | 2–4 | rounds (9), exchanges (3) |
+| Sealed | 2–4 | pool size (60) |
+
+Wire: the creating join carries `format`; `{t:'table', op:'act', action}` (a turn), `op:'build', main`,
+`op:'suggest'` → `{t:'roomsuggest', main}`. The room view adds `stage`, `turn`, `pool`, `built`, `buildUntil`.
+Tests: server 1740, UI 1741.

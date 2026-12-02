@@ -147,14 +147,14 @@ test('960 §2 the toolbar: Decks Cards Metagame | account | Learn Test Rules Ale
     'signed out, Alerts says to sign in');
 });
 
-test('960 §3 Draft: format, rules, clock, elements, mode, More settings, Create room', () => {
+test('960 §3 Draft: rules, clock, elements, Alternate modes, More settings, Create room', () => {
   const html = homeHtml(view());
   const main = region(html, 'main');
   // the rows, in order, each under its label — More settings shut, then open
   const labelsOf = (m: string): (string | undefined)[] => [...m.matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(x => x[1]);
-  assert.deepEqual(labelsOf(main), ['Format', 'Rules', 'Clock', 'Elements', 'Mode']);
+  assert.deepEqual(labelsOf(main), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes']);
   const more = region(homeHtml(view({ draft: { ...view().draft, more: true } })), 'main');
-  assert.deepEqual(labelsOf(more), ['Format', 'Rules', 'Clock', 'Elements', 'Mode', 'Cards', 'Banned', 'Game values']);
+  assert.deepEqual(labelsOf(more), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
   // report #356: the rules set, on Draft too — Casual first and on, each option's tooltip says what it means
   assert.match(main, /data-btn="home-format" type="button" data-value="casual" aria-pressed="true" title="Casual: both players take the resource step, the haste step and deployment at the same time[^"]*" data-format="casual">Casual</);
   assert.match(main, /data-btn="home-format" type="button" data-value="competitive" aria-pressed="false" title="Competitive: the printed turn order\. The initiative player takes [^"]*" data-format="competitive">Competitive</);

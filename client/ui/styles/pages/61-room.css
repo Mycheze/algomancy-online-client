@@ -113,6 +113,12 @@
   padding: var(--space-6) var(--space-7); display: flex; flex-direction: column; gap: var(--space-5);
 }
 .roompage .rmchoice { flex: 1; min-height: 0; }
+/* a format's numbers make the settings tall: they scroll on their own, and the element tiles under
+   them keep their height (only a deck list shrinks to scroll) */
+.roompage .rmsettings { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.roompage .rmchoice--els { flex: none; }
+.roompage .rmstage { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
+.roompage .rmstageline { display: flex; justify-content: space-between; gap: var(--space-4); }
 .roompage .rmhead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 28px; }
 .roompage .rmhead h2 { margin: 0; font-size: var(--text-13); letter-spacing: .12em; text-transform: uppercase; color: var(--color-text-muted); font-weight: 600; }
 .roompage .rmhost { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text-muted); font-size: var(--text-13); margin-right: auto; }

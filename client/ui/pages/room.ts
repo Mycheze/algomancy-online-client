@@ -16,10 +16,16 @@
  * them. Few words: labels, names, and the one button.
  */
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
+import type { TableConfig, TableFormat, TurnDraftView } from '../../server/cube-types.ts';
 import { button, icon, segmented, statusMessage } from '../components/index.ts';
 import { ICON_BASE } from '../assets.ts';
 import { esc } from '../util.ts';
 import { frameHtml, type FrameChrome } from './frame.ts';
+
+/** where a room's decks come from (server/pregame.ts RoomFormat, docs/27 §17) */
+export type RoomFormat = 'live' | 'prebuilt' | 'sealed' | TableFormat;
+/** the stage of a pool format's room after its start */
+export type RoomStage = 'lobby' | 'drafting' | 'building';
 
 /** the room as the server sends it (server/pregame.ts PregameView) */
 export interface RoomWire {
@@ -28,7 +34,16 @@ export interface RoomWire {
   settings: {
     mode: 'draft' | 'constructed'; rules: 'casual' | 'competitive'; clock: number | null;
     method: 'pick' | 'rank' | 'host' | 'random' | 'new'; bestOf: 1 | 3; hostEls: string[];
+    /** absent from a server before the formats: the live draft, or a deck brought */
+    format?: RoomFormat; table?: TableConfig; sealedCards?: number; buildMin?: number;
   };
+  /** absent: the lobby */
+  stage?: RoomStage;
+  turn?: TurnDraftView | null;
+  pool?: string[] | null;
+  built?: string[] | null;
+  buildUntil?: number | null;
+  now?: number;
   custom: boolean;
   capacity: number;
   elements: number;
@@ -71,6 +86,57 @@ const CLOCKS: { ms: number | null; label: string }[] = [
   { ms: null, label: 'Off' }, { ms: 45 * 60_000, label: '45m' }, { ms: 60 * 60_000, label: '60m' },
 ];
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* the formats (docs/27 §17): where the decks come from, and each one's numbers as the host may set them */
+export const formatOf = (s: RoomWire['settings']): RoomFormat => s.format ?? (s.mode === 'draft' ? 'live' : 'prebuilt');
+export const isPooled = (f: RoomFormat): boolean => f !== 'live' && f !== 'prebuilt';
+/** the room's elements are chosen: the live draft's, or the cube a pool is made from */
+export const choosesElements = (s: RoomWire['settings']): boolean => formatOf(s) !== 'prebuilt';
+export const FORMAT_LABELS: Record<RoomFormat, string> = {
+  live: 'Live', winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid', prebuilt: 'Prebuilt', sealed: 'Sealed',
+};
+const DRAFT_FORMATS: RoomFormat[] = ['live', 'winston', 'winchester', 'housman', 'grid'];
+/** each format, on hover */
+const FORMAT_TIPS: Record<RoomFormat, string> = {
+  live: 'Draft as you play: the game deals the packs.',
+  winston: 'Two players draft a five-element cube: look at three face-down piles in turn and take one, or add a card and look at the next. Then build and play.',
+  winchester: 'Two to four players draft a five-element cube: take one of the face-up piles, then every pile gets another card. Then build and play.',
+  housman: 'Two to four players draft a five-element cube: swap cards from your hand with the face-up ones; your hand is your pick. Then build and play.',
+  grid: 'Two or three players draft a five-element cube: take a row or a column of a 3×3 grid. Then build and play.',
+  prebuilt: 'Bring a deck you built.',
+  sealed: 'Everyone opens a pool from a five-element cube, builds a deck from it, then you play.',
+};
+const CONSTRUCTED_FORMATS: RoomFormat[] = ['prebuilt', 'sealed'];
+const DEFAULT_TABLE: TableConfig = { grids: 18, perPlayer: 45, piles: 4, rounds: 9, hand: 5, faceUp: 9, exchanges: 3, turnSec: 60 };
+/** a pool format's settings: label, key (server/pregame.ts setSetting), the choices offered, the words for one */
+interface NumberRow {
+  label: string; key: string; values: number[]; word: (n: number) => string; get: (s: RoomWire['settings']) => number;
+  /** the setting as a guest's chip: "18 grids" */
+  chip: (n: number) => string;
+}
+const tableOf = (s: RoomWire['settings']): TableConfig => ({ ...DEFAULT_TABLE, ...s.table });
+const T = (k: keyof TableConfig, label: string, values: number[], word: (n: number) => string, chip: (n: number) => string): NumberRow =>
+  ({ label, key: `table.${k}`, values, word, chip, get: s => tableOf(s)[k] });
+const clockWord = (n: number): string => (n === 0 ? 'Off' : n < 60 ? `${n}s` : `${n / 60}m`);
+const TURN_CLOCK = T('turnSec', 'Turn clock', [0, 30, 60, 120], clockWord, n => (n === 0 ? 'No turn clock' : `${clockWord(n)} turns`));
+const BUILD: NumberRow = { label: 'Build time', key: 'buildMin', values: [5, 10, 15, 20], word: n => `${n}m`, chip: n => `${n}m to build`,
+  get: s => s.buildMin ?? 10 };
+export const FORMAT_NUMBERS: Record<RoomFormat, NumberRow[]> = {
+  live: [], prebuilt: [],
+  grid: [T('grids', 'Grids', [12, 15, 18, 21, 24], String, n => `${n} grids`), TURN_CLOCK, BUILD],
+  winston: [T('perPlayer', 'Cards each', [30, 40, 45, 60], String, n => `${n} cards each`), TURN_CLOCK, BUILD],
+  winchester: [T('perPlayer', 'Cards each', [30, 40, 45, 60], String, n => `${n} cards each`),
+    T('piles', 'Piles', [3, 4, 5, 6], String, n => `${n} piles`), TURN_CLOCK, BUILD],
+  housman: [T('rounds', 'Rounds', [6, 9, 12], String, n => `${n} rounds`),
+    T('exchanges', 'Exchanges', [2, 3, 4], String, n => `${n} exchanges`), TURN_CLOCK, BUILD],
+  sealed: [{ label: 'Pool size', key: 'sealedCards', values: [45, 60, 75, 90], word: String, chip: n => `${n}-card pools`,
+    get: s => s.sealedCards ?? 60 }, BUILD],
+};
+/** a guest's chips for the format: ["Grid", "18 grids", "1m turns", "10m to build"] */
+export function formatChips(s: RoomWire['settings']): string[] {
+  const f = formatOf(s);
+  return [FORMAT_LABELS[f], ...FORMAT_NUMBERS[f].map(r => r.chip(r.get(s)))];
+}
 const elImg = (el: string): string => `<img src="${ICON_BASE}${esc(el)}.webp" alt="">`;
 
 /** the seats around the table: you at the bottom, then clockwise, then an open seat if there is room */
@@ -122,13 +188,14 @@ function tableCentreHtml(r: RoomWire): string {
   const s = r.settings;
   const done = r.players.filter(p => p.done).length;
   const slots = Array.from({ length: r.elements }, (_, i) => {
-    if (s.mode !== 'draft') return '';
+    if (!choosesElements(s)) return '';
     if (s.method === 'host' && s.hostEls[i]) return `<span class="rmslot shown">${elImg(s.hostEls[i]!)}</span>`;
     if (s.method === 'pick' && i < done) return '<span class="rmslot sealed"></span>';
     return '<span class="rmslot">?</span>';
   }).join('');
+  const f = formatOf(s);
   return `<span class="rmformat">${n === 2 ? 'Duel' : 'Free-for-all'}</span>
-    <span class="rmcount">${n} players</span>
+    <span class="rmcount">${n} players${isPooled(f) ? ` · ${esc(FORMAT_LABELS[f])}` : ''}</span>
     ${slots ? `<span class="rmslots" aria-label="Elements in play">${slots}</span>` : ''}`;
 }
 
@@ -148,29 +215,33 @@ function inviteHtml(v: RoomView): string {
 function settingsHtml(v: RoomView): string {
   const r = v.room, s = r.settings, n = r.players.length;
   const draft = s.mode === 'draft';
+  const f = formatOf(s), pooled = isPooled(f);
+  const els = choosesElements(s);
   if (!r.host) {
     const host = r.players.find(p => p.host);
     const chips = [
-      draft ? 'Draft' : 'Constructed', cap(s.rules),
+      draft ? 'Draft' : 'Constructed', ...(pooled ? formatChips(s) : []), cap(s.rules),
       ...(n <= 2 ? [s.clock ? `${Math.round(s.clock / 60_000)}m clock` : 'No clock'] : []),
-      ...(draft ? [METHODS.find(m => m.value === s.method)!.chip] : []),
-      ...(!draft && n <= 2 ? [`Best of ${s.bestOf}`] : []),
+      ...(els ? [METHODS.find(m => m.value === s.method)!.chip] : []),
+      ...(!draft && !pooled && n <= 2 ? [`Best of ${s.bestOf}`] : []),
       ...(r.custom ? ['Custom rules'] : []),
     ];
     return `<div class="rmhead"><h2>Settings</h2>${host ? `<span class="rmhost">${icon('crown', { title: 'Host' })}${esc(host.name)}</span>` : ''}</div>
       <div class="rmchips">${chips.map(c => `<span class="rmchip">${esc(c)}</span>`).join('')}</div>`;
   }
-  const row = (label: string, key: string, opts: { value: string; label: string; on: boolean }[], wrap = false): string =>
+  const row = (label: string, key: string, opts: { value: string; label: string; on: boolean; title?: string }[], wrap = false): string =>
     `<div class="rmrow${wrap ? ' wrap' : ''}"><span class="rmlabel">${label}</span>${segmented({
       ariaLabel: label, full: true,
       options: opts.map(o => ({ ...o, dataBtn: 'room-set', attrs: { 'data-key': key } })),
     })}</div>`;
   return `<div class="rmhead"><h2>Settings</h2></div>
-    ${row('Format', 'mode', [{ value: 'draft', label: 'Draft', on: draft }, { value: 'constructed', label: 'Constructed', on: !draft }])}
+    ${row('Game', 'mode', [{ value: 'draft', label: 'Draft', on: draft }, { value: 'constructed', label: 'Constructed', on: !draft }])}
+    ${row('Format', 'format', (draft ? DRAFT_FORMATS : CONSTRUCTED_FORMATS).map(x => ({ value: x, label: FORMAT_LABELS[x], on: x === f, title: FORMAT_TIPS[x] })), draft)}
+    ${FORMAT_NUMBERS[f].map(nr => row(nr.label, nr.key, nr.values.map(x => ({ value: String(x), label: nr.word(x), on: nr.get(s) === x })))).join('')}
     ${row('Rules', 'rules', [{ value: 'casual', label: 'Casual', on: s.rules === 'casual' }, { value: 'competitive', label: 'Competitive', on: s.rules === 'competitive' }])}
     ${n <= 2 ? row('Clock', 'clock', CLOCKS.map(c => ({ value: String(c.ms ?? 0), label: c.label, on: c.ms === s.clock }))) : ''}
-    ${draft ? row('Elements', 'method', METHODS.map(m => ({ value: m.value, label: m.label, on: m.value === s.method })), true) : ''}
-    ${!draft && n <= 2 ? row('Best of', 'bestOf', [1, 3].map(b => ({ value: String(b), label: String(b), on: s.bestOf === b }))) : ''}
+    ${els ? row('Elements', 'method', METHODS.map(m => ({ value: m.value, label: m.label, on: m.value === s.method })), true) : ''}
+    ${!draft && !pooled && n <= 2 ? row('Best of', 'bestOf', [1, 3].map(b => ({ value: String(b), label: String(b), on: s.bestOf === b }))) : ''}
     ${r.custom ? '<div class="rmrow"><span class="rmlabel">Cards</span><span class="rmvalue">Custom rules</span></div>' : ''}`;
 }
 
@@ -178,7 +249,7 @@ function choiceHtml(v: RoomView): string {
   const r = v.room, s = r.settings;
   const me = r.players.find(p => p.you);
   const locked = !!me && me.ready && !r.host;
-  if (s.mode === 'constructed') {
+  if (formatOf(s) === 'prebuilt') {
     const list = v.decks === null ? '<p class="rmdim">…</p>'
       : !v.decks.length ? '<p class="rmdim">No decks yet</p>'
         : v.decks.map(d => `<button class="rmdeck${d.key === v.deckKey ? ' on' : ''}" data-btn="room-deck" data-deck="${esc(d.key)}"
@@ -229,8 +300,31 @@ const sayBlocked = (b: string | null): string =>
 export const BETA_WARNING = 'Multiplayer is still in beta! You are likely to come across bugs and issues. '
   + 'Your feedback would be greatly appreciated! If you find something wrong, report it with the 📝 icon in the sidebar!';
 
+/** a pool format after its start, on the room page (Back from the draft or the build): where it is,
+ *  who is done, and the way back to it */
+function stageHtml(v: RoomView): string {
+  const r = v.room;
+  const building = r.stage === 'building';
+  const who = r.players.map(p => `<li class="rmstageline">${esc(p.you ? 'You' : p.name)}<span class="rmdim">${
+    building ? (p.done ? 'deck in' : 'building') : (r.turn?.seats.find(x => x.active && x.name === p.name) ? 'choosing' : '')}</span></li>`).join('');
+  return `<div class="rmhead"><h2>${building ? 'Building decks' : 'The draft is on'}</h2></div>
+    <p class="rmdim">${building ? 'Build a deck from your pool. The game starts when every deck is in, or when the time runs out.'
+      : 'Your turns keep their clock while you are here.'}</p>
+    <ul class="rmstage">${who}</ul>
+    <div class="rmaction">${button({ variant: 'primary', label: building ? 'Back to your deck' : 'Back to the draft', dataBtn: 'room-stage-show', className: 'rmgo' })}</div>`;
+}
+
 export function roomHtml(v: RoomView): string {
   const r = v.room;
+  if (r.stage && r.stage !== 'lobby') {
+    return frameHtml({
+      page: 'roompage', title: `Room ${r.code}`, fill: true,
+      titleHtml: `Room <span class="roomcode">${esc(r.code)}</span>`,
+      back: { dataBtn: 'gohome', label: 'Leave' }, chrome: v.chrome,
+      mainHtml: `<div class="rmwrap"><div class="rmroom rmstaged"><section class="rmside" aria-label="The room">
+        <div class="rmpanel">${stageHtml(v)}</div>${v.error ? statusMessage({ tag: 'p', tone: 'error', className: 'rmnote', text: v.error }) : ''}</section></div></div>`,
+    });
+  }
   const beta = r.players.length > 2
     ? statusMessage({ tone: 'warn', boxed: true, className: 'rmbeta', text: BETA_WARNING }) : '';
   const seats = seatSpots(r).map(s => (s.seat === null ? openSeatHtml(s.x, s.y) : seatHtml(v, s.seat, s.x, s.y))).join('');
@@ -243,8 +337,8 @@ export function roomHtml(v: RoomView): string {
       ${inviteHtml(v)}
     </section>
     <section class="rmside" aria-label="Your setup">
-      <div class="rmpanel">${settingsHtml(v)}</div>
-      <div class="rmpanel rmchoice">${choiceHtml(v)}</div>
+      <div class="rmpanel rmsettings" data-scroll="room-settings">${settingsHtml(v)}</div>
+      <div class="rmpanel rmchoice${formatOf(r.settings) === 'prebuilt' ? '' : ' rmchoice--els'}">${choiceHtml(v)}</div>
       ${note ? statusMessage({ tag: 'p', tone: 'error', className: 'rmnote', text: note }) : ''}
       ${actionHtml(v)}
     </section>

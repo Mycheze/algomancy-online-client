@@ -74,9 +74,7 @@ export function SCENARIOS(fx) {
   home('more-open', { ...me, steps: [moreOpen] });
   home('customrules-open', { ...me, steps: [moreOpen, { click: sheetBtn('rules') }] });
   // Alternate modes' Cube draft: the other rows greyed out, "Host a Cube draft"
-  home('cube-draft', { ...me, steps: [{ click: '[data-btn="home-dformat"][data-v="cube"]' }] });
-  home('grid-draft', { ...me, steps: [{ click: '[data-btn="home-dformat"][data-v="grid"]' }] });
-  home('sealed-deck', { ...me, steps: [{ click: '[data-btn="home-mode"][data-mode="constructed"]' }, { click: '[data-btn="home-cformat"][data-v="sealed"]' }] });
+  home('cube-draft', { ...me, steps: [{ click: btn('home-cube') }] });
   // the custom rules out of the sheet, on the Draft tab (owner, 2026-11-03).
   // Beginner signed out: the name box, the Beginner line, the two element chips rows
   const CARDS_RULES = { v: 1, preset: null, elements: 3, packSize: 10, openingHand: 6, draftDraw: 2, startingLife: 20,

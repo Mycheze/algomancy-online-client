@@ -4,7 +4,7 @@ import { NO_CHOICE, turnDraftHtml, type TurnPageView } from '../../../ui/pages/t
 import { draftTable } from '../../../ui/test/cubedraft-fixture.ts';
 import { CHROME, page } from './_page.ts';
 
-/* The turn drafts' pick screen (pages/turndraft.ts, docs/25 §15), from made-up views: the shared
+/* The turn drafts' pick screen (pages/turndraft.ts, docs/27 §17), from made-up views: the shared
  * layout in the band — a grid with a row chosen, Winchester's fanned piles, Winston's face-down piles
  * with the one I look at, Housman's face-up cards over my hand — and the deck table under it. */
 

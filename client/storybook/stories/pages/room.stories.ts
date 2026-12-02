@@ -69,3 +69,28 @@ export const Constructed = {
     blocked: null,
   }))),
 };
+/** docs/27 §17: a pool format — Grid, its numbers, the cube's elements chosen */
+export const GridHost = {
+  name: 'Host, a Grid draft',
+  render: () => page(roomHtml(view({}, {
+    settings: { mode: 'draft', rules: 'casual', clock: 60 * 60_000, method: 'pick', bestOf: 1, hostEls: [], format: 'grid', buildMin: 10 },
+    elements: 5, capacity: 3, blocked: null,
+    players: [P('Ana', { you: true, host: true, done: true }), P('Gember', { fav: 'fire', ready: true, done: true })],
+  }))),
+};
+export const SealedGuest = {
+  name: 'Guest, a Sealed Deck room',
+  render: () => page(roomHtml(view({}, {
+    host: false, elements: 5,
+    settings: { mode: 'constructed', rules: 'casual', clock: null, method: 'rank', bestOf: 1, hostEls: [], format: 'sealed', sealedCards: 60, buildMin: 15 },
+    players: [P('Ana', { host: true, done: true }), P('Gember', { you: true })],
+  }))),
+};
+export const Building = {
+  name: 'After the start: building decks (the room page, behind the builder)',
+  render: () => page(roomHtml(view({}, {
+    stage: 'building', blocked: 'the room has started',
+    settings: { mode: 'draft', rules: 'casual', clock: null, method: 'pick', bestOf: 1, hostEls: [], format: 'winston' },
+    players: [P('Ana', { you: true, host: true, done: true }), P('Gember', { fav: 'fire' })],
+  }))),
+};

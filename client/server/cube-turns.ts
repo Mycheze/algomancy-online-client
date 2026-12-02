@@ -1,4 +1,4 @@
-/* THE TURN DRAFTS — Winston, Winchester, Housman and Grid (docs/25-cube-draft.md §15).
+/* THE TURN DRAFTS — Winston, Winchester, Housman and Grid (docs/27-multiplayer.md §17).
  *
  * PURE: time is passed in, randomness comes from the event's seed, and every function MUTATES the
  * TurnState it is given (the controller persists it as part of the event record).
@@ -314,6 +314,18 @@ export function advanceTurns(s: TurnState, now: number, auto: (s: TurnState) => 
     changed = true;
   }
   return changed;
+}
+
+/** a move off the wire, or null */
+export function parseAction(raw: unknown): TurnAction | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const k = o['kind'];
+  if (k === 'take' || k === 'pass') return { kind: k };
+  if (k === 'pile' && Number.isInteger(o['pile'])) return { kind: 'pile', pile: o['pile'] as number };
+  if (k === 'line' && typeof o['line'] === 'string') return { kind: 'line', line: o['line'] };
+  if (k === 'swap' && typeof o['give'] === 'string' && typeof o['take'] === 'string') return { kind: 'swap', give: o['give'], take: o['take'] };
+  return null;
 }
 
 /** The seat a user sits in, or −1. */

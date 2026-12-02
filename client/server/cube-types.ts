@@ -16,12 +16,12 @@ export type CubeSource =
 
 export type Tournament = 'swiss' | 'roundrobin' | 'exhibition';
 export type CubeRules = 'casual' | 'competitive';
-/** the turn drafts (docs/25 §15): two to four players take turns at one shared layout */
+/** the turn drafts (docs/27 §17): two to four players in a room take turns at one shared layout */
 export type TableFormat = 'winston' | 'winchester' | 'housman' | 'grid';
-/** a pod draft, sealed (every player is dealt a pool and goes straight to building), or a turn draft */
-export type CubeFormat = 'draft' | 'sealed' | TableFormat;
+/** a pod draft, or sealed: every player is dealt a pool and goes straight to building */
+export type CubeFormat = 'draft' | 'sealed';
 
-/** the turn drafts' numbers (docs/25 §15); one record for all four, so switching formats keeps them */
+/** the turn drafts' numbers (docs/27 §17); one record for all four, so switching formats keeps them */
 export interface TableConfig {
   /** grid: how many 3×3 grids are laid out */
   grids: number;
@@ -68,8 +68,6 @@ export interface CubeConfig {
   format?: CubeFormat;
   /** sealed's numbers; kept while the format is draft so switching back keeps them */
   sealed?: SealedConfig;
-  /** the turn drafts' numbers; kept under every format */
-  table?: TableConfig;
 }
 
 export type CubePhase = 'lobby' | 'drafting' | 'building' | 'playing' | 'done' | 'cancelled';
@@ -132,7 +130,7 @@ export interface DraftState {
   done: boolean;
 }
 
-// ── the turn drafts ─────────────────────────────────────────────────────────
+// ── the turn drafts (a room's, docs/27 §17; the pick screen is the cube draft's) ─────────────────────────────────────────────────────────
 
 export interface TurnSeat {
   user: string;
@@ -268,8 +266,6 @@ export interface CubeEvent {
   /** the resolved pool at creation (names, with multiplicity) */
   pool: string[];
   draft?: DraftState;
-  /** a turn draft (docs/25 §15) */
-  turn?: TurnState;
   pairings: Pairing[];
   /** the current Swiss round (0 before round 1) */
   round: number;
@@ -390,10 +386,8 @@ export interface CubeView {
   /** sealed: the dealing math for the current count and for a full table; null = a draft */
   sealedMath?: SealedMath[] | null;
   draft: CubeDraftView | null;
-  /** a turn draft's, mine; null otherwise */
+  /** a room's turn draft (docs/27 §17), mine: the pick screen draws it in the pack's place; null otherwise */
   turn?: TurnDraftView | null;
-  /** a turn draft: the dealing math for the current count and for a full table; null otherwise */
-  tableMath?: TableMath[] | null;
   /** building+: my drafted cards and my submitted deck */
   myPool: string[] | null;
   myDeck: { main: string[]; side: string[] } | null;
