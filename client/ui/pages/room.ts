@@ -137,7 +137,7 @@ function inviteHtml(v: RoomView): string {
   const code = `<div class="rminvitefoot"><span class="rmcode small">${esc(v.room.code)}</span>
     ${button({ labelHtml: `${icon('copy')} Copy link`, dataBtn: 'room-copy' })}</div>`;
   const body = v.signedIn
-    ? `<div id="roomfriends" class="rmfriends">${v.friendsHtml}</div>`
+    ? `<div id="roomfriends" class="rmfriends" data-scroll="room-friends">${v.friendsHtml}</div>`
     : button({ variant: 'link', label: 'Sign in to invite friends', dataBtn: 'acct-open-auth' });
   return `<div class="rminvite" role="dialog" aria-label="Invite">
     <div class="rminvitehead"><h2>Invite</h2>

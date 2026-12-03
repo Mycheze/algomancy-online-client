@@ -1824,3 +1824,5 @@
 {"id":"#452","on":"2026-12-03","as":"fixed","to":["BL-88"]}
 {"id":"#453","on":"2026-12-03","as":"fixed","to":["BL-88"]}
 {"id":"#454","on":"2026-12-03","as":"ticket","to":["BL-89"],"note":"Real: the room deck list carries the scroll key the frame restores, but the room repaints without restoring it, so every deck click and every server push rebuilds the list at the top. Read in the code, not yet seen in a browser."}
+{"id":"BL-89","on":"2026-12-03","as":"done"}
+{"id":"#454","on":"2026-12-03","as":"fixed","to":["BL-89"]}
