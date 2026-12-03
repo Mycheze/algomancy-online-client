@@ -1820,3 +1820,6 @@
 {"id":"#451","on":"2026-12-02","as":"fixed","to":["BL-87"]}
 {"id":"#452","on":"2026-12-03","as":"ticket","to":["BL-88"],"note":"Could not reproduce at the search: a fire deck with two-pip cards gets one-, two- and three-pip fire cards under el:deck. The same player's next report (#453) asks for el:deck to count pips; BL-88 does that and pins this case. Collection mode and mixed-element decks untested."}
 {"id":"#453","on":"2026-12-03","as":"ticket","to":["BL-88"],"note":"Real request: el:deck compares element sets and ignores pips, so a deck of single-pip fire cards still shows three-pip ones."}
+{"id":"BL-88","on":"2026-12-03","as":"done"}
+{"id":"#452","on":"2026-12-03","as":"fixed","to":["BL-88"]}
+{"id":"#453","on":"2026-12-03","as":"fixed","to":["BL-88"]}

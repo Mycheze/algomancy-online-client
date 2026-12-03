@@ -68,7 +68,7 @@ export const KEYS: readonly KeyDef[] = [
   { key: 'type', aliases: ['t'], kind: 'text', help: 'the whole type line, subtypes included', example: 't:demon' },
   { key: 'sub', aliases: ['st', 'subtype'], kind: 'list', help: 'one printed subtype', example: 'sub:sprite' },
   { key: 'super', aliases: ['supertype'], kind: 'enum', help: 'Unit / Spell / Spell Unit / …', example: 'super:"spell unit"' },
-  { key: 'el', aliases: ['e', 'f', 'faction', 'color', 'colour', 'c'], kind: 'element', help: 'element identity — see the operators', example: 'el<=fire,wood' },
+  { key: 'el', aliases: ['e', 'f', 'faction', 'color', 'colour', 'c'], kind: 'element', help: 'element identity — see the operators; el:deck fits the open deck’s elements and pips', example: 'el<=fire,wood' },
   { key: 'pip', aliases: ['pips', 'affinity'], kind: 'pips', help: 'the affinity pips demanded', example: 'pip>=2' },
   { key: 'mana', aliases: ['m', 'mv', 'cmc'], kind: 'number', help: 'printed mana value (or X)', example: 'mana<=2' },
   { key: 'pow', aliases: ['p', 'power'], kind: 'number', help: 'printed power', example: 'pow>=5' },
@@ -226,6 +226,8 @@ export interface Ctx {
   maybe?: (name: string) => number;
   /** the open deck's elements: every element any card in it has */
   elements?: () => readonly string[];
+  /** per element, the most pips any one card in the open deck has */
+  pips?: () => Readonly<Record<string, number>>;
 }
 
 /** Every element the named cards have between them — a deck's elements for `el:deck`. */
@@ -233,6 +235,15 @@ export function deckElements(names: Iterable<string>): string[] {
   const out = new Set<string>();
   for (const n of names) for (const el of rowFor(n)?.factions ?? []) out.add(el);
   return [...out];
+}
+
+/** Per element, the most pips one of the named cards has — the ceiling `el:deck` fits a card's pips under. */
+export function deckPips(names: Iterable<string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const n of names) {
+    for (const [el, k] of Object.entries(rowFor(n)?.pips ?? {})) out[el] = Math.max(out[el] ?? 0, k);
+  }
+  return out;
 }
 
 /* ── tokenizer ─────────────────────────────────────────────────────────── */
@@ -545,8 +556,9 @@ export function parseElements(value: string): string[] | null {
  *   el=fire,wood   is exactly fire+wood
  *   el<=fire,wood  fits inside a fire/wood deck  (the deckbuilding one)
  *   el>=fire       superset of fire  (same as `:`)
- *   el:deck        fits inside the open deck's elements, so `:` means `<=`
- *                  here; the other operators compare with that set as written
+ *   el:deck        fits inside the open deck: its elements are the deck's, and
+ *                  no element has more pips than a card in the deck already
+ *                  has; the other operators compare element sets as written
  *   el:fire<=1     at most one fire pip, whatever else the card has
  */
 function elementMatch(op: Op, r: CardRow, value: string, ctx: Ctx): boolean {
@@ -559,7 +571,10 @@ function elementMatch(op: Op, r: CardRow, value: string, ctx: Ctx): boolean {
   if (v === 'none' || v === 'colorless' || v === 'colourless') return have.length === 0;
   if (v === 'deck') {
     if (!ctx.elements) return false;
-    return elementSetMatch(op === ':' ? '<=' : op, have, [...ctx.elements()]);
+    if (op !== ':') return elementSetMatch(op, have, [...ctx.elements()]);
+    const most = ctx.pips?.() ?? {};
+    return elementSetMatch('<=', have, [...ctx.elements()])
+      && Object.entries(r.pips).every(([el, k]) => k <= (most[el] ?? 0));
   }
   return elementSetMatch(op, have, parseElements(value) ?? []);
 }
