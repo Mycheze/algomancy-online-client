@@ -50,15 +50,12 @@ export interface TurnPageView {
   split: number;
   /** the tiles' width, fitted to the band */
   pw: number;
-  /** grid, winchester: whose open picks are shown (a seat's name), or null */
-  openPicks: string | null;
 }
 
 export interface TurnLocal {
   choice: TurnChoice;
   sent: boolean;
   serverNow: number;
-  openPicks: string | null;
 }
 
 /* the band's measures: the frame, the bar, the body's padding, a gap; the tiles' least and most */
@@ -109,7 +106,6 @@ export function turnPageView(v: CubeView, local: TurnLocal): TurnPageView | null
     event: v.config.name, t, choice: local.choice, sent: local.sent,
     msLeft: t.deadline !== null ? t.deadline - local.serverNow : null,
     split, pw: boardFit(t, w, bandPx(split, h)),
-    openPicks: local.openPicks,
   };
 }
 
@@ -233,17 +229,6 @@ export function turnPrompt(t: TurnDraftView): string {
   }
 }
 
-/** grid and winchester draft in the open: another player's picks, on a press */
-function openHtml(v: TurnPageView): string {
-  const others = v.t.seats.filter(s => !s.me && s.open);
-  if (!others.length) return '';
-  const btns = others.map(s => button({ label: `${s.name}'s picks · ${s.picks}`, size: 'sm', variant: 'link', dataBtn: 'cd-t-open',
-    attrs: { 'data-seat': s.name, 'aria-expanded': String(v.openPicks === s.name) } })).join('');
-  const shown = others.find(s => s.name === v.openPicks);
-  const list = shown ? `<div class="tdopenlist">${(shown.open ?? []).map(n => `<span class="tdopenname" data-card="${esc(n)}" data-zoom>${esc(n)}</span>`).join('')}</div>` : '';
-  return `<div class="tdopen">${btns}${list}</div>`;
-}
-
 /** the band's scroll key: one per layout */
 export const turnScrollKey = (t: TurnDraftView): string => `td-${t.round}-${t.stack}-${t.log.length}`;
 
@@ -257,7 +242,7 @@ export function turnBandHtml(v: TurnPageView): string {
   return `<section class="ttpool cdpack tdboard tdboard--${t.format}${t.myTurn ? ' tdmine' : ''}" data-cd-zone="pack" aria-label="The draft">`
     + `<div class="ttpoolbar cdpackbar tdbar">${turnSeatsHtml(t)}<span class="tdprompt">${esc(turnPrompt(t))}</span>${movesHtml(v)}</div>`
     + `<div class="ttpoolresults tdbody" data-scroll="${turnScrollKey(t)}">`
-    + (empty ? emptyState({ bare: true, className: 'cdwaiting', text: 'The draft is over' }) : `${log}${body}${openHtml(v)}`)
+    + (empty ? emptyState({ bare: true, className: 'cdwaiting', text: 'The draft is over' }) : `${log}${body}`)
     + '</div></section>';
 }
 

@@ -181,11 +181,9 @@ let pressedAt = 0;
 /** Back is ours to report — not when this module takes the table down itself */
 let quiet = false;
 let timer: ReturnType<typeof setInterval> | null = null;
-/** a turn draft: my choice on the layout it was made on, the layout my move was sent from, whose
- *  open picks are shown, and the turn the ten-second cue last rang for */
+/** a turn draft: my choice on the layout it was made on, and the layout my move was sent from */
 let tchoice: { key: string; choice: TurnChoice } | null = null;
 let tsent: string | null = null;
-let openPicks: string | null = null;
 
 /** a press longer than this is a lost release (a window left mid-press), not a hold */
 const PRESS_STALE_MS = 10_000;
@@ -218,11 +216,11 @@ function turnView(): TurnPageView | null {
   const key = turnKey(t);
   return turnPageView(cur.view, {
     choice: tchoice && tchoice.key === key ? tchoice.choice : NO_CHOICE,
-    sent: tsent === key, serverNow: serverNow(), openPicks,
+    sent: tsent === key, serverNow: serverNow(),
   });
 }
 /** what is drawn of a turn draft's band (the clock is ticked in place, not drawn) */
-const turnBandKey = (v: TurnPageView): string => JSON.stringify([v.t, v.choice, v.sent, v.pw, v.split, v.openPicks]);
+const turnBandKey = (v: TurnPageView): string => JSON.stringify([v.t, v.choice, v.sent, v.pw, v.split]);
 
 /** is the tabletop showing this event's pick screen? */
 const ours = (): boolean => !!cur && tt.tableOpen() === hostKey(cur.view.code);
@@ -427,12 +425,6 @@ function take(card: string): boolean {
 function turnButton(btn: string, el?: { dataset: Record<string, string | undefined> }): void {
   const t = cur?.view.turn;
   if (!cur || !t) return;
-  if (btn === 'cd-t-open') {
-    const who = el?.dataset['seat'] ?? null;
-    openPicks = openPicks === who ? null : who;
-    flush();
-    return;
-  }
   const key = turnKey(t);
   if (tsent === key) return;
   const value = el?.dataset['line'] ?? el?.dataset['pile'] ?? el?.dataset['cardPick'] ?? '';

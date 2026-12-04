@@ -93,7 +93,3 @@ html:not(.touch) .cdtile.cdreserved:hover > .ttart { outline-width: 4px; outline
 .tdhous .tdrowcards { margin-bottom: var(--space-2); }
 .tdhous .tdtile[aria-disabled="true"] { cursor: default; }
 
-/* grid and winchester draft in the open: another player's picks, on a press */
-.tdopen { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--text-12); }
-.tdopenlist { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-.tdopenname { color: var(--color-text-muted); cursor: zoom-in; }

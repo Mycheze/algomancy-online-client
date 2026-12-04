@@ -35,7 +35,7 @@ export interface RoomWire {
     mode: 'draft' | 'constructed'; rules: 'casual' | 'competitive'; clock: number | null;
     method: 'pick' | 'rank' | 'host' | 'random' | 'new'; bestOf: 1 | 3; hostEls: string[];
     /** absent from a server before the formats: the live draft, or a deck brought */
-    format?: RoomFormat; table?: TableConfig; sealedCards?: number; buildMin?: number;
+    format?: RoomFormat; table?: TableConfig; sealedCards?: number; buildMin?: number; poolColors?: number;
   };
   /** absent: the lobby */
   stage?: RoomStage;
@@ -99,12 +99,12 @@ const DRAFT_FORMATS: RoomFormat[] = ['live', 'winston', 'winchester', 'housman',
 /** each format, on hover */
 const FORMAT_TIPS: Record<RoomFormat, string> = {
   live: 'Draft as you play: the game deals the packs.',
-  winston: 'Two players draft a five-element cube: look at three face-down piles in turn and take one, or add a card and look at the next. Then build and play.',
-  winchester: 'Two to four players draft a five-element cube: take one of the face-up piles, then every pile gets another card. Then build and play.',
-  housman: 'Two to four players draft a five-element cube: swap cards from your hand with the face-up ones; your hand is your pick. Then build and play.',
-  grid: 'Two or three players draft a five-element cube: take a row or a column of a 3×3 grid. Then build and play.',
+  winston: 'Two players draft a cube of the chosen colors: look at three face-down piles in turn and take one, or add a card and look at the next. Then build and play.',
+  winchester: 'Two to four players draft a cube of the chosen colors: take one of the face-up piles, then every pile gets another card. Then build and play.',
+  housman: 'Two to four players draft a cube of the chosen colors: swap cards from your hand with the face-up ones; your hand is your pick. Then build and play.',
+  grid: 'Two or three players draft a cube of the chosen colors: take a row or a column of a 3×3 grid. Then build and play.',
   prebuilt: 'Bring a deck you built.',
-  sealed: 'Everyone opens a pool from a five-element cube, builds a deck from it, then you play.',
+  sealed: 'Everyone opens a pool from a cube of the chosen colors, builds a deck from it, then you play.',
 };
 const CONSTRUCTED_FORMATS: RoomFormat[] = ['prebuilt', 'sealed'];
 const DEFAULT_TABLE: TableConfig = { grids: 18, perPlayer: 45, piles: 4, rounds: 9, hand: 5, faceUp: 9, exchanges: 3, turnSec: 60 };
@@ -121,15 +121,18 @@ const clockWord = (n: number): string => (n === 0 ? 'Off' : n < 60 ? `${n}s` : `
 const TURN_CLOCK = T('turnSec', 'Turn clock', [0, 30, 60, 120], clockWord, n => (n === 0 ? 'No turn clock' : `${clockWord(n)} turns`));
 const BUILD: NumberRow = { label: 'Build time', key: 'buildMin', values: [5, 10, 15, 20], word: n => `${n}m`, chip: n => `${n}m to build`,
   get: s => s.buildMin ?? 10 };
+/** how many elements a pool's cube is made of (the element choice below fills them) */
+const COLORS: NumberRow = { label: 'Colors', key: 'poolColors', values: [2, 3, 4, 5], word: String, chip: n => `${n} colors`,
+  get: s => s.poolColors ?? 3 };
 export const FORMAT_NUMBERS: Record<RoomFormat, NumberRow[]> = {
   live: [], prebuilt: [],
-  grid: [T('grids', 'Grids', [12, 15, 18, 21, 24], String, n => `${n} grids`), TURN_CLOCK, BUILD],
-  winston: [T('perPlayer', 'Cards each', [30, 40, 45, 60], String, n => `${n} cards each`), TURN_CLOCK, BUILD],
-  winchester: [T('perPlayer', 'Cards each', [30, 40, 45, 60], String, n => `${n} cards each`),
+  grid: [COLORS, T('grids', 'Grids', [12, 15, 18, 21, 24], String, n => `${n} grids`), TURN_CLOCK, BUILD],
+  winston: [COLORS, T('perPlayer', 'Cards each', [30, 40, 45, 60], String, n => `${n} cards each`), TURN_CLOCK, BUILD],
+  winchester: [COLORS, T('perPlayer', 'Cards each', [30, 40, 45, 60], String, n => `${n} cards each`),
     T('piles', 'Piles', [3, 4, 5, 6], String, n => `${n} piles`), TURN_CLOCK, BUILD],
-  housman: [T('rounds', 'Rounds', [6, 9, 12], String, n => `${n} rounds`),
+  housman: [COLORS, T('rounds', 'Rounds', [6, 9, 12], String, n => `${n} rounds`),
     T('exchanges', 'Exchanges', [2, 3, 4], String, n => `${n} exchanges`), TURN_CLOCK, BUILD],
-  sealed: [{ label: 'Pool size', key: 'sealedCards', values: [45, 60, 75, 90], word: String, chip: n => `${n}-card pools`,
+  sealed: [COLORS, { label: 'Pool size', key: 'sealedCards', values: [45, 60, 75, 90], word: String, chip: n => `${n}-card pools`,
     get: s => s.sealedCards ?? 60 }, BUILD],
 };
 /** a guest's chips for the format: ["Grid", "18 grids", "1m turns", "10m to build"] */
@@ -147,7 +150,7 @@ export function seatSpots(r: RoomWire): { seat: number | null; x: number; y: num
   if (n < r.capacity) order.push(null);
   return order.map((seat, i) => {
     const a = (90 + (i * 360) / order.length) * Math.PI / 180;
-    return { seat, x: 50 + 36 * Math.cos(a), y: 50 + 39 * Math.sin(a) };
+    return { seat, x: 50 + 36 * Math.cos(a), y: 50 + 34 * Math.sin(a) };
   });
 }
 
@@ -229,8 +232,10 @@ function settingsHtml(v: RoomView): string {
     return `<div class="rmhead"><h2>Settings</h2>${host ? `<span class="rmhost">${icon('crown', { title: 'Host' })}${esc(host.name)}</span>` : ''}</div>
       <div class="rmchips">${chips.map(c => `<span class="rmchip">${esc(c)}</span>`).join('')}</div>`;
   }
+  // a wrapped row's options sit in one line when they are short enough (--cols), else three a line
+  const cols = (opts: { label: string }[]): number => (opts.every(o => o.label.length <= 10) ? Math.min(5, opts.length) : 3);
   const row = (label: string, key: string, opts: { value: string; label: string; on: boolean; title?: string }[], wrap = false): string =>
-    `<div class="rmrow${wrap ? ' wrap' : ''}"><span class="rmlabel">${label}</span>${segmented({
+    `<div class="rmrow${wrap ? ' wrap' : ''}"${wrap ? ` style="--cols:${cols(opts)}"` : ''}><span class="rmlabel">${label}</span>${segmented({
       ariaLabel: label, full: true,
       options: opts.map(o => ({ ...o, dataBtn: 'room-set', attrs: { 'data-key': key } })),
     })}</div>`;

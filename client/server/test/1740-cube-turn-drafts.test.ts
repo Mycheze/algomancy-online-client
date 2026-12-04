@@ -90,7 +90,7 @@ test('§3 winchester', () => {
   assert.equal(act(s, 1, { kind: 'pile', pile: 9 }, 1).ok, false);
   const v = turnView(s, 1);
   assert.deepEqual(v.piles!.map(p => p.cards!.length), [2, 2, 1, 2], 'face up');
-  assert.equal(v.seats.find(x => !x.me)!.open!.length, 1, "the other's picks are in the open");
+  assert.ok(!('open' in v.seats.find(x => !x.me)!), "the other's picks are not sent");
   while (!s.done) yes(act(s, s.turn, autoAction(s, first), 2));
   assert.equal(all(s).length, 60, 'every card drafted');
 });
@@ -166,7 +166,7 @@ test('§7 a Grid room: the draft, then the build, then the game is ready to deal
   assert.equal(pg.settings.format, 'grid');
   assert.equal(capacity(pg), 3, 'grid seats three at most');
   const a = sit(pg, 'Ann'), b = sit(pg, 'Bo');
-  assert.equal(elementsFor(pg, 2), 5, 'a pool format drafts a five-element cube');
+  assert.equal(elementsFor(pg, 2), 3, 'a pool format\'s cube is the room\'s element count, three unless the host says');
   beginPooled(pg, draftDeckList(FIVE), FIVE, 1, 0);
   assert.equal(pg.stage, 'drafting');
   assert.throws(() => sit(pg, 'Cy'), /has started/, 'nobody new sits down once it starts');
@@ -241,4 +241,54 @@ test('§7d the host sets the format and its numbers in the room', () => {
   assert.throws(() => setSetting(a, 'bestOf', 3), /one game/);
   setSetting(a, 'mode', 'draft');
   assert.equal(pg.settings.format, 'live', 'the Draft/Constructed switch goes back to the plain formats');
+});
+
+test('§7e the cube is the chosen elements; two of each card when one is too few', () => {
+  const pg = roomOf('grid');
+  const a = sit(pg, 'Ann'); sit(pg, 'Bo');
+  setSetting(a, 'poolColors', 2);
+  assert.equal(elementsFor(pg, 2), 2, 'the host sets how many elements');
+  assert.throws(() => setSetting(a, 'poolColors', 6), /2–5/);
+  const two: Element[] = ['fire', 'wood'];
+  const pool = draftDeckList(two);
+  assert.ok(pool.length < 162, 'two elements alone cannot deal eighteen grids');
+  beginPooled(pg, pool, two, 4, 0);
+  assert.equal(pg.stage, 'drafting', 'two of each card deal it');
+  const dealt = [...pg.turn!.cells, ...pg.turn!.stack].filter((x): x is string => !!x);
+  assert.ok(dealt.every(n => pool.includes(n)), 'nothing from outside the chosen elements');
+  const tally = new Map<string, number>();
+  for (const n of dealt) tally.set(n, (tally.get(n) ?? 0) + 1);
+  assert.ok([...tally.values()].every(k => k <= 2) && [...tally.values()].some(k => k === 2), 'at most two of a card');
+
+  const big = roomOf('housman');
+  const b = sit(big, 'Ann'); sit(big, 'Bo');
+  setSetting(b, 'table.rounds', 15);
+  assert.throws(() => beginPooled(big, draftDeckList(['fire']), ['fire'], 5, 0), /too few/, 'too few even at two of each: Start says so');
+  assert.equal(big.stage, 'lobby');
+});
+
+test('§7f a pool short of a deck is made up from the cube\'s undealt cards', () => {
+  const pg = roomOf('winchester');
+  const a = sit(pg, 'Ann'), b = sit(pg, 'Bo'), c = sit(pg, 'Cy');
+  setSetting(a, 'table.perPlayer', 30);
+  const three: Element[] = ['fire', 'water', 'earth'];
+  const pool = draftDeckList(three);
+  beginPooled(pg, pool, three, 6, 0);
+  const ann = pg.players.find(p => p.ws === a)!.key;
+  for (let guard = 0; pg.stage === 'drafting'; guard++) {
+    assert.ok(guard < 500);
+    const t = pg.turn!;
+    const who = t.seats[t.turn]!.user;
+    const ws = [a, b, c].find(x => pg.players.find(p => p.ws === x)!.key === who)!;
+    // Ann always takes the smallest pile, the others the biggest: her picks end short of a deck
+    const sizes = t.piles.map((p, i) => [p.length, i] as const).filter(([n]) => n > 0).sort((x, y) => x[0] - y[0]);
+    const pile = who === ann ? sizes[0]![1] : sizes[sizes.length - 1]![1];
+    pregameAct(ws, { kind: 'pile', pile }, 1, rank);
+  }
+  const short = pg.turn!.seats.find(x => x.user === ann)!.picks.length;
+  assert.ok(short < 30, `non-vacuous: Ann drafted ${short}`);
+  for (const p of pg.players) {
+    assert.ok(p.pool!.length >= 30, `${p.name}: ${p.pool!.length} cards, enough for a deck`);
+    assert.ok(p.pool!.every(n => pool.includes(n)), 'made up from the same elements');
+  }
 });

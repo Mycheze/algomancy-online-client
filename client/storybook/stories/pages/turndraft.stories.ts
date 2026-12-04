@@ -10,8 +10,8 @@ import { CHROME, page } from './_page.ts';
 
 const C = (from: number, n: number): string[] => DECK_LIST.slice(from, from + n);
 const PICKS = C(0, 9);
-const seats = (mine: boolean, open?: string[]): TurnDraftView['seats'] => [
-  { name: 'Ann', me: false, active: !mine, picks: 9, ...(open ? { open } : {}) },
+const seats = (mine: boolean): TurnDraftView['seats'] => [
+  { name: 'Ann', me: false, active: !mine, picks: 9 },
   { name: 'You', me: true, active: mine, picks: 9 },
 ];
 const base = (over: Partial<TurnDraftView>): TurnDraftView => ({
@@ -19,7 +19,7 @@ const base = (over: Partial<TurnDraftView>): TurnDraftView => ({
   ...over,
 });
 const view = (t: TurnDraftView, over: Partial<TurnPageView> = {}): TurnPageView => ({
-  event: "Mycheze's cube", t, choice: NO_CHOICE, sent: false, msLeft: 42_000, split: 0.7, pw: 112, openPicks: null, ...over,
+  event: "Mycheze's cube", t, choice: NO_CHOICE, sent: false, msLeft: 42_000, split: 0.7, pw: 112, ...over,
 });
 const table = () => ({ ...draftTable(PICKS, [], []), chrome: CHROME });
 
@@ -27,24 +27,24 @@ export default { title: 'Pages/Turn drafts', parameters: { layout: 'fullscreen' 
 
 export const Grid = {
   name: 'Grid: my turn, the middle row chosen',
-  render: () => page(turnDraftHtml(view(base({ cells: C(40, 9), lines: ['r0', 'r1', 'r2', 'c0', 'c1', 'c2'], seats: seats(true, C(60, 9)) }),
+  render: () => page(turnDraftHtml(view(base({ cells: C(40, 9), lines: ['r0', 'r1', 'r2', 'c0', 'c1', 'c2'], seats: seats(true) }),
     { choice: { ...NO_CHOICE, line: 'r1' } }), table())),
 };
 export const GridSecond = {
-  name: 'Grid: the second pick, from what is left; their picks open',
+  name: 'Grid: the second pick, from what is left',
   render: () => {
     const cells = C(40, 9).map((c, i) => (i < 3 ? null : c));
-    return page(turnDraftHtml(view(base({ cells, lines: ['r1', 'r2', 'c0', 'c1', 'c2'], seats: seats(true, C(60, 12)) }), { openPicks: 'Ann' }), table()));
+    return page(turnDraftHtml(view(base({ cells, lines: ['r1', 'r2', 'c0', 'c1', 'c2'], seats: seats(true) }), {}), table()));
   },
 };
 export const GridWaiting = {
   name: 'Grid: Ann is choosing',
-  render: () => page(turnDraftHtml(view(base({ cells: C(40, 9), lines: [], myTurn: false, seats: seats(false, C(60, 9)) })), table())),
+  render: () => page(turnDraftHtml(view(base({ cells: C(40, 9), lines: [], myTurn: false, seats: seats(false) })), table())),
 };
 export const Winchester = {
   name: 'Winchester: four piles, the third chosen',
   render: () => page(turnDraftHtml(view(base({
-    format: 'winchester', stack: 52, rounds: 0, round: 1, seats: seats(true, C(60, 7)),
+    format: 'winchester', stack: 52, rounds: 0, round: 1, seats: seats(true),
     piles: [C(40, 3), C(43, 1), C(44, 5), C(49, 2)].map(p => ({ count: p.length, cards: p })),
   }), { choice: { ...NO_CHOICE, pile: 2 }, split: 0.6, pw: 120 }), table())),
 };

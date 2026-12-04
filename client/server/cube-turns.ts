@@ -335,12 +335,10 @@ export const turnSeatOf = (s: TurnState, user: string): number => s.seats.findIn
 export function turnView(s: TurnState, seat: number): TurnDraftView {
   const me = s.seats[seat];
   const myTurn = !s.done && seat === s.turn;
-  const open = s.format === 'grid' || s.format === 'winchester';
   const v: TurnDraftView = {
     format: s.format,
     seats: s.seats.map((x, i) => ({
       name: x.name, me: i === seat, active: !s.done && i === s.turn, picks: x.picks.length,
-      ...(open && i !== seat ? { open: [...x.picks] } : {}),
     })),
     myTurn,
     deadline: turnDue(s),

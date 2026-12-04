@@ -190,8 +190,6 @@ export interface TurnSeatView {
   /** this seat is to act */
   active: boolean;
   picks: number;
-  /** grid, winchester (every pick is in the open): the picks themselves */
-  open?: string[];
 }
 
 /** what the player in one seat sees of a turn draft: never a hidden card that is not theirs */

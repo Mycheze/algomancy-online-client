@@ -30,6 +30,10 @@ import {
   TABLE_DEFAULTS, TABLE_LIMITS, TABLE_PLAYERS, act, advanceTurns, autoAction, isTableFormat, startTurns, tableMath, turnSeatOf, turnView,
 } from './cube-turns.ts';
 import { dealSealed, sealedCube } from './cube-sealed.ts';
+import { rng as seeded } from './league.ts';
+
+/** a deck's least (engine/src/apply.ts checkDeck) */
+const DECK_MIN = 30;
 import { rngShuffle } from '../engine/src/rng.ts';
 import {
   choiceDone, cleanChoice, elementCount, isElement, isMethod,
@@ -69,8 +73,9 @@ export const ROOM_FORMATS: readonly RoomFormat[] = ['live', 'winston', 'winchest
 export const isRoomFormat = (v: unknown): v is RoomFormat => (ROOM_FORMATS as readonly unknown[]).includes(v);
 /** a format whose decks are built in the room, from a pool */
 export const isPooled = (f: RoomFormat): boolean => f === 'sealed' || isTableFormat(f);
-/** a pool format's cube: this many elements' deck cards, one copy each (five is the standard cube) */
-export const POOL_ELEMENTS = 5;
+/** a pool format's cube: the chosen elements' deck cards, one copy each — two each when one copy is
+ *  too few for the format's numbers (the copy cap) */
+export const POOL_COLORS = { min: 2, max: 5, def: 3 } as const;
 export const SEALED_ROOM = { min: 30, max: 90, def: 60 } as const;
 export const BUILD_MIN = { min: 3, max: 30, def: 10 } as const;
 /** a stage of a pool format; `lobby` is every room before its start */
@@ -93,6 +98,8 @@ export interface RoomSettings {
   sealedCards: number;
   /** a pool format: minutes to build a deck */
   buildMin: number;
+  /** a pool format: how many elements its cube is made of */
+  poolColors: number;
 }
 
 export interface Pregame {
@@ -113,6 +120,8 @@ export interface Pregame {
   /** the elements settled at the start */
   els: Element[] | null;
   turn: TurnState | null;
+  /** a turn draft: the cube's cards it never dealt, which top up a pool short of a deck */
+  spare: string[];
   /** building: when the decks not built by then are built for their players */
   buildUntil: number | null;
 }
@@ -147,11 +156,11 @@ export function openPregame(code: string, o: PregameOpen): Pregame {
     settings: {
       mode: o.mode, rules: o.competitive ? 'competitive' : 'casual', clock: o.clock,
       method: fixed.length && !pooled ? 'host' : 'pick', bestOf: 1, hostEls: pooled ? [] : fixed,
-      format, table: { ...TABLE_DEFAULTS }, sealedCards: SEALED_ROOM.def, buildMin: BUILD_MIN.def,
+      format, table: { ...TABLE_DEFAULTS }, sealedCards: SEALED_ROOM.def, buildMin: BUILD_MIN.def, poolColors: POOL_COLORS.def,
     },
     // custom rules are a live draft's
     custom: !!o.custom && !pooled, customCount: pooled ? null : o.customCount ?? null, players: [], host: null, removed: new Set(),
-    created: Date.now(), stage: 'lobby', els: null, turn: null, buildUntil: null,
+    created: Date.now(), stage: 'lobby', els: null, turn: null, spare: [], buildUntil: null,
   };
   games.set(pg.code, pg);
   return pg;
@@ -162,7 +171,7 @@ export const modeOf = (f: RoomFormat): 'draft' | 'constructed' => (f === 'live' 
 
 /** how many elements a game of `n` players here is played with (a pool format: its cube's) */
 export const elementsFor = (pg: Pregame, n: number): number =>
-  (isPooled(pg.settings.format) ? POOL_ELEMENTS : pg.customCount ?? elementCount(n));
+  (isPooled(pg.settings.format) ? pg.settings.poolColors : pg.customCount ?? elementCount(n));
 
 /** the room's elements are chosen (the live draft's, or a pool's cube) */
 export const choosesElements = (s: RoomSettings): boolean => s.format !== 'prebuilt';
@@ -315,6 +324,10 @@ export function setSetting(ws: WebSocket, key: unknown, value: unknown): Pregame
     s.table = { ...s.table, [k]: num(TABLE_LIMITS[k][0], TABLE_LIMITS[k][1]) };
   } else if (key === 'sealedCards') s.sealedCards = num(SEALED_ROOM.min, SEALED_ROOM.max);
   else if (key === 'buildMin') s.buildMin = num(BUILD_MIN.min, BUILD_MIN.max);
+  else if (key === 'poolColors') {
+    s.poolColors = num(POOL_COLORS.min, POOL_COLORS.max);
+    if (s.hostEls.length > s.poolColors) s.hostEls = s.hostEls.slice(0, s.poolColors);
+  }
   else if (key === 'rules' && (value === 'casual' || value === 'competitive')) s.rules = value;
   else if (key === 'clock') s.clock = typeof value === 'number' && value > 0 ? value : null;
   else if (key === 'bestOf' && (value === 1 || value === 3)) {
@@ -496,18 +509,25 @@ export function pregameView(pg: Pregame, ws: WebSocket): PregameView {
 export function beginPooled(pg: Pregame, pool: string[], els: Element[], seed: number, now: number): void {
   const s = pg.settings;
   const here = present(pg);
+  const short = (need: number): string =>
+    `${els.length} elements hold ${pool.length} cards (${pool.length * 2} at two of each): too few for ${need}. Choose more elements or smaller numbers`;
   if (s.format === 'sealed') {
-    const cube = sealedCube(pool, 1);
-    if (here.length * s.sealedCards > cube.length) {
-      throw new IllegalAction(`those elements hold ${cube.length} cards: too few for ${here.length} pools of ${s.sealedCards}`);
-    }
+    const need = here.length * s.sealedCards;
+    const cube = sealedCube(pool, need <= pool.length ? 1 : 2);
+    if (need > cube.length) throw new IllegalAction(short(need));
     const pools = dealSealed(cube, here.length, s.sealedCards, false, seed);
     here.forEach((p, i) => { p.pool = pools[i]!; });
     toBuilding(pg, now);
   } else if (isTableFormat(s.format)) {
-    const m = tableMath(s.format, s.table, here.length, pool.length);
-    if (!m.ok) throw new IllegalAction(`those elements hold ${pool.length} cards: ${m.why}`);
-    pg.turn = startTurns(s.format, s.table, here.map(p => ({ user: p.key, name: p.name })), pool, seed, now);
+    const once = tableMath(s.format, s.table, here.length, pool.length);
+    const cube = once.ok ? pool : pool.flatMap(n => [n, n]);
+    const m = once.ok ? once : tableMath(s.format, s.table, here.length, cube.length);
+    if (!m.ok) throw new IllegalAction(m.need > cube.length ? short(m.need) : m.why ?? 'that cannot be dealt');
+    pg.turn = startTurns(s.format, s.table, here.map(p => ({ user: p.key, name: p.name })), cube, seed, now);
+    const dealt = new Map<string, number>();
+    for (const n of [...pg.turn.stack, ...pg.turn.piles.flat(), ...pg.turn.cells.filter((x): x is string => !!x), ...pg.turn.faceUp,
+      ...pg.turn.seats.flatMap(x => x.hand)]) dealt.set(n, (dealt.get(n) ?? 0) + 1);
+    pg.spare = cube.filter(n => { const k = dealt.get(n) ?? 0; if (k > 0) { dealt.set(n, k - 1); return false; } return true; });
     pg.stage = 'drafting';
   } else throw new IllegalAction('that room has no pool');
   pg.els = [...els];
@@ -516,6 +536,16 @@ export function beginPooled(pg: Pregame, pool: string[], els: Element[], seed: n
 
 function toBuilding(pg: Pregame, now: number): void {
   if (pg.turn) for (const p of pg.players) { const i = turnSeatOf(pg.turn, p.key); if (i >= 0) p.pool = [...pg.turn.seats[i]!.picks]; }
+  // Winston and Winchester take whole piles, so a pool can end short of a deck: the cube's undealt cards
+  // (at random, by the draft's seed) make it up to one
+  if (pg.turn) {
+    const spare = [...pg.spare];
+    const rand = seeded(pg.turn.seed);
+    for (const p of pg.players) {
+      while (p.pool && p.pool.length < DECK_MIN && spare.length) p.pool.push(spare.splice(Math.floor(rand() * spare.length), 1)[0]!);
+    }
+    pg.spare = spare;
+  }
   pg.stage = 'building';
   pg.buildUntil = now + pg.settings.buildMin * 60_000;
 }

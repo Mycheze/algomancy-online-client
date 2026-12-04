@@ -243,7 +243,7 @@ export const FORMAT_HINTS: Record<DraftFormat | ConstructedFormat, string> = {
   housman: 'Two to four players draft a cube first: swap cards from your hand with the face-up ones; your hand is your pick.',
   grid: 'Two or three players draft a cube first: take a row or a column of a 3×3 grid; the next player takes from what is left.',
   prebuilt: 'Bring a deck you built.',
-  sealed: 'Everyone opens a pool from a cube of five elements and builds a deck from it, then you play.',
+  sealed: 'Everyone opens a pool from a cube of the chosen colors and builds a deck from it, then you play.',
   single: 'Thirty copies of one card against thirty of your opponent’s. It rates the cards, not you.',
 };
 
@@ -599,7 +599,7 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
     return { rows, go: create('Host a Cube draft', { dataBtn: 'home-cube-host', title: 'draft with a group, then play a tournament' }) };
   }
   if (fmt !== 'live') {
-    // a turn draft's room: the cube is five elements, chosen in the room; the custom rules are a live draft's
+    // a turn draft's room: its cube's colors are chosen in the room; the custom rules are a live draft's
     return { rows, go: create('Create room', { dataBtn: 'newgame', attrs: { 'data-mode': 'draft', 'data-format': fmt, ...rules } }) };
   }
   const custom = d.custom ? 'Create custom room' : 'Create room';

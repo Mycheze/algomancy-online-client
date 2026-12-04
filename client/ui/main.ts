@@ -219,7 +219,7 @@ import { frameChromeView, keepArt, setChromeSource } from './pages/frame.ts';
 import { revealHtml } from './pages/lobby.ts';
 import { postGameHtml, postGameView } from './pages/postgame.ts';
 import { handleRoomButton as roomButton, isRoom, paintRoom, roomClickedAway } from './room.ts';
-import { closeRoomStage, paintRoomStage, roomSuggested } from './roomdraft.ts';
+import { closeRoomStage, paintRoomStage, roomRefused, roomSuggested } from './roomdraft.ts';
 const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
 
 /** chess-clock snapshot the server attaches to every state broadcast (#6);
@@ -994,6 +994,8 @@ class NetBackend implements Backend {
       uiError = m.msg ?? 'this room is gone';
       render(); return;
     }
+    // docs/27 §17: a refused deck is said in the builder that sent it
+    if (m.t === 'error' && roomRefused(m.msg)) return;
     if (m.t === 'error') {
       // CR D5.4c: never say "no" about a board the player cannot see yet — spend
       // the queue first, so the refusal lands on the state it is about

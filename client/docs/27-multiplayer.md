@@ -823,15 +823,19 @@ tournament; every room here is one game, a duel or a 3–4 player free-for-all.
 
 A **pool format** (Sealed and the four turn drafts) makes the decks in the room after the host's Start:
 
-1. The elements are settled as §15 says, but a pool's cube is **five** elements (`POOL_ELEMENTS`), one copy
-   of each deck card (320 for the base five): three would not deal a 3-player Grid or a 4-player Housman.
+1. The elements are settled as §15 says, and the cube is those elements' deck cards, one copy each. How many
+   elements is the host's **Colors** setting (2–5, default 3, as a live draft). When one copy is too few for
+   the format's numbers, the cube holds two of each (the copy cap); when even that is too few, Start says so.
 2. `drafting` (turn drafts): the format's state machine (`server/cube-turns.ts`, rules from Lucky Paper;
    Winston the classic three face-down piles) runs in the room. Each player's screen is the cube draft's
    pick screen with the format's layout in the pack's place (`ui/pages/turndraft.ts`). A turn has a clock
    (Off / 30 s / 1 m / 2 m); when it runs out, or for a player who has left, the move is made with the bots'
-   score. Sealed skips this: each player is dealt their own pool (45 / 60 / 75 / 90).
+   score. Every pick is private: no player is shown another's picks. Winston and Winchester take whole piles,
+   so a pool can end short of a deck; the cube's undealt cards (at random) make it up to 30. Sealed skips
+   this: each player is dealt their own pool (45 / 60 / 75 / 90).
 3. `building`: each player builds from their pool in the cube builder (Suggest, Submit deck) against the
    build clock (5 / 10 / 15 / 20 m). A deck is ≥ 30 from the pool, the copy cap; no sideboard (one game).
+   A refused deck is said in the builder.
    When the clock runs out, a player's deck not in is their suggested one.
 4. Every deck in: the room deals the game as a constructed game with those decks — two players replayed into
    a room, three or four at a table — exactly as a Prebuilt room's Start does.

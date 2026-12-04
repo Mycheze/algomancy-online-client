@@ -19,8 +19,12 @@ import * as tt from './tabletop.ts';
 let hidden: string | null = null;
 /** taking the screen down ourselves: its Back is not the player's */
 let quiet = false;
-/** the Suggest waiting for the server's answer */
+/** the Suggest waiting for the server's answer, and the Submit: the deck in (null), or the refusal */
 let suggestWait: ((main: string[] | null) => void) | null = null;
+let submitWait: ((err: string | null) => void) | null = null;
+/** the deck that Submit sent, sorted: the view that holds it is the answer */
+let sentDeck = '';
+const deckKey = (cards: readonly string[]): string => [...cards].sort().join('\u0001');
 /** the build's deadline by this browser's clock, and its ticking */
 let buildEnd: number | null = null;
 let ticker: ReturnType<typeof setInterval> | null = null;
@@ -61,6 +65,7 @@ function tick(): void {
  */
 export function paintRoomStage(app: HTMLElement, w: RoomWire, send: (m: ClientMsg) => void, rerender: () => void): boolean {
   if (w.stage === 'lobby') { closeRoomStage(); return false; }
+  if (submitWait && w.stage === 'building' && w.built && deckKey(w.built) === sentDeck) { const done = submitWait; submitWait = null; done(null); }
   if (hidden === stageKey(w)) return false;
   const view = roomCubeView(w);
   const back = (): void => { if (!quiet) { hidden = stageKey(w); rerender(); } };
@@ -77,7 +82,12 @@ export function paintRoomStage(app: HTMLElement, w: RoomWire, send: (m: ClientMs
   try { stopCubeDraft(); } finally { quiet = false; }
   buildEnd = w.buildUntil != null ? w.buildUntil - (w.now ?? Date.now()) + Date.now() : null;
   const acts: CubeBuildActs = {
-    submit: async main => { send({ t: 'table', op: 'build', main }); return null; },
+    submit: main => new Promise(res => {
+      submitWait?.('Sent again.');
+      submitWait = res;
+      sentDeck = deckKey(main);
+      send({ t: 'table', op: 'build', main });
+    }),
     suggest: () => new Promise(res => {
       suggestWait?.(null);
       suggestWait = got => res(got ? { main: got, side: [] } : null);
@@ -100,6 +110,15 @@ export function roomSuggested(main: string[]): void {
   w?.(main);
 }
 
+/** a refusal from the server: the Submit waiting for it says why. True when it was the Submit's */
+export function roomRefused(msg: string): boolean {
+  const w = submitWait;
+  if (!w) return false;
+  submitWait = null;
+  w(msg.charAt(0).toUpperCase() + msg.slice(1));
+  return true;
+}
+
 /** Back to the draft or the build from the room page */
 export function showRoomStage(): void { hidden = null; }
 
@@ -113,4 +132,6 @@ export function closeRoomStage(): void {
   buildEnd = null;
   suggestWait?.(null);
   suggestWait = null;
+  submitWait?.(null);
+  submitWait = null;
 }

@@ -76,7 +76,7 @@ export function handleRoomButton(btn: HTMLElement, w: RoomWire, send: (m: Client
     case 'room-set': {
       const key = btn.dataset['key'] ?? '';
       const raw = btn.dataset['value'] ?? '';
-      const numeric = key === 'bestOf' || key === 'sealedCards' || key === 'buildMin' || key.startsWith('table.');
+      const numeric = key === 'bestOf' || key === 'sealedCards' || key === 'buildMin' || key === 'poolColors' || key.startsWith('table.');
       const value = key === 'clock' ? (Number(raw) || null) : numeric ? Number(raw) : raw;
       send({ t: 'table', op: 'set', key, value });
       return true;

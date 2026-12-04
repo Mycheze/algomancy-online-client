@@ -30,7 +30,7 @@ const grid = (over: Partial<TurnDraftView> = {}): TurnDraftView => ({
   cells: C(40, 9), lines: ['r0', 'r1', 'r2', 'c0', 'c1', 'c2'], ...over,
 });
 const page = (t: TurnDraftView, over: Partial<TurnPageView> = {}): TurnPageView => ({
-  event: 'E', t, choice: NO_CHOICE, sent: false, msLeft: null, split: 0.6, pw: 100, openPicks: null, ...over,
+  event: 'E', t, choice: NO_CHOICE, sent: false, msLeft: null, split: 0.6, pw: 100, ...over,
 });
 
 test('§1 a tap chooses, the same tap again moves', () => {
@@ -113,7 +113,7 @@ const rowLabels = (h: string): string[] => [...h.matchAll(/<span class="rmlabel"
 
 test('§3 the room page', () => {
   const host = roomHtml(view(wire()));
-  assert.deepEqual(rowLabels(host), ['Game', 'Format', 'Grids', 'Turn clock', 'Build time', 'Rules', 'Clock', 'Elements']);
+  assert.deepEqual(rowLabels(host), ['Game', 'Format', 'Colors', 'Grids', 'Turn clock', 'Build time', 'Rules', 'Clock', 'Elements']);
   assert.match(host, /data-key="format" data-value="grid"|data-value="grid"[^>]*data-key="format"/);
   for (const f of ['live', 'winston', 'winchester', 'housman']) assert.match(host, new RegExp(`data-value="${f}"`), f);
   assert.doesNotMatch(host, /data-value="sealed"/, 'Sealed is a Constructed format');
@@ -121,18 +121,18 @@ test('§3 the room page', () => {
   assert.match(host, /data-btn="room-el"/, 'the cube\'s elements are chosen');
   assert.doesNotMatch(host, /data-btn="room-deck"/, 'no deck is brought');
   assert.match(host, /2 players · Grid/);
-  assert.match(host, /<button[^>]*title="Two or three players draft a five-element cube[^"]*"[^>]*data-value="grid"|data-value="grid"[^>]*title="Two or three/, 'what a format is, on hover');
+  assert.match(host, /<button[^>]*title="Two or three players draft a cube of the chosen colors[^"]*"[^>]*data-value="grid"|data-value="grid"[^>]*title="Two or three/, 'what a format is, on hover');
   assert.doesNotMatch(host, /rmnote2/, 'and no note under the settings');
 
   const sealed = roomHtml(view(wire({}, { mode: 'constructed', format: 'sealed', sealedCards: 60 })));
-  assert.deepEqual(rowLabels(sealed), ['Game', 'Format', 'Pool size', 'Build time', 'Rules', 'Clock', 'Elements']);
+  assert.deepEqual(rowLabels(sealed), ['Game', 'Format', 'Colors', 'Pool size', 'Build time', 'Rules', 'Clock', 'Elements']);
   const prebuilt = roomHtml(view(wire({}, { mode: 'constructed', format: 'prebuilt' })));
   assert.deepEqual(rowLabels(prebuilt), ['Game', 'Format', 'Rules', 'Clock', 'Best of'], 'Prebuilt is the constructed room it was');
 
   const guest = roomHtml(view(wire({ host: false, players: [P('Ana', { host: true }), P('Bo', { you: true })] },
     { format: 'winchester', table: { grids: 18, perPlayer: 45, piles: 4, rounds: 9, hand: 5, faceUp: 9, exchanges: 3, turnSec: 60 } })));
   const chips = [...guest.matchAll(/<span class="rmchip">([^<]+)<\/span>/g)].map(m => m[1]);
-  assert.deepEqual(chips.slice(0, 6), ['Draft', 'Winchester', '45 cards each', '4 piles', '1m turns', '10m to build']);
+  assert.deepEqual(chips.slice(0, 7), ['Draft', 'Winchester', '3 colors', '45 cards each', '4 piles', '1m turns', '10m to build']);
 
   const drafting = roomHtml(view(wire({ stage: 'drafting', players: [P('Ana', { you: true, host: true }), P('Bo')] })));
   assert.match(drafting, /The draft is on/);
