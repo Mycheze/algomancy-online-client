@@ -532,6 +532,8 @@ export function handleButton(btn: HTMLElement): boolean {
         weeks: Number(val('lg-new-weeks')), perWeek: Number(val('lg-new-per')),
         auto: checked('lg-new-auto'), hidden: checked('lg-new-hidden'),
         format: formatOfVal(val('lg-new-format')),
+        play: val('lg-new-play') === 'open' ? 'open' : 'paired', minGames: Number(val('lg-new-min')),
+        lateUntil: Number(val('lg-new-late')), elements: val('lg-new-elements') === 'rank' ? 'rank' : 'random',
       }).then(r => {
         if (r.ok) say('Season created.', 'ok'); else say(r.error ?? 'could not create it', 'error');
         if (r.ok) want = String(r['id']);
@@ -554,6 +556,9 @@ export function handleButton(btn: HTMLElement): boolean {
       return true;
     case 'lg-set':
       if (s) void act('/api/league/admin/update', { id: s.id, [btn.dataset['key'] ?? '']: btn.dataset['val'] === '1' });
+      return true;
+    case 'lg-elements':
+      if (s) void act('/api/league/admin/update', { id: s.id, elements: btn.dataset['val'] === 'rank' ? 'rank' : 'random' });
       return true;
     case 'lg-format':
       if (s) void act('/api/league/admin/update', { id: s.id, format: formatOfVal(btn.dataset['val']) });

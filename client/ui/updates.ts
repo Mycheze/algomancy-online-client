@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-05', kind: 'new', text: 'Leagues can now run as open play: no pairings, play anybody as often as you like, and a leaderboard by win rate once you reach the minimum games. League drafts can also choose elements by ranked choice.' },
   { date: '2026-12-03', kind: 'fix', text: 'Rooms: picking a deck far down your deck list no longer throws the list back to the top, and neither does another player readying up.' },
   { date: '2026-12-03', kind: 'change', text: 'Deck builder search: el:deck now counts pips too. A deck whose fire cards need at most two fire pips no longer shows three-pip fire cards.' },
   { date: '2026-12-02', kind: 'new', text: 'Weekly Challenges: "Add a dummy card" puts a face-down filler card in your deck. It can be recycled or discarded but never played, and it never counts in your score.' },

@@ -1047,7 +1047,7 @@ const freshLobby = (method: TrioMethod = 'pick-one', previousTrio?: Element[]): 
 export function setLobbyMethod(room: Room, method: unknown): boolean {
   const lobby = roomLobby(room);
   if (!lobby) return false;
-  // a league room's trio is drawn at random, full stop (docs/20 §5); a picked one stays picked
+  // a league room's method is its season's (random, or ranked choice), fixed; a picked one stays picked
   if (room.league || lobby.method === 'chosen') return false;
   const next = sanitizeMethod(method);
   if (next === lobby.method) return false;
@@ -2926,8 +2926,8 @@ export function createMatch(
 /**
  * The room a league match is played in (docs/20-league.md §5): createMatch's draft branch, but
  *   1. `league` is stamped, so the finished game reports to the league;
- *   2. the lobby uses the 'random' method, drawn only once both players are ready, so nobody
- *      sees a pack before the opponent arrives (dealing at creation would skip the lobby);
+ *   2. the lobby uses the season's method ('random', or 'rank' for ranked choice), resolved only
+ *      once both players are ready, so nobody sees a pack before the opponent arrives;
  *   3. `rated` is the caller's: system-made pairings move the rating, a week-0 game does not.
  * `users` is stamped before either client connects, so seatVerdict admits only the two players.
  */
@@ -2938,6 +2938,7 @@ export function createLeagueRoom(
   league: RoomLeague,
   rated: boolean,
   mode: 'draft' | 'constructed' = 'draft',
+  elements: 'random' | 'rank' = 'random',
 ): Room {
   const seed = (Math.random() * 1e9) >>> 0;
   const names: [string, string] = [a.username, b.username];
@@ -2947,7 +2948,7 @@ export function createLeagueRoom(
   const room = mode === 'constructed'
     ? createRoom(code, seed, names, 'constructed', undefined, leaguePlaceholderDeck(), undefined, MATCH_CLOCK_MS.constructed)
     : createRoom(code, seed, names, 'draft', undefined, undefined, undefined, MATCH_CLOCK_MS.draft);
-  if (mode === 'draft') room.lobby = freshLobby('random');
+  if (mode === 'draft') room.lobby = freshLobby(elements);
   room.users = [a.userId, b.userId];
   room.league = { ...league };
   if (rated) room.rated = true;

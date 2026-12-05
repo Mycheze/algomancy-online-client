@@ -552,6 +552,28 @@ November:
 **Still not built:** the mid-week `reminder`s, the simulation driver
 `league-sim.ts`, and the league achievements.
 
+## 10c. Open play and ranked-choice elements (December 2026)
+
+The owner, 2026-12-05, for the holiday season: live draft, casual rules,
+ranked-choice elements, and no pairings: "play who you can, as many matches as
+you want. Play at least 10 games to get on the leaderboard." Four weeks and a
+final; late sign-ups through week 3.
+
+- `Season.play = 'open'` (absent = paired) and `minGames` (default 10). From
+  week 1 until the final any two entrants may start a league game (the
+  week-0 challenge, uncapped), one unfinished game per pair at a time. A game
+  stays playable across week boundaries (`closesIn`) and an unfinished one
+  vanishes when the final opens. No skips, no re-pairing, no preview.
+- The table (`standings(…, { minGames })`) ranks win rate among the players
+  with `minGames` decided games; ties OMW%, then more games, then head to
+  head. Below the bar: `qualified: false`, `rank: 0`. The final is the top two
+  qualified players.
+- Open-play games are NOT rated (two players chose each other, as in week 0);
+  the final is.
+- `Season.elements = 'rank'` (absent = random) fixes a draft season's league
+  lobbies to the `rank` trio method instead of `random`.
+- Tests: server 1721, ui 1733, `bot/test/test_league.py` §8.
+
 ## 10b. PARKED 2026-09-28: getting it up for testing
 
 Everything is on branch **`league`** in the worktree
