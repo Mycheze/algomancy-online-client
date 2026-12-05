@@ -36,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import '../../engine/src/cards/registry.ts';
 import { DECK_LIST } from '../../engine/src/cards/registry.ts';
 import { getCard } from '../../engine/src/cards/dsl.ts';
-import { newChallengeGame, type ChallengeDef } from '../../engine/src/challenge.ts';
+import { DUMMY_CARD, newChallengeGame, type ChallengeDef } from '../../engine/src/challenge.ts';
 import { bracketWidth, challengeStripHtml, stripStep, stripWidth } from '../deckstrip.ts';
 import { stripIndexAt } from '../piletable.ts';
 import { BROWSER_KEYS } from '../legal.ts';
@@ -185,6 +185,20 @@ test('§4 strip → scratch leaves the deck, scratch → strip joins it, a pool 
   html = ui.click({ btn: 'tt-add', 'tt-src': `binder|${pick}` });
   assert.deepEqual(names(html), [...was, pick], 'a tap on a pool card adds one copy at the bottom');
   assert.deepEqual(draft(), [...was, pick]);
+});
+
+test('BL-87: Add a dummy card puts one face-down Dummy Card at the bottom of the deck, and Undo takes it back', () => {
+  let html = ui.html();
+  const was = names(html);
+  assert.match(html, /data-btn="ch-dummy"[^>]*>Add a dummy card</, 'the table\'s toolbar offers it');
+  html = ui.click({ btn: 'ch-dummy' });
+  html = ui.click({ btn: 'ch-dummy' });
+  assert.deepEqual(names(html), [...was, DUMMY_CARD, DUMMY_CARD], 'one copy per tap, at the bottom');
+  assert.deepEqual(draft(), [...was, DUMMY_CARD, DUMMY_CARD], 'and the draft is saved');
+  assert.match(html, /data-card="Dummy Card"[^>]*>(?:(?!<\/div>)[\s\S])*?Cardback\.jpg/, 'drawn as the card back');
+  html = ui.click({ btn: 'tt-undo' });
+  html = ui.click({ btn: 'tt-undo' });
+  assert.deepEqual(names(html), was, 'the table\'s Undo takes them back');
 });
 
 test('§5 Back is the challenge page with the new order; its button opens the table again', () => {

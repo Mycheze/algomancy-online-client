@@ -6,7 +6,7 @@ import * as acct from './account.ts';
 import { showToast } from './components/index.ts';
 import { chooseDeck, chosenDeck, type ChosenDeck } from './util.ts';
 import { deckPickerView, wireDeckPicker } from './pages/deckpicker.ts';
-import { frameChromeView, keepArt } from './pages/frame.ts';
+import { frameChromeView, paintFrame } from './pages/frame.ts';
 import { formatOf, roomHtml, type RoomDeck, type RoomView, type RoomWire } from './pages/room.ts';
 import { roomFriendsBody } from './inbox.ts';
 import type { ClientMsg } from '../shared/protocol.ts';
@@ -42,7 +42,8 @@ export function roomView(w: RoomWire, error: string): RoomView {
 }
 
 export function paintRoom(app: HTMLElement, w: RoomWire, error: string, send: (m: ClientMsg) => void, rerender: () => void): void {
-  keepArt(app, () => { app.innerHTML = roomHtml(roomView(w, error)); });
+  // every repaint (a deck picked, another player readying) keeps the deck list's scroll and the pictures
+  paintFrame(app, roomHtml(roomView(w, error)));
   if (formatOf(w.settings) === 'prebuilt') wireDeckPicker(rerender);
   wireSeatDrag(app, w, send);
   // signed out, your name is typed on your own seat: Enter or leaving the box sends it

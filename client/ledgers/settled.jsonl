@@ -1814,3 +1814,15 @@
 {"id":"#450","on":"2026-12-01","as":"fixed","to":["CT-583"]}
 {"id":"CT-584","on":"2026-12-01","as":"done"}
 {"id":"#447","on":"2026-12-01","as":"fixed","to":["CT-584"]}
+{"id":"#451","on":"2026-12-02","as":"ticket","to":["BL-87"],"note":"The owner asking where the dummy challenge cards are: the same request as #439, filed as BL-87, which never reached the queue because its two design asks were open. The asks are settled from his words (no element; implementation choice left to the work run), so BL-87 is now ready."}
+{"id":"BL-87","on":"2026-12-02","as":"done"}
+{"id":"#439","on":"2026-12-02","as":"fixed","to":["BL-87"]}
+{"id":"#451","on":"2026-12-02","as":"fixed","to":["BL-87"]}
+{"id":"#452","on":"2026-12-03","as":"ticket","to":["BL-88"],"note":"Could not reproduce at the search: a fire deck with two-pip cards gets one-, two- and three-pip fire cards under el:deck. The same player's next report (#453) asks for el:deck to count pips; BL-88 does that and pins this case. Collection mode and mixed-element decks untested."}
+{"id":"#453","on":"2026-12-03","as":"ticket","to":["BL-88"],"note":"Real request: el:deck compares element sets and ignores pips, so a deck of single-pip fire cards still shows three-pip ones."}
+{"id":"BL-88","on":"2026-12-03","as":"done"}
+{"id":"#452","on":"2026-12-03","as":"fixed","to":["BL-88"]}
+{"id":"#453","on":"2026-12-03","as":"fixed","to":["BL-88"]}
+{"id":"#454","on":"2026-12-03","as":"ticket","to":["BL-89"],"note":"Real: the room deck list carries the scroll key the frame restores, but the room repaints without restoring it, so every deck click and every server push rebuilds the list at the top. Read in the code, not yet seen in a browser."}
+{"id":"BL-89","on":"2026-12-03","as":"done"}
+{"id":"#454","on":"2026-12-03","as":"fixed","to":["BL-89"]}

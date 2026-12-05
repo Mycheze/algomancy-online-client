@@ -9,7 +9,7 @@
  */
 import type { Entity, Seat, StackItem } from '../types.ts';
 import {
-  allCardNames, card, firstTarget, getCard, registerAlias, registerSynthetic, unitRestrict,
+  allCardNames, card, DUMMY_CARD, firstTarget, getCard, registerAlias, registerSynthetic, unitRestrict,
   type EffectCtx, type EffectDef,
 } from './dsl.ts';
 import { isEnt, selfOf } from './sets/helpers.ts';
@@ -898,3 +898,15 @@ registerSynthetic({
     },
   },
 });
+
+// A Weekly Challenge's filler card (docs/21 § Deck): a face-down game object a
+// challenge deck may carry. Kind 'object' is neither unit nor spell, so it is
+// outside DECK_LIST and every "unit card" / "spell card" filter, and apply.ts
+// `objectCardOf` refuses every play, cast and mod of it. It can still be
+// drawn, bottomed, recycled and discarded. No element: it pays no affinity.
+registerSynthetic({
+  name: DUMMY_CARD, cost: '', mana: 0, power: 0, toughness: 0,
+  type: 'Game Object', kind: 'object', timing: 'deploy', attrs: [],
+  virus: false, burst: false, augmentAttrs: [], text: '',
+  image: 'Cardback.jpg',
+}, {});

@@ -111,8 +111,9 @@ export function sanitizeLessonDeal(raw: unknown): LessonDeal | undefined {
 }
 
 /** A lesson deck: 1–200 registered cards a player can put in a deck — units and
- * spells, including `lessonOnly` ones — with no 30-card floor and no copy cap.
- * Tokens, markers and resource faces are refused. */
+ * spells, including `lessonOnly` ones, and game objects (a challenge's Dummy
+ * Card) — with no 30-card floor and no copy cap. Tokens, markers and resource
+ * faces are refused. */
 export function checkLessonDeck(cards: unknown): { ok: true; cards: CardName[] } | { ok: false; error: string } {
   if (!Array.isArray(cards) || cards.some(c => typeof c !== 'string')) {
     return { ok: false, error: 'a deck must be a list of card names' };
@@ -125,7 +126,7 @@ export function checkLessonDeck(cards: unknown): { ok: true; cards: CardName[] }
     const c = getCard(n);
     if (/\bResource\b/.test(c.type)) return true;
     if (/Token/.test(c.type) && !c.lessonOnly) return true;
-    return !(c.kind === 'unit' || c.kind === 'spell' || c.kind === 'spellUnit');
+    return !(c.kind === 'unit' || c.kind === 'spell' || c.kind === 'spellUnit' || c.kind === 'object');
   }))];
   if (bad.length) return { ok: false, error: `not a deck card: ${bad.slice(0, 5).join(', ')}` };
   return { ok: true, cards: [...list] };

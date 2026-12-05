@@ -207,7 +207,7 @@ function inviteHtml(v: RoomView): string {
   const code = `<div class="rminvitefoot"><span class="rmcode small">${esc(v.room.code)}</span>
     ${button({ labelHtml: `${icon('copy')} Copy link`, dataBtn: 'room-copy' })}</div>`;
   const body = v.signedIn
-    ? `<div id="roomfriends" class="rmfriends">${v.friendsHtml}</div>`
+    ? `<div id="roomfriends" class="rmfriends" data-scroll="room-friends">${v.friendsHtml}</div>`
     : button({ variant: 'link', label: 'Sign in to invite friends', dataBtn: 'acct-open-auth' });
   return `<div class="rminvite" role="dialog" aria-label="Invite">
     <div class="rminvitehead"><h2>Invite</h2>
@@ -341,8 +341,8 @@ export function roomHtml(v: RoomView): string {
       ${r.host && r.players.length > 2 ? `<div class="rmtools">${button({ variant: 'ghost', labelHtml: `${icon('shuffle')} Shuffle seats`, dataBtn: 'room-shuffle' })}</div>` : ''}
       ${inviteHtml(v)}
     </section>
-    <section class="rmside" aria-label="Your setup">
-      <div class="rmpanel rmsettings" data-scroll="room-settings">${settingsHtml(v)}</div>
+    <section class="rmside" aria-label="Your setup" data-scroll="room-side">
+      <div class="rmpanel rmsettings">${settingsHtml(v)}</div>
       <div class="rmpanel rmchoice${formatOf(r.settings) === 'prebuilt' ? '' : ' rmchoice--els'}">${choiceHtml(v)}</div>
       ${note ? statusMessage({ tag: 'p', tone: 'error', className: 'rmnote', text: note }) : ''}
       ${actionHtml(v)}

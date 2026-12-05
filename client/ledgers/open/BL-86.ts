@@ -36,5 +36,5 @@ export default {
     'client/engine/src/challenge.ts',
     'client/docs/21-weekly-challenges.md',
   ],
-  notes: 'Filed in triage 2026-11-29 from report #438. Related: BL-87 (filler cards for a challenge deck), the same pain from the other side.',
+  notes: 'Filed in triage 2026-11-29 from report #438. Related: BL-87 (filler cards for a challenge deck, done 2026-12-02), the same pain from the other side.',
 } satisfies BacklogTicket;

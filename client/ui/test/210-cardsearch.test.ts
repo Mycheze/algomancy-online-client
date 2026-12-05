@@ -19,7 +19,7 @@ import '../../engine/src/cards/registry.ts';
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
 import { allRows, rowFor } from '../cardindex.ts';
 import {
-  FLAGS, KEYS, chipState, deckElements, nextChipState, parseElements, parseQuery, pipCountOf, search,
+  FLAGS, KEYS, chipState, deckElements, deckPips, nextChipState, parseElements, parseQuery, pipCountOf, search,
   stringifyQuery, withChip, withDisplay,
 } from '../cardsearch.ts';
 
@@ -279,11 +279,11 @@ test('is: covers every declared flag and nothing else', () => {
   // three synthetics. So `is:colorless` is genuinely empty among cards, and the
   // count line's "class:all to include them" is the whole explanation.
   assert.equal(count('is:colorless'), 0);
-  assert.equal(allCount('is:colorless'), 44);   // CR D8.1b: + Training Construct, a marker
+  assert.equal(allCount('is:colorless'), 45);   // CR D8.1b: + Training Construct, a marker; + the Dummy Card, a marker
   assert.equal(count('is:notathing'), 0);
   // the three the client scripts but the oracle file does not carry are the
   // check that `is:scripted` is not just "is in the catalogue"
-  assert.equal(allCount('is:scripted'), 496, 'the 492 printed cards plus the four synthetics');
+  assert.equal(allCount('is:scripted'), 497, 'the 492 printed cards plus the five synthetics');
   assert.equal(allCount('is:playable'), CARDS);
   assert.equal(count('class:card'), CARDS);
 });
@@ -475,9 +475,9 @@ test('in: and copies: answer from the open deck, and are empty without one', () 
   assert.equal(search('in:deck', { pool }).total, 0, 'no deck open, nothing is in it');
 });
 
-test('el:deck keeps the cards whose elements fit inside the open deck\'s elements', () => {
+test('el:deck keeps the cards whose elements and pips fit inside the open deck\'s', () => {
   const pool = allRows();
-  const ctx = (names: string[]) => ({ copies: () => 0, maybe: () => 0, elements: () => deckElements(names) });
+  const ctx = (names: string[]) => ({ copies: () => 0, maybe: () => 0, elements: () => deckElements(names), pips: () => deckPips(names) });
   const fire = pool.filter(r => r.factions.includes('fire')).find(r => r.factions.length === 1)!.name;
   const wood = pool.filter(r => r.factions.includes('wood')).find(r => r.factions.length === 1)!.name;
   const deck = [fire, wood];
@@ -486,7 +486,8 @@ test('el:deck keeps the cards whose elements fit inside the open deck\'s element
   const hits = search('el:deck class:all', { pool, ctx: ctx(deck) }).rows;
   assert.ok(hits.length > 0);
   for (const r of hits) assert.ok(r.factions.every(e => e === 'fire' || e === 'wood'), `${r.name} is ${r.factions}`);
-  assert.equal(hits.length, search('el<=fire,wood class:all', { pool }).total, 'el:deck reads as el<=, the subset');
+  const most = deckPips(deck);
+  assert.equal(hits.length, search(`el<=fire,wood el:fire<=${most.fire} el:wood<=${most.wood} class:all`, { pool }).total, 'el:deck reads as el<=, the subset, with each element\'s pips capped');
   assert.ok(hits.some(r => r.factions.length === 0), 'a card with no element fits any deck');
   assert.ok(hits.some(r => r.factions.length === 2), 'the fire/wood hybrids fit');
 
@@ -495,6 +496,32 @@ test('el:deck keeps the cards whose elements fit inside the open deck\'s element
   assert.equal(search('e:deck class:all', { pool, ctx: ctx(deck) }).total, hits.length, 'the aliases read it too');
   assert.equal(parseQuery('el:deck').errors.length, 0);
   assert.equal(search('el:deck', { pool }).total, 0, 'no deck open, nothing to fit inside');
+});
+
+test('BL-88 #452 #453: el:deck fits a card\'s pips under the most a deck card already has in that element', () => {
+  const pool = allRows();
+  const ctx = (names: string[]) => ({ copies: () => 0, maybe: () => 0, elements: () => deckElements(names), pips: () => deckPips(names) });
+  const hits = (q: string, names: string[]) => new Set(search(q + ' class:all', { pool, ctx: ctx(names) }).rows.map(r => r.name));
+  const twoPipFire = ['Aberrant Populace', 'Abyssal Evocation', 'Arc Lightning', 'All-Consuming Blaze', 'Animated Spark', 'Bloodwind Revenant'];
+  assert.deepEqual(deckPips(twoPipFire), { fire: 2 });
+
+  const fit = hits('el:deck', twoPipFire);
+  assert.ok(fit.has('Ignis Sprite') && fit.has('Arc Lightning'), 'one- and two-pip fire cards fit');
+  assert.ok(!fit.has('Emberflame Enlightener'), 'a three-pip fire card does not');
+  for (const n of fit) {
+    const r = pool.find(x => x.name === n)!;
+    assert.ok(r.factions.every(e => e === 'fire') && (r.pips.fire ?? 0) <= 2, `${n} fits`);
+  }
+  assert.ok([...fit].some(n => pool.find(x => x.name === n)!.factions.length === 0), 'a card with no element still fits');
+  assert.equal(fit.size, search('el<=fire el:fire<=2 class:all', { pool }).total, 'exactly the fire-or-colourless cards with at most two fire pips');
+
+  const onePip = hits('el:deck', ['Ignis Sprite', 'Animated Spark']);
+  assert.ok(onePip.has('Ignis Sprite') && !onePip.has('Arc Lightning'), 'a one-pip deck leaves out the two-pip cards');
+
+  const rest = hits('-el:deck', twoPipFire);
+  assert.equal(rest.size + fit.size, pool.length, '-el:deck is exactly what el:deck leaves out');
+  assert.ok(rest.has('Emberflame Enlightener'));
+  assert.equal(hits('el=deck', twoPipFire).size, search('el=fire class:all', { pool }).total, 'el= still compares element sets only');
 });
 
 test('the pool can be narrowed by the caller without the query knowing', () => {

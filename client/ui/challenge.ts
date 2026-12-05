@@ -34,7 +34,7 @@
  * and the header button. Whether to paint at all stays here: not while the
  * tabletop is up over the page (tt.screen()).
  */
-import { BOARD_KINDS, goalText, type BoardKind } from '../engine/src/challenge.ts';
+import { BOARD_KINDS, DUMMY_CARD, goalText, type BoardKind } from '../engine/src/challenge.ts';
 import * as acct from './account.ts';
 import { sheet } from './components/sheet.ts';
 import * as dk from './decks.ts';
@@ -380,6 +380,16 @@ export function handleButton(btn: HTMLElement): boolean {
     case 'ch-tabletop': {
       const h = building ? tabletopHostFor(building) : null;
       if (h) tt.openTabletop(h);
+      return true;
+    }
+    case 'ch-dummy': {
+      if (!building) return true;
+      // on the table: through its one door, so its Undo undoes it
+      if (tt.screen()) {
+        if (!tt.place(tableHost(building), { from: 'binder', name: DUMMY_CARD }, { at: 'strip' })) repaint();
+        return true;
+      }
+      setList([...list, DUMMY_CARD]);
       return true;
     }
     case 'ch-play': if (building) play(building); return true;

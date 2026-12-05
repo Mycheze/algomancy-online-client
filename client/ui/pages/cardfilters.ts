@@ -197,7 +197,7 @@ export function syntaxHelpHtml(btns: FilterBtns = CARDS_BTNS): string {
       <code>el:fire</code> has fire · <code>el:fire,wood</code> has both ·
       <code>el=fire,wood</code> is exactly those two ·
       <code>el&lt;=fire,wood</code> fits inside a fire/wood deck ·
-      <code>el:deck</code> fits inside the elements of the deck you are building ·
+      <code>el:deck</code> fits inside the deck you are building: its elements, and no more pips of one than a card there already has ·
       <code>el:fire&lt;=1</code> asks for at most one fire pip (also <code>=</code> <code>&gt;</code> <code>&lt;</code> <code>&gt;=</code>) ·
       <code>-el:fire</code> is not fire at all.</p>
     <h3><code>is:</code></h3>

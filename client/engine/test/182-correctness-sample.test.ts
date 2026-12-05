@@ -152,7 +152,7 @@ test('the sample is the one seed 212 draws — nobody curated it', () => {
     'Consuming Mass': 'Grim Bargain', Bloatfiend: 'Gzxyclop', Oodvick: 'Its Dark Bubb',
     'Lost Shade': 'No Hand Killer', 'The Birthmother': 'Spore of Regenesis', Stakoloth: 'Unrelenting Horror',
   };
-  const pool = allCardNames().filter(n => !getCard(n).lessonOnly).map(n => DRAWN_AS[n] ?? n).sort();
+  const pool = allCardNames().filter(n => !getCard(n).lessonOnly && getCard(n).kind !== 'object').map(n => DRAWN_AS[n] ?? n).sort();
   assert.equal(pool.length, 495,
     'the pool is 495 = 492 printed + 3 synthetics; a smaller number means a '
     + 'registerSynthetic card is missing and the draw is off a different population');

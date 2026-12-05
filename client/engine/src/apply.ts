@@ -12,7 +12,7 @@ import type {
 import { ACTIVATIONS_PER_TURN, E, GameEnded, IllegalAction, PICKED, STACK_VIRUS_HOSTS, Suspended, hiddenSegment, nthUseKey, other, planningStep, type ChainRest, type CostOpts } from './engine.ts';
 import {
   affinityPips, ambushEffect, canonicalCardName, costAmount, effectByKey, getCard, graftCauseIndex, isAugment, isGraftable,
-  registerSynthetic, requiresTargets, specForSlot, type AbilityCost, type ActivatedAbility, type CardDef,
+  isObjectCard, playedKind, registerSynthetic, requiresTargets, specForSlot, type AbilityCost, type ActivatedAbility, type CardDef,
   type EffectDef,
 } from './cards/dsl.ts';
 import { DECK_LIST, createsOf } from './cards/registry.ts';
@@ -616,6 +616,8 @@ function dispatch(e: E, action: Action): void {
   if (e.s.phase === 'deploy' && action.type !== 'doneDeploying' && action.type !== 'decide' && action.type !== 'amend') {
     (e.s.deployActed ??= e.s.players.map(() => false))[action.seat] = true;
   }
+  const object = objectCardOf(e.s, action);
+  if (object) e.illegal(`${object} cannot be played`);
   switch (action.type) {
     case 'recycleForResource': return doRecycle(e, action.seat, action.handIndex, action.element);
     case 'activateResource': return doActivateResource(e, action.seat, action.index);
@@ -988,7 +990,7 @@ function baseItem(e: E, c: CardDef, seat: Seat, region: number,
   from?: 'hand' | 'cache' | 'bin', unstable = false, fixedX?: number): StackItem {
   const parts: EffectPart[] = c.spellEffect ? [{ effectKey: `spell:${c.name}`, targets: [] }] : [];
   return {
-    id: e.s.nextId++, kind: c.kind, card: c.name, label: c.name,
+    id: e.s.nextId++, kind: playedKind(c), card: c.name, label: c.name,
     controller: seat, region, negated: false, parts,
     // CR 702.6c: a FREE release (fulfilled prophecy) casts an X spell for X = 0 —
     // "for free" waives the whole mana cost, X included, so there is no X
@@ -4014,7 +4016,31 @@ export function amendFrozen(frozen: GameState, action: Extract<Action, { type: '
  * pushed inside each is load-bearing — the UI and the fuzzer index into
  * this list — so a split must never reorder a push.
  */
+/** The game object (kind 'object', the challenge's Dummy Card) an action would
+ * play, cast or attach, or null. Such a card is never played: the dispatcher
+ * refuses the action and `legalActions` never offers it. */
+export function objectCardOf(state: GameState, a: Action): CardName | null {
+  const p = state.players[a.seat];
+  if (!p) return null;
+  let name: CardName | undefined;
+  switch (a.type) {
+    case 'playCard': name = p.hand[a.handIndex]; break;
+    case 'playCached': name = p.cache?.[a.index]?.card; break;
+    case 'playFromBin': name = p.bin[a.binIndex]; break;
+    case 'prophesy': case 'augment': case 'graft':
+      name = a.from === 'hand' ? p.hand[a.index] : a.from === 'bin' ? p.bin[a.index] : p.cache?.[a.index]?.card;
+      break;
+    default: return null;
+  }
+  return name !== undefined && isObjectCard(name) ? name : null;
+}
+
 export function legalActions(state: GameState, seat: Seat): Action[] {
+  const all = legalActionsAll(state, seat);
+  return all.some(a => objectCardOf(state, a)) ? all.filter(a => !objectCardOf(state, a)) : all;
+}
+
+function legalActionsAll(state: GameState, seat: Seat): Action[] {
   const e = new E(structuredClone(state));   // E for queries only
   const s = e.s;
   if (s.phase === 'gameover') return [];

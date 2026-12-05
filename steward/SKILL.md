@@ -514,7 +514,12 @@ notes before editing. Then:
   count>' client/*/test client/ledgers` and run every hit, plus
   `ui/test/225-stack-readout` (every printed X) and `ui/test/243-ally-and-enemy-scope`
   (2026-11-11, BL-03: two new cards, the run fixed the ones its own grep for
-  `496` with a regex found and missed 207 and 209 — red gate, a repair run);
+  `496` with a regex found and missed 207 and 209 — red gate, a repair run),
+  and the card drill — `engine/test/81-card-drill`, `84-card-semantics`,
+  `181-inconclusive-activation-window` (~3 min; every registered card must
+  become a legal play, so a card that is never played leaves it through
+  `drillable` in `engine/test/drill.ts`; 2026-12-02, BL-87: the Dummy Card,
+  red gate, a repair run);
   a page or URL parameter → `server/test/771-link-preview`;
   a file added to or removed from `ui/pages/` or `ui/components/` →
   `ui/test/996-design-system-docs-current` (that folder's README table needs its
