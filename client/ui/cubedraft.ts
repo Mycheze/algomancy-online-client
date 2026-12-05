@@ -46,7 +46,7 @@
  * I pick shows within the ear's 90 ms of my `pick` and its `packnew` is dropped
  * by the cue throttle on purpose — it is one event, and I am looking at it.
  */
-import type { CubeArrange, CubeDraftView, CubeView } from '../server/cube-types.ts';
+import type { CubeArrange, CubeDraftView, CubeView, TurnAction, TurnDraftView } from '../server/cube-types.ts';
 import { SIDEBOARD_MAX } from '../engine/src/matchdeck.ts';
 import { playCue } from './audio.ts';
 import { arrangeOf, emptyLayout, fitLayout, layoutFrom, onTable, sameLayout, type TableLayout } from './cubearrange.ts';
@@ -61,14 +61,22 @@ import {
   clockText, confirmOff, cubeDraftClockHtml, cubeDraftTitleHtml, cubeDraftView, cubePackHtml, cubeSeatsHtml, PACK_SPLIT_KEY, packHint, packScrollKey,
   URGENT_MS, type CubeDraftPageView,
 } from './pages/cubedraft.ts';
+import {
+  NO_CHOICE, TURN_SPLIT_KEY, turnBandHtml, turnClockHtml, turnPageView, turnScrollKey, turnTitleHtml, turnUrgent,
+  type TurnChoice, type TurnPageView,
+} from './pages/turndraft.ts';
 
 export interface CubeActs {
   reserve(card: string): void;
   pick(card: string): void;
+  /** a turn draft's move (docs/27 §17) */
+  act?(action: TurnAction): void;
   /** the table's layout changed: keep it (ui/cube.ts debounces the send) */
   arrange?(a: CubeArrange): void;
   /** Back ("Event"): the table has closed itself; show the event page */
   back?(): void;
+  /** Back's label (a room's draft: "Room") */
+  backLabel?: string;
 }
 
 // ── the pure part (test 1344) ─────────────────────────────────────────
@@ -98,6 +106,40 @@ export function drawKeys(v: CubeDraftPageView): { band: string; ring: string; se
     seats: JSON.stringify([v.seats, v.direction]),
     title: JSON.stringify([v.event, v.packNo, v.pickNo, v.direction]),
   };
+}
+
+/** one layout of a turn draft: a choice made on it is dropped when it changes */
+export function turnKey(t: TurnDraftView): string {
+  return JSON.stringify([t.round, t.stack, t.log, t.look ?? null, t.myTurn, t.hand ?? null, t.faceUp ?? null]);
+}
+
+/** a turn draft's tap: the choice it makes, or the move it sends (a second tap on what is chosen).
+ *  Pure: test 1741. */
+export function turnTap(t: TurnDraftView, c: TurnChoice, btn: string, value: string): { choice: TurnChoice; move: TurnAction | null } {
+  const none = { choice: c, move: null };
+  if (!t.myTurn) return none;
+  switch (btn) {
+    case 'cd-t-line':
+      if (!(t.lines ?? []).includes(value)) return none;
+      return c.line === value ? { choice: c, move: { kind: 'line', line: value } } : { choice: { ...NO_CHOICE, line: value }, move: null };
+    case 'cd-t-pile': {
+      const i = Number(value);
+      if (!Number.isInteger(i) || !(t.piles?.[i]?.count)) return none;
+      return c.pile === i ? { choice: c, move: { kind: 'pile', pile: i } } : { choice: { ...NO_CHOICE, pile: i }, move: null };
+    }
+    case 'cd-t-give':
+      return (t.hand ?? []).includes(value) ? { choice: { ...c, give: c.give === value ? null : value }, move: null } : none;
+    case 'cd-t-take':
+      return (t.faceUp ?? []).includes(value) ? { choice: { ...c, take: c.take === value ? null : value }, move: null } : none;
+    case 'cd-t-take-pile': return t.format === 'winston' ? { choice: c, move: { kind: 'take' } } : none;
+    case 'cd-t-pass': return t.format === 'winston' ? { choice: c, move: { kind: 'pass' } } : none;
+    case 'cd-t-confirm':
+      if (t.format === 'grid' && c.line) return { choice: c, move: { kind: 'line', line: c.line } };
+      if (t.format === 'winchester' && c.pile !== null) return { choice: c, move: { kind: 'pile', pile: c.pile } };
+      if (t.format === 'housman' && c.give && c.take) return { choice: c, move: { kind: 'swap', give: c.give, take: c.take } };
+      return none;
+    default: return none;
+  }
 }
 
 // ── state ─────────────────────────────────────────────────────────────
@@ -139,6 +181,9 @@ let pressedAt = 0;
 /** Back is ours to report — not when this module takes the table down itself */
 let quiet = false;
 let timer: ReturnType<typeof setInterval> | null = null;
+/** a turn draft: my choice on the layout it was made on, and the layout my move was sent from */
+let tchoice: { key: string; choice: TurnChoice } | null = null;
+let tsent: string | null = null;
 
 /** a press longer than this is a lost release (a window left mid-press), not a hold */
 const PRESS_STALE_MS = 10_000;
@@ -163,6 +208,19 @@ function pageView(): CubeDraftPageView | null {
   const d = cur.view.draft;
   return cubeDraftView(cur.view, { reserved: chosen(d), taken: takenNow(d), serverNow: serverNow() });
 }
+
+/** a turn draft's page view, or null (a pod draft) */
+function turnView(): TurnPageView | null {
+  const t = cur?.view.turn;
+  if (!cur || !t) return null;
+  const key = turnKey(t);
+  return turnPageView(cur.view, {
+    choice: tchoice && tchoice.key === key ? tchoice.choice : NO_CHOICE,
+    sent: tsent === key, serverNow: serverNow(),
+  });
+}
+/** what is drawn of a turn draft's band (the clock is ticked in place, not drawn) */
+const turnBandKey = (v: TurnPageView): string => JSON.stringify([v.t, v.choice, v.sent, v.pw, v.split]);
 
 /** is the tabletop showing this event's pick screen? */
 const ours = (): boolean => !!cur && tt.tableOpen() === hostKey(cur.view.code);
@@ -205,7 +263,7 @@ function draftHost(code: string): tt.TableHost {
     key: hostKey(code),
     inUrl: false,
     title: () => cur?.view.config.name ?? '',
-    backLabel: 'Event',
+    backLabel: cur?.acts.backLabel ?? 'Event',
     cards: () => L().piles.flatMap(p => p.cards),
     side: () => L().side,
     sideMax: SIDEBOARD_MAX,
@@ -214,13 +272,18 @@ function draftHost(code: string): tt.TableHost {
     // no pool: the pack is the band, and every pick stays on the table
     pool: false,
     band: () => {
+      const tv = turnView();
+      if (tv) {
+        drawn = { band: turnBandKey(tv), ring: '', seats: '', title: turnTitleHtml(tv) };
+        return { html: turnBandHtml(tv), split: tv.split, splitKey: TURN_SPLIT_KEY, what: 'pack' };
+      }
       const v = pageView()!;
       drawn = drawKeys(v);
       ringed = { reserved: v.reserved, hint: packHint(v) };
       return { html: cubePackHtml(v), split: v.split, splitKey: PACK_SPLIT_KEY, what: 'pack' };
     },
-    titleHtml: () => { const v = pageView(); return v ? cubeDraftTitleHtml(v) : ''; },
-    toolsHtml: () => { const v = pageView(); return v ? cubeDraftClockHtml(v) : ''; },
+    titleHtml: () => { const tv = turnView(); if (tv) return turnTitleHtml(tv); const v = pageView(); return v ? cubeDraftTitleHtml(v) : ''; },
+    toolsHtml: () => { const tv = turnView(); if (tv) return turnClockHtml(tv); const v = pageView(); return v ? cubeDraftClockHtml(v) : ''; },
     pageClass: 'cdpage',
     commit: next => {
       if (!table) return;
@@ -283,11 +346,34 @@ function patchRing(v: CubeDraftPageView): boolean {
   return true;
 }
 
+/** a turn draft's band again, in place, its scroll kept on the same layout */
+function patchTurnBand(v: TurnPageView): void {
+  const el = q('.cdpack');
+  if (!el) { tt.tabletopChanged(); return; }
+  const was = el.querySelector<HTMLElement>('.ttpoolresults');
+  const top = was && was.dataset['scroll'] === turnScrollKey(v.t) ? was.scrollTop : 0;
+  keepArt(el.parentElement ?? el, () => { el.outerHTML = noImgDrag(turnBandHtml(v)); }, '.cdpack img');
+  const now = q('.cdpack .ttpoolresults');
+  if (now && top) now.scrollTop = top;
+  drawn = { ...drawn, band: turnBandKey(v) };
+}
+
 /** what a push or a beat changed, drawn — the table and the band wait while a pointer is down */
 function flush(): void {
   if (!cur || !ours()) return;
   const held = dragActive() || pressing;
   if (tableDirty && !held) { tableDirty = false; tt.tabletopChanged(); return; }
+  const tv = turnView();
+  if (tv) {
+    if (!held && turnBandKey(tv) !== drawn.band) patchTurnBand(tv);
+    const title = turnTitleHtml(tv);
+    if (title !== drawn.title) {
+      const t = q('.frametitle');
+      if (t) t.innerHTML = title;
+      drawn.title = title;
+    }
+    return;
+  }
   const v = pageView()!;
   const k = drawKeys(v);
   const bandMoved = k.band !== drawn.band;
@@ -335,9 +421,28 @@ function take(card: string): boolean {
   return true;
 }
 
+/** a turn draft's `cd-t-` button: a choice drawn at once, or the move sent */
+function turnButton(btn: string, el?: { dataset: Record<string, string | undefined> }): void {
+  const t = cur?.view.turn;
+  if (!cur || !t) return;
+  const key = turnKey(t);
+  if (tsent === key) return;
+  const value = el?.dataset['line'] ?? el?.dataset['pile'] ?? el?.dataset['cardPick'] ?? '';
+  const now = tchoice && tchoice.key === key ? tchoice.choice : NO_CHOICE;
+  const r = turnTap(t, now, btn, value);
+  tchoice = { key, choice: r.choice };
+  if (r.move) {
+    tsent = key;
+    cue('pick');
+    cur.acts.act?.(r.move);
+  }
+  flush();
+}
+
 /** a `cd-` button (the click listener's, and the tests'). True when it was ours */
 export function cubeDraftButton(btn: string, el?: { dataset: Record<string, string | undefined> }): boolean {
   if (!btn.startsWith('cd-')) return false;
+  if (btn.startsWith('cd-t-')) { turnButton(btn, el); return true; }
   const d = cur?.view.draft ?? null;
   switch (btn) {
     case 'cd-card': {
@@ -362,6 +467,19 @@ export function tickCubeDraft(): void {
   if (!cur) return;
   if (!ours() || (typeof cur.app.querySelector === 'function' && !cur.app.querySelector('.cdpage'))) { stopClock(); return; }
   if (pressing && Date.now() - pressedAt > PRESS_STALE_MS) pressing = false;
+  const tv = turnView();
+  if (tv) {
+    const key = turnKey(tv.t);
+    if (turnUrgent(tv) && (tv.msLeft ?? 0) > 0 && tenFor !== key) { tenFor = key; cue('tensec'); }
+    const clock = q('.cdclock');
+    if (clock) {
+      const text = tv.msLeft !== null ? clockText(tv.msLeft) : '';
+      if (clock.textContent !== text) clock.textContent = text;
+      clock.classList?.toggle('cdurgent', turnUrgent(tv));
+    }
+    if (!dragActive() && !pressing) flush();
+    return;
+  }
   const d = cur.view.draft;
   const auto = autoReserve(d, serverNow(), chosen(d), autoFor);
   if (auto && d) { autoFor = pickKey(d); choose(auto); }
@@ -495,6 +613,8 @@ export const cubeDraftDrag: DragProvider = provider;
  * only what the push changed is drawn. The clock keeps running. */
 export function paintCubeDraft(app: HTMLElement, view: CubeView, acts: CubeActs, _rerender?: () => void): void {
   const prev = cur && cur.view.code === view.code ? cur.view.draft : null;
+  const prevTurn = cur && cur.view.code === view.code ? cur.view.turn ?? null : null;
+  const fresh = !cur || cur.view !== view;
   const skew = cur && cur.view === view ? cur.skew : view.now - Date.now();
   cur = { app, view, acts, skew };
   const d = view.draft;
@@ -502,8 +622,13 @@ export function paintCubeDraft(app: HTMLElement, view: CubeView, acts: CubeActs,
   if (d && mine && mine.key !== pickKey(d)) mine = null;
   if (d && took && took.key !== pickKey(d)) took = null;
   if (d?.pack && prev && (!prev.pack || pickKey(prev) !== pickKey(d))) cue('packnew');
+  // a turn draft: my turn came round
+  const tw = view.turn;
+  if (tw?.myTurn && prevTurn && !prevTurn.myTurn) cue('packnew');
+  // any view after my move answers it: the next layout, or the same one when the move was refused
+  if (tw && fresh) tsent = null;
   // the table: this tab's, else the one the server kept for me, held to my picks
-  const picks = d?.picks ?? view.myPool ?? [];
+  const picks = d?.picks ?? tw?.picks ?? view.myPool ?? [];
   if (!table || table.code !== view.code) {
     const kept = view.myArrange && view.myArrange.from !== 'build' ? layoutFrom(view.myArrange) : emptyLayout();
     table = { code: view.code, layout: settle(kept, picks), picks: [...picks] };

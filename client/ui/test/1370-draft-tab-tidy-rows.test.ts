@@ -54,7 +54,7 @@ const fieldset = (h: string): string => [...h.matchAll(/<fieldset class="homerow
 
 test('1370 §1 the rows, in order, and the lines that went', () => {
   const html = homeHtml(view());
-  assert.deepEqual(labels(html), ['Rules', 'Clock', 'Elements', 'Alternate modes']);
+  assert.deepEqual(labels(html), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes']);
   const p = play(html);
   assert.ok(p.indexOf('data-pick="now"') < p.indexOf('Alternate modes') && p.indexOf('Alternate modes') < p.indexOf('data-btn="home-more"'),
     'More settings sits under Alternate modes');
@@ -73,7 +73,7 @@ test('1370 §2 More settings: shut hides its rows, open draws them in place', ()
   assert.match(shut, /<div id="cr-pool" class="crpool"><!--SLOT:pool--><\/div>/, 'the pool verdict is never behind it');
   const open = homeHtml(view({}, { more: true }));
   assert.match(moreBtn(open), /aria-expanded="true" aria-controls="home-more-rows"/);
-  assert.deepEqual(labels(open), ['Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
+  assert.deepEqual(labels(open), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
   assert.match(open, /<div class="homemorerows" id="home-more-rows">/);
   for (const re of [/data-btn="cr-simple"/, /data-btn="cr-advanced"/, /<input id="cr-ban" /, /data-btn="home-sheet"[^>]*data-sheet="rules"[^>]*>Change…</])
     assert.match(open, re);
@@ -115,7 +115,7 @@ test('1370 §4 Alternate modes: Standard by default; Cube draft greys the rest o
   assert.doesNotMatch(cube, /<fieldset class="homerowsset">/);
   for (const b of ['home-format', 'clockpick', 'home-els', 'eltoggle', 'elrandom', 'home-more']) assert.match(fs, new RegExp(`data-btn="${b}"`), `${b} is not greyed out`);
   assert.doesNotMatch(fs, /Alternate modes|home-cube/, 'Alternate modes stays live');
-  assert.equal(labels(cube).length, 4, 'disabled, not hidden');
+  assert.equal(labels(cube).length, 5, 'disabled, not hidden');
   assert.match(cube, /<button class="ui-button ui-button--action homecreate" data-btn="home-cube-host" type="button" title="[^"]+">Host a Cube draft<\/button>/);
   assert.doesNotMatch(cube, /data-btn="newgame"/);
   assert.match(cube, /data-sheet="join"/, 'Join a room stays');
@@ -124,8 +124,8 @@ test('1370 §4 Alternate modes: Standard by default; Cube draft greys the rest o
 
 test('1370 §5 the Constructed tab is as it was', () => {
   const html = homeHtml(view({ mode: 'constructed' }));
-  assert.deepEqual(labels(html), ['Rules', 'Best of', 'Clock', 'Deck']);
-  assert.match(html, /<p class="homeplaysub">Bring a deck you built: 30 cards, at most 2 of each\.<\/p>/);
+  assert.deepEqual(labels(html), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
+  assert.doesNotMatch(html, /homeplaysub/, 'no line under the tiles');
   assert.doesNotMatch(html, /home-more|home-cube|homerowsset|Alternate modes/);
 });
 

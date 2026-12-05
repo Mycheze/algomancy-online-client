@@ -113,7 +113,7 @@ export const HOME_MODES = ['draft', 'constructed'] as const;
 export type HomeMode = typeof HOME_MODES[number];
 export const HOME_FORMATS = ['casual', 'competitive'] as const;
 export type HomeFormat = typeof HOME_FORMATS[number];
-export const HOME_SHEETS = ['join', 'info', 'updates', 'rules', 'import', 'single', 'alerts-signin'] as const;
+export const HOME_SHEETS = ['join', 'info', 'updates', 'rules', 'import', 'alerts-signin'] as const;
 export type HomeSheet = typeof HOME_SHEETS[number];
 
 /** the Play card's tab and Constructed's format are REMEMBERED (legal.ts
@@ -219,6 +219,34 @@ let homeMore = false;
  * Beginner are the custom rules' own (customrulespanel.ts keeps them). */
 let homeCube = false;
 
+/** the Format row of each tab (docs/27 §17): where the room's decks come from. Live Draft and
+ * Prebuilt are the room as it always was; the others make the decks in the room — a turn draft, or
+ * sealed pools — then build, then play the one game. Module state, not remembered. */
+export const DRAFT_FORMATS = ['live', 'winston', 'winchester', 'housman', 'grid'] as const;
+export type DraftFormat = typeof DRAFT_FORMATS[number];
+export const CONSTRUCTED_FORMATS = ['prebuilt', 'sealed', 'single'] as const;
+export type ConstructedFormat = typeof CONSTRUCTED_FORMATS[number];
+let homeDraftFormat: DraftFormat = 'live';
+/** the Draft tab's other formats are shown (else Live Draft and "More formats"). Module state, not remembered */
+let homeFormatsOpen = false;
+/** …and the Constructed tab's (else Prebuilt and "More formats") */
+let homeConsFormatsOpen = false;
+let homeConsFormat: ConstructedFormat = 'prebuilt';
+const FORMAT_WORDS: Record<DraftFormat | ConstructedFormat, string> = {
+  live: 'Live Draft', winston: 'Winston', winchester: 'Winchester', housman: 'Housman', grid: 'Grid', prebuilt: 'Prebuilt', sealed: 'Sealed Deck', single: 'Single Card Duel',
+};
+/** each format in a line: the Format row's hint, and its options' hover */
+export const FORMAT_HINTS: Record<DraftFormat | ConstructedFormat, string> = {
+  live: 'Draft as you play: the game deals the packs.',
+  winston: 'Two players draft a cube first: look at three face-down piles in turn and take one, or add a card and look at the next.',
+  winchester: 'Two to four players draft a cube first: take one of the face-up piles, then every pile gets another card.',
+  housman: 'Two to four players draft a cube first: swap cards from your hand with the face-up ones; your hand is your pick.',
+  grid: 'Two or three players draft a cube first: take a row or a column of a 3×3 grid; the next player takes from what is left.',
+  prebuilt: 'Bring a deck you built.',
+  sealed: 'Everyone opens a pool from a cube of the chosen colors and builds a deck from it, then you play.',
+  single: 'Thirty copies of one card against thirty of your opponent’s. It rates the cards, not you.',
+};
+
 /** what paintHome draws of the pick (HomeState's `els` and `fixedOpen`) */
 export const homePick = (): { els: readonly string[]; fixedOpen: boolean } => ({ els: homeEls, fixedOpen: homeFixedTrio });
 
@@ -270,6 +298,9 @@ export interface HomeView {
   mode: HomeMode;
   format: HomeFormat;
   sheet: HomeSheet | null;
+  /** the Constructed tab's Format row (absent: Prebuilt), and whether it shows every format */
+  consFormat?: ConstructedFormat;
+  consFormatsOpen?: boolean;
   draft: {
     /** how many elements a fixed pick wants (Custom rules may change it) */
     k: number;
@@ -291,6 +322,10 @@ export interface HomeView {
     more?: boolean;
     /** Alternate modes is on Cube draft (absent: off) */
     cube?: boolean;
+    /** the Format row (absent: Live Draft) */
+    format?: DraftFormat;
+    /** the Format row shows every format (absent: Live Draft alone, and More formats) */
+    formatsOpen?: boolean;
   };
   /** the clock picker for the tab that is showing — Competitive's is the
    * match clock (`mode: 'competitive'`, its own setting) */
@@ -377,8 +412,9 @@ export function homeView(st: HomeState): HomeView {
     draft: {
       k, els: st.els, fixedOpen: st.fixedOpen, setCount: crp.setCount(),
       fixedError: fixedVerdict.error, customError: customVerdict.error, custom: !!customVerdict.rules,
-      rules: rulesView, more: homeMore, cube: homeCube,
+      rules: rulesView, more: homeMore, cube: homeCube, format: homeDraftFormat, formatsOpen: homeFormatsOpen,
     },
+    consFormat: homeConsFormat, consFormatsOpen: homeConsFormatsOpen,
     clock: clockPickView(mode === 'constructed' && homeIsMatch({ format: homeFormat(), competitive: ccView }) ? 'competitive' : mode),
     error: st.error,
     joinError: joinMsg,
@@ -524,6 +560,20 @@ function altModesHtml(v: HomeView): string {
   return row('Alternate modes', `<div class="homemode">${control}${!cubeOn && r.beginner ? `<span class="homemodehint">${esc(BEGINNER_HINT)}</span>` : ''}</div>`);
 }
 
+/** a tab's Format row: where the decks come from */
+function formatRowHtml<F extends DraftFormat | ConstructedFormat>(formats: readonly F[], on: F, dataBtn: string, more?: { open: boolean }): string {
+  // the Draft tab opens on Live Draft alone: the others behind More formats, shown once opened or chosen
+  const shut = !!more && !more.open && on === formats[0];
+  const shown = shut ? formats.slice(0, 1) : formats;
+  const control = segmented({
+    ariaLabel: 'Format', size: 'sm', className: 'homeformat',
+    options: shown.map(f => ({ label: FORMAT_WORDS[f], value: f, on: on === f, dataBtn, attrs: { 'data-v': f }, title: FORMAT_HINTS[f] })),
+  });
+  const open = shut ? button({ labelHtml: `<span>More formats</span>${icon('chevron-right')}`, variant: 'link', className: 'homemore homeformatsmore',
+    dataBtn: 'home-formats', attrs: { 'aria-expanded': 'false', 'data-tab': dataBtn }, title: formats.slice(1).map(f => FORMAT_WORDS[f]).join(', ') }) : '';
+  return row('Format', shut ? `<div class="homeformatshut">${control}${open}</div>` : control);
+}
+
 function draftRowsHtml(v: HomeView): { rows: string; go: string } {
   const d = v.draft, k = d.k, r = d.rules;
   const picked = d.els.length === k;
@@ -533,7 +583,8 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
   // Two of them, because Alternate modes sits between Elements and More settings
   // (owner, 2026-11-14: "More settings should be below the Alt modes")
   const set = (html: string): string => `<fieldset class="homerowsset"${d.cube ? ' disabled' : ''}>${html}</fieldset>`;
-  const rows = set(rulesRow(v)
+  const fmt = d.format ?? 'live';
+  const rows = set(formatRowHtml(DRAFT_FORMATS, fmt, 'home-dformat', { open: !!d.formatsOpen }) + rulesRow(v)
     + row('Clock', clockPickHtml(v.clock, { look: 'segmented' }))
     + row('Elements', segmented({
       ariaLabel: 'Elements', size: 'sm',
@@ -546,6 +597,10 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
     + set(moreHtml(d) + poolLineHtml(r));
   if (d.cube) {
     return { rows, go: create('Host a Cube draft', { dataBtn: 'home-cube-host', title: 'draft with a group, then play a tournament' }) };
+  }
+  if (fmt !== 'live') {
+    // a turn draft's room: its cube's colors are chosen in the room; the custom rules are a live draft's
+    return { rows, go: create('Create room', { dataBtn: 'newgame', attrs: { 'data-mode': 'draft', 'data-format': fmt, ...rules } }) };
   }
   const custom = d.custom ? 'Create custom room' : 'Create room';
   const go = d.fixedOpen
@@ -565,7 +620,27 @@ export const homeIsMatch = (v: Pick<HomeView, 'format' | 'competitive'>): boolea
 
 function constructedRowsHtml(v: HomeView): { rows: string; go: string } {
   const c = v.competitive;
-  const choices = rulesRow(v)
+  const fmt = v.consFormat ?? 'prebuilt';
+  const formatRow = formatRowHtml(CONSTRUCTED_FORMATS, fmt, 'home-cformat', { open: !!v.consFormatsOpen });
+  if (fmt === 'single') {
+    // CR D8.2: a constructed room that brings a card, not a deck
+    return {
+      rows: formatRow + row('Card', `<div class="homesingle">${v.slots.scpicker}</div>`,
+        button({ label: 'Card ladder', variant: 'link', className: 'linkbtn', dataBtn: 'meta-ladder', title: 'the cards rated by Single Card Duels' })),
+      go: create(v.singleCard ? `Create duel · ${v.singleCard}` : 'Pick a card first', {
+        dataBtn: 'newgame', attrs: { 'data-mode': 'constructed', 'data-single': '1' }, disabled: !v.singleCard,
+      }),
+    };
+  }
+  if (fmt === 'sealed') {
+    // the pools are opened and built in the room, and the game is one game
+    return {
+      rows: formatRow + rulesRow(v) + row('Clock', clockPickHtml(v.clock, { look: 'segmented' })),
+      go: create('Create room', { dataBtn: 'newgame', attrs: { 'data-mode': 'constructed', 'data-format': 'sealed',
+        ...(v.format === 'competitive' ? { 'data-rules': 'competitive' } : {}) } }),
+    };
+  }
+  const choices = formatRow + rulesRow(v)
     + row('Best of', segmented({
       ariaLabel: 'Best of', size: 'sm',
       options: ([1, 3] as const).map(n => ({
@@ -592,8 +667,7 @@ function constructedRowsHtml(v: HomeView): { rows: string; go: string } {
   const importBtn = v.deckPicker.signedIn ? '' : button({ label: 'Import a deck…', variant: 'link', className: 'homeimport', ...opens('import') });
   const rows = format
     + row('Clock', clockPickHtml(v.clock, { look: 'segmented' }))
-    + row('Deck', deckPickerHtml(v.deckPicker, { importHtml: importBtn }))
-    + `<div class="homesilly">${button({ labelHtml: '…or something sillier: <b>Single Card Duel</b>', variant: 'link', className: 'homesillybtn', ...opens('single') })}</div>`;
+    + row('Deck', deckPickerHtml(v.deckPicker, { importHtml: importBtn }));
   return {
     rows,
     go: create(v.hasDeck ? 'Create room' : 'Pick a deck first', { dataBtn: 'newgame', attrs: { 'data-mode': 'constructed' }, disabled: !v.hasDeck }),
@@ -628,7 +702,6 @@ function playHtml(v: HomeView): string {
     <div class="homeplayhead">
       <h1 id="home-play-h">Play</h1>
       ${modeTilesHtml(v)}
-      ${v.mode === 'draft' ? '' : '<p class="homeplaysub">Bring a deck you built: 30 cards, at most 2 of each.</p>'}
     </div>
     <div class="homerows">${rows}</div>
     <div class="homeplayfoot">
@@ -715,7 +788,7 @@ function joinBody(v: HomeView): string {
 /** each sheet's id on the page (the root's; its title is `<id>-title`) */
 const SHEET_IDS: Record<HomeSheet, string> = {
   join: 'home-join', info: 'home-info', updates: 'home-updates', rules: 'home-rules', import: 'home-import',
-  single: 'home-single', 'alerts-signin': 'home-alerts',
+  'alerts-signin': 'home-alerts',
 };
 
 function sheetHtml(v: HomeView): string {
@@ -734,14 +807,6 @@ function sheetHtml(v: HomeView): string {
         bodyHtml: `<p class="homesheetnote">An algomancer.cc deck link, or a pasted list. Sign in to keep decks of your own.</p>
           ${deckImportHtml()}
           ${v.deckPicker.msg ? statusMessage({ tone: 'note', className: 'deckmsg', text: v.deckPicker.msg }) : ''}` });
-    case 'single':
-      return sheet({ ...base, id: SHEET_IDS.single, title: 'Single Card Duel', className: 'homesheet singleduel',
-        bodyHtml: `<p class="cardsub">Thirty copies of one card. Your opponent picks theirs blind. It rates
-          the cards, not you — see the ${button({ label: 'card ladder', variant: 'link', className: 'linkbtn', dataBtn: 'meta-ladder' })}.</p>
-          ${s.scpicker}`,
-        footerHtml: create(v.singleCard ? `Create duel · ${v.singleCard}` : 'Pick a card first', {
-          dataBtn: 'newgame', attrs: { 'data-mode': 'constructed', 'data-single': '1' }, disabled: !v.singleCard,
-        }) });
     case 'info':
       return sheet({ ...base, id: SHEET_IDS.info, title: 'Algomancy Online (Unofficial Client)', width: 'lg',
         placement: 'anchor-bottom-left', className: 'homesheet homeinfosheet', bodyHtml: s.info });
@@ -974,6 +1039,23 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
   // the Draft tab's More settings, and Alternate modes' Cube draft (owner, 2026-11-14)
   if (b === 'home-more') { homeMore = !homeMore; renderHome(); return true; }
   if (b === 'home-cube') { homeCube = true; renderHome(); return true; }
+  if (b === 'home-formats') {
+    if (btn.dataset['tab'] === 'home-cformat') homeConsFormatsOpen = true; else homeFormatsOpen = true;
+    renderHome();
+    return true;
+  }
+  if (b === 'home-dformat') {
+    const f = btn.dataset['v'];
+    if ((DRAFT_FORMATS as readonly string[]).includes(f ?? '')) homeDraftFormat = f as DraftFormat;
+    renderHome();
+    return true;
+  }
+  if (b === 'home-cformat') {
+    const f = btn.dataset['v'];
+    homeConsFormat = (CONSTRUCTED_FORMATS as readonly string[]).includes(f ?? '') ? f as ConstructedFormat : 'prebuilt';
+    renderHome();
+    return true;
+  }
   if (b === 'home-cube-host') {
     // the cube page, straight onto its New event form; signed out it says to
     // sign in first (its list does), so there is no form to open
@@ -1027,10 +1109,13 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
     const mode = m === 'draft' ? 'draft' : m === 'constructed' ? 'constructed' : 'shared';
     // CR D8.2: a single card duel is a constructed room that brings a card, not a deck
     const single = mode === 'constructed' && btn.dataset['single'] === '1';
-    if (single ? !sc.chosen() : mode === 'constructed' && !chosenDeck()) return true;   // button is disabled anyway
+    // docs/27 §17: a format whose decks are made in the room
+    const format = btn.dataset['format'] ?? '';
+    const pooled = ['winston', 'winchester', 'housman', 'grid', 'sealed'].includes(format);
+    if (single ? !sc.chosen() : mode === 'constructed' && !pooled && !chosenDeck()) return true;   // button is disabled anyway
     // picked elements ride the reservation, and the room still opens in its lobby: the code to
     // share and the invites, dealt once both players are in
-    const fixed = mode === 'draft' && btn.dataset['els'] && homeEls.length === crp.elementCount() ? homeEls : null;
+    const fixed = mode === 'draft' && !pooled && btn.dataset['els'] && homeEls.length === crp.elementCount() ? homeEls : null;
     const els = fixed ? `&els=${encodeURIComponent(fixed.join(','))}` : '';
     // BL-26: the chosen bank rides the CREATING join. ⚠ It is appended HERE
     // and nowhere else — in particular NOT to the share link the waiting
@@ -1044,7 +1129,8 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
     // BL-43: custom rules and picked elements ride a POST — the server resolves and checks
     // them and keeps them with the reserved code. Anything else is the plain GET.
     const payload = mode === 'draft' ? crp.createPayload(fixed) : null;
-    const body = payload ?? (fixed ? { els: [...fixed] } : null);
+    // a pool format's room makes its own cube: no custom rules, no elements fixed here
+    const body = pooled ? null : payload ?? (fixed ? { els: [...fixed] } : null);
     const made = body
       ? fetch('/api/new', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       : fetch('/api/new');
@@ -1053,8 +1139,9 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
       if (!r.ok || !j.code) { host.setError(j.error ?? 'the server refused these rules'); renderHome(); return; }
       host.setError('');
       // report #356: a Competitive draft says so on the creating link
-      const rules = mode === 'draft' && btn.dataset['rules'] === 'competitive' ? '&rules=competitive' : '';
-      location.search = `?ws=1&room=${encodeURIComponent(j.code)}&seat=0&mode=${mode}${single ? '&single=1' : ''}${els}${clock}${rules}`;
+      const rules = (mode === 'draft' || pooled) && btn.dataset['rules'] === 'competitive' ? '&rules=competitive' : '';
+      const fmtArg = pooled ? `&format=${format}` : '';
+      location.search = `?ws=1&room=${encodeURIComponent(j.code)}&seat=0&mode=${mode}${fmtArg}${single ? '&single=1' : ''}${els}${clock}${rules}`;
     }).catch(() => { host.setError('could not reach the server'); renderHome(); });
     return true;
   }

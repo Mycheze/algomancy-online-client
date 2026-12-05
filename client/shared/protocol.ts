@@ -31,8 +31,8 @@ export type ClientMsg =
     t: 'join'; room: string; seat: Seat | null; name: string; token?: string;
     /** the waiting room's own "Play this deck" */
     pick?: true;
-    /** read only by the join that creates the room */
-    mode?: string; els?: string[]; rules?: 'competitive'; clock?: string; cc?: { bestOf: 1 | 3; casual?: true };
+    /** read only by the join that creates the room (`format`: docs/27 §17, where the decks come from) */
+    mode?: string; format?: string; els?: string[]; rules?: 'competitive'; clock?: string; cc?: { bestOf: 1 | 3; casual?: true };
     /** full control and the report dialog's hold, re-asserted on every join */
     on: boolean; hold?: true;
     deck?: CardName[]; deckId?: string; single?: CardName;
@@ -52,6 +52,7 @@ export type ClientMsg =
   | { t: 'cube'; op: 'sub'; code: string; token: string | null }
   | { t: 'cube'; op: 'unsub' }
   | { t: 'cube'; op: 'reserve' | 'pick'; card: string }
+  | { t: 'cube'; op: 'act'; action: unknown }
   /** a shared deck table (server/api-collab.ts, docs/26). `seq` counts this
    * socket's own moves; every view answers with the last one it has handled */
   | { t: 'collab'; op: 'sub'; code: string; token: string | null }
@@ -73,7 +74,11 @@ export type ClientMsg =
   /** spec 27: a rematch for a finished table: a new room the same players are asked into */
   | { t: 'table'; op: 'again' }
   /** the host sets the room (everyone readies again) */
-  | { t: 'table'; op: 'set'; key: 'mode' | 'rules' | 'clock' | 'method' | 'bestOf'; value: string | number | null }
+  | { t: 'table'; op: 'set'; key: string; value: string | number | null }
+  /** docs/27 §17: a pool format's turn-draft move, my built deck, and the suggested deck from my pool */
+  | { t: 'table'; op: 'act'; action: unknown }
+  | { t: 'table'; op: 'build'; main: string[] }
+  | { t: 'table'; op: 'suggest' }
   | { t: 'table'; op: 'hostels'; els: string[] }
   /** a player's own part: one element, or their top three in order */
   | { t: 'table'; op: 'choose'; choice: { pick?: string; top?: string[] } }
@@ -181,6 +186,8 @@ type WatchingHead = { t: 'watching'; room: string; boot?: string; build?: string
 export type ServerMsg<P = Payloads> =
   | { t: 'error'; msg: string }
   | { t: 'kicked'; msg: string }
+  /** docs/27 §17: the suggested deck from my pool, answering `{t:'table', op:'suggest'}` */
+  | { t: 'roomsuggest'; main: string[] }
   /** spec 27: a player at a finished table opened a new room for the same players */
   | { t: 'tableagain'; room: string; by: string; seat: Seat; mode: string }
   | (JoinedHead & LobbyPush<P>)

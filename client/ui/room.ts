@@ -7,9 +7,10 @@ import { showToast } from './components/index.ts';
 import { chooseDeck, chosenDeck, type ChosenDeck } from './util.ts';
 import { deckPickerView, wireDeckPicker } from './pages/deckpicker.ts';
 import { frameChromeView, paintFrame } from './pages/frame.ts';
-import { roomHtml, type RoomDeck, type RoomView, type RoomWire } from './pages/room.ts';
+import { formatOf, roomHtml, type RoomDeck, type RoomView, type RoomWire } from './pages/room.ts';
 import { roomFriendsBody } from './inbox.ts';
 import type { ClientMsg } from '../shared/protocol.ts';
+import { showRoomStage } from './roomdraft.ts';
 
 export function isRoom(w: unknown): w is RoomWire {
   return !!w && typeof w === 'object' && (w as { pregame?: unknown }).pregame === true;
@@ -26,7 +27,7 @@ function deckList(): (ChosenDeck & { key: string })[] | null {
 }
 
 export function roomView(w: RoomWire, error: string): RoomView {
-  const decks = w.settings.mode === 'constructed' ? deckList() : null;
+  const decks = formatOf(w.settings) === 'prebuilt' ? deckList() : null;
   // the deck the server holds for me; a deck brought on the join without a saved id is the one this browser chose
   const chosen = chosenDeck();
   const me = w.players.find(p => p.you);
@@ -43,7 +44,7 @@ export function roomView(w: RoomWire, error: string): RoomView {
 export function paintRoom(app: HTMLElement, w: RoomWire, error: string, send: (m: ClientMsg) => void, rerender: () => void): void {
   // every repaint (a deck picked, another player readying) keeps the deck list's scroll and the pictures
   paintFrame(app, roomHtml(roomView(w, error)));
-  if (w.settings.mode === 'constructed') wireDeckPicker(rerender);
+  if (formatOf(w.settings) === 'prebuilt') wireDeckPicker(rerender);
   wireSeatDrag(app, w, send);
   // signed out, your name is typed on your own seat: Enter or leaving the box sends it
   const box = app.querySelector<HTMLInputElement>('#tname');
@@ -72,10 +73,12 @@ export function handleRoomButton(btn: HTMLElement, w: RoomWire, send: (m: Client
     case 'room-makehost': menuFor = null; send({ t: 'table', op: 'makehost', seat }); return true;
     case 'room-remove': menuFor = null; send({ t: 'table', op: 'remove', seat }); return true;
     case 'room-shuffle': send({ t: 'table', op: 'shuffle' }); return true;
+    case 'room-stage-show': showRoomStage(); return true;
     case 'room-set': {
-      const key = btn.dataset['key'] as 'mode' | 'rules' | 'clock' | 'method' | 'bestOf';
+      const key = btn.dataset['key'] ?? '';
       const raw = btn.dataset['value'] ?? '';
-      const value = key === 'clock' ? (Number(raw) || null) : key === 'bestOf' ? Number(raw) : raw;
+      const numeric = key === 'bestOf' || key === 'sealedCards' || key === 'buildMin' || key === 'poolColors' || key.startsWith('table.');
+      const value = key === 'clock' ? (Number(raw) || null) : numeric ? Number(raw) : raw;
       send({ t: 'table', op: 'set', key, value });
       return true;
     }

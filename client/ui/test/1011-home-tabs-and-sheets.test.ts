@@ -82,13 +82,13 @@ test('1011 §3 a sheet opens, survives a repaint, closes by its button or by Esc
 
 test('1011 §4 a button that leads elsewhere closes the sheet; the sheet\'s own controls keep it', () => {
   ui.click({ btn: 'home-mode', mode: 'constructed' });
-  let html = ui.click({ btn: 'home-sheet', sheet: 'single' });
-  assert.equal(sheetOpen(html), 'home-single');
+  // Single Card Duel is a format of the tab, behind More formats: its picker is a row
+  ui.click({ btn: 'home-formats', tab: 'home-cformat' });
+  let html = ui.click({ btn: 'home-cformat', v: 'single' });
+  assert.match(html, /data-single="1"[^>]*>Pick a card first</);
   html = ui.click({ btn: 'sc-random' });
-  assert.equal(hp.openSheet(), 'single', 'a pick in the sheet keeps it open');
-  ui.click({ btn: 'meta-ladder' });
-  assert.equal(hp.openSheet(), null, 'the card ladder is another page: the sheet must not wait for the way back');
-  ui.click({ btn: 'meta-close' });
+  assert.match(html, /data-single="1">Create duel · /, 'a pick in the row makes the duel');
+  ui.click({ btn: 'home-cformat', v: 'prebuilt' });
   // the info sheet's legal pages are a layer over the page, not a page
   ui.click({ btn: 'home-sheet', sheet: 'info' });
   assert.equal(hp.openSheet(), 'info');

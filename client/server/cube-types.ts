@@ -16,8 +16,27 @@ export type CubeSource =
 
 export type Tournament = 'swiss' | 'roundrobin' | 'exhibition';
 export type CubeRules = 'casual' | 'competitive';
+/** the turn drafts (docs/27 §17): two to four players in a room take turns at one shared layout */
+export type TableFormat = 'winston' | 'winchester' | 'housman' | 'grid';
 /** a pod draft, or sealed: every player is dealt a pool and goes straight to building */
 export type CubeFormat = 'draft' | 'sealed';
+
+/** the turn drafts' numbers (docs/27 §17); one record for all four, so switching formats keeps them */
+export interface TableConfig {
+  /** grid: how many 3×3 grids are laid out */
+  grids: number;
+  /** winston, winchester: cards in the stack for each player */
+  perPlayer: number;
+  /** winchester: face-up piles */
+  piles: number;
+  /** housman: rounds, each player's hand, the face-up cards, the exchanges each player makes a round */
+  rounds: number;
+  hand: number;
+  faceUp: number;
+  exchanges: number;
+  /** seconds a player has for one turn; 0 = no clock */
+  turnSec: number;
+}
 
 /** sealed's numbers (docs/25 §14) */
 export interface SealedConfig {
@@ -110,6 +129,100 @@ export interface DraftState {
   msPerCard: number;
   done: boolean;
 }
+
+// ── the turn drafts (a room's, docs/27 §17; the pick screen is the cube draft's) ─────────────────────────────────────────────────────────
+
+export interface TurnSeat {
+  user: string;
+  name: string;
+  picks: string[];
+  /** housman: the hand, hidden from the others */
+  hand: string[];
+}
+
+/** a turn draft's state (server/cube-turns.ts); only the fields of its format are used */
+export interface TurnState {
+  format: TableFormat;
+  seed: number;
+  /** in turn order (shuffled at the start) */
+  seats: TurnSeat[];
+  /** the seat to act */
+  turn: number;
+  /** when that turn began */
+  since: number;
+  /** 0 = no clock */
+  msPerTurn: number;
+  /** the cards not dealt yet, top first */
+  stack: string[];
+  /** winston, winchester */
+  piles: string[][];
+  /** winston: the pile the player to act is looking at */
+  look: number;
+  /** grid: the 3×3 grid, row by row, null where a card was taken */
+  cells: (string | null)[];
+  /** grid: the grid's number; housman: the round's (0-based) */
+  round: number;
+  /** grid: grids; housman: rounds */
+  rounds: number;
+  /** grid: seats that took a line from this grid; housman: exchanges made this round */
+  step: number;
+  /** housman */
+  faceUp: string[];
+  exchanges: number;
+  handSize: number;
+  faceUpSize: number;
+  /** what happened, the last few, oldest first */
+  log: string[];
+  done: boolean;
+}
+
+/** one move (socket `{t:'cube', op:'act', action}`) */
+export type TurnAction =
+  | { kind: 'take' }
+  | { kind: 'pass' }
+  | { kind: 'pile'; pile: number }
+  | { kind: 'line'; line: string }
+  | { kind: 'swap'; give: string; take: string };
+
+export interface TurnSeatView {
+  name: string;
+  me: boolean;
+  /** this seat is to act */
+  active: boolean;
+  picks: number;
+}
+
+/** what the player in one seat sees of a turn draft: never a hidden card that is not theirs */
+export interface TurnDraftView {
+  format: TableFormat;
+  seats: TurnSeatView[];
+  myTurn: boolean;
+  /** when the turn runs out (whoever's it is), null = no clock */
+  deadline: number | null;
+  /** cards not dealt yet */
+  stack: number;
+  /** grid: the grid's number (1-based) and how many; housman: the round's */
+  round: number;
+  rounds: number;
+  picks: string[];
+  /** winchester: every pile face up; winston: each pile's size, and its cards only for the pile I look at */
+  piles?: { count: number; cards: string[] | null }[];
+  /** winston: the pile the player to act is at */
+  look?: number;
+  /** grid */
+  cells?: (string | null)[];
+  /** grid: the lines I may take now (r0…r2, c0…c2) */
+  lines?: string[];
+  /** housman */
+  hand?: string[];
+  faceUp?: string[];
+  /** housman: exchanges I still make this round */
+  myExchanges?: number;
+  log: string[];
+}
+
+/** can the cube deal this turn draft for `seats` players? */
+export interface TableMath { seats: number; need: number; have: number; perPlayer: number; ok: boolean; why?: string }
 
 // ── the tournament ───────────────────────────────────────────────────────────
 
@@ -271,6 +384,8 @@ export interface CubeView {
   /** sealed: the dealing math for the current count and for a full table; null = a draft */
   sealedMath?: SealedMath[] | null;
   draft: CubeDraftView | null;
+  /** a room's turn draft (docs/27 §17), mine: the pick screen draws it in the pack's place; null otherwise */
+  turn?: TurnDraftView | null;
   /** building+: my drafted cards and my submitted deck */
   myPool: string[] | null;
   myDeck: { main: string[]; side: string[] } | null;

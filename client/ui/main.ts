@@ -219,6 +219,7 @@ import { frameChromeView, keepArt, setChromeSource } from './pages/frame.ts';
 import { revealHtml } from './pages/lobby.ts';
 import { postGameHtml, postGameView } from './pages/postgame.ts';
 import { handleRoomButton as roomButton, isRoom, paintRoom, roomClickedAway } from './room.ts';
+import { closeRoomStage, paintRoomStage, roomRefused, roomSuggested } from './roomdraft.ts';
 const other = (s: Seat): Seat => (s === 0 ? 1 : 0);
 
 /** chess-clock snapshot the server attaches to every state broadcast (#6);
@@ -309,6 +310,8 @@ class NetBackend implements Backend {
    * (with `bo` + `ccdeck`), `competitive` on a Competitive draft's. The server
    * reads it only on the join that creates the room. */
   private linkRules: string | null = new URLSearchParams(location.search).get('rules');
+  /** docs/27 §17: the creating link's format (a pool format: the decks are made in the room) */
+  private format: string | null = new URLSearchParams(location.search).get('format');
   /** CR D4.6: the server says this seat can undo now (a CC step, before Done) */
   ccUndo = false;
   /** the match this room is a game of, as the last push described it */
@@ -498,7 +501,9 @@ class NetBackend implements Backend {
       // which is what makes the game count toward your stats
       ...(token ? { token } : {}),
       mode: this.mode, els: this.els,
-      ...(this.linkRules === 'competitive' && this.mode === 'draft' ? { rules: 'competitive' } : {}),
+      // docs/27 §17: where the room's decks come from, read by the join that opens the room
+      ...(this.format ? { format: this.format } : {}),
+      ...(this.linkRules === 'competitive' && (this.mode === 'draft' || this.format) ? { rules: 'competitive' } : {}),
       // BL-26: rides the join exactly as `mode` and `els` do, and is ignored
       // for a room that already exists (server/rooms.ts joinableRoom)
       ...(this.clock !== undefined ? { clock: this.clock } : {}),
@@ -878,6 +883,7 @@ class NetBackend implements Backend {
       // the room you were sitting in just filled: say so to a background tab
       if (this.waiting) alertTab('Your game has started');
       this.waiting = null;
+      closeRoomStage();
       // CT-511: a join is the live board, and on one socket every update still
       // queued arrived before it — releasing one later painted an older board
       // over this one. Drop them; the rate floor (`last`) stays.
@@ -975,6 +981,7 @@ class NetBackend implements Backend {
       render();
       return;
     }
+    if (m.t === 'roomsuggest') { roomSuggested(m.main); return; }
     if (m.t === 'kicked') {
       this.stopReconnecting();
       $app.classList.remove('board');   // back to normal flow for the notice
@@ -987,6 +994,8 @@ class NetBackend implements Backend {
       uiError = m.msg ?? 'this room is gone';
       render(); return;
     }
+    // docs/27 §17: a refused deck is said in the builder that sent it
+    if (m.t === 'error' && roomRefused(m.msg)) return;
     if (m.t === 'error') {
       // CR D5.4c: never say "no" about a board the player cannot see yet — spend
       // the queue first, so the refusal lands on the state it is about
@@ -9697,6 +9706,12 @@ function renderHome(): void {
  * Competitive match): the room exists but the game has not been dealt.
  * pages/waiting.ts draws and wires whichever one this is. */
 function renderWaiting(): void {
+  // docs/27 §17: a room's draft and build are their own screens (the pick screen, the builder)
+  const stage = NET?.waiting;
+  // a late repaint (a deck list that finished loading) after the game was dealt: the board is painting
+  if (!stage) return;
+  if (!isRoom(stage)) closeRoomStage();
+  else if (paintRoomStage($app, stage, m => NET?.sendMsg(m), renderWaiting)) return;
   // the Decks page ("My decks →") and the builder over it own #app until their
   // Back, which paints the room as it stands by then; a push must not cover them
   if (dk.screen() || tt.screen()) return;

@@ -207,10 +207,10 @@ export const ImportSheet = {
   name: 'Sheet: import a deck (signed out)',
   render: () => page(homeHtml(constructed(view({ sheet: 'import' }), 'casual'))),
 };
-export const SingleDuelSheet = {
-  name: 'Sheet: Single Card Duel',
+export const SingleDuel = {
+  name: 'Constructed: Single Card Duel',
   render: () => page(homeHtml(constructed(signedIn({
-    sheet: 'single', singleCard: 'Ignis Sprite',
+    consFormat: 'single', singleCard: 'Ignis Sprite',
     slots: { ...signedIn().slots, scpicker: singleCardPickerHtml({ card: 'Ignis Sprite', art: '', makesUnits: true, copies: 30, draft: '', suggestions: '', deckCount: 528 }) },
   }), 'casual'))),
 };
@@ -226,4 +226,14 @@ export const ClockPicker = {
     ${clockPickHtml({ mode: 'competitive', auto: true, now: 45 * 60_000, byModeMin: 45 }, { look: 'segmented' })}
     ${clockPickHtml({ mode: 'constructed', auto: false, now: 45 * 60_000, byModeMin: 45 })}
   </div>`),
+};
+/** docs/27 §17: the Draft tab's Format on Grid, over the rows it always had */
+export const DraftGrid = {
+  name: 'Draft: Format on Grid',
+  render: () => { const v = signedIn(); return page(homeHtml({ ...v, draft: { ...v.draft, format: 'grid' } })); },
+};
+/** …and Constructed's on Sealed Deck */
+export const ConstructedSealed = {
+  name: 'Constructed: Sealed Deck',
+  render: () => page(homeHtml({ ...constructed(signedIn(), 'casual'), consFormat: 'sealed' })),
 };

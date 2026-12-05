@@ -152,9 +152,9 @@ test('960 §3 Draft: rules, clock, elements, Alternate modes, More settings, Cre
   const main = region(html, 'main');
   // the rows, in order, each under its label — More settings shut, then open
   const labelsOf = (m: string): (string | undefined)[] => [...m.matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(x => x[1]);
-  assert.deepEqual(labelsOf(main), ['Rules', 'Clock', 'Elements', 'Alternate modes']);
+  assert.deepEqual(labelsOf(main), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes']);
   const more = region(homeHtml(view({ draft: { ...view().draft, more: true } })), 'main');
-  assert.deepEqual(labelsOf(more), ['Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
+  assert.deepEqual(labelsOf(more), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
   // report #356: the rules set, on Draft too — Casual first and on, each option's tooltip says what it means
   assert.match(main, /data-btn="home-format" type="button" data-value="casual" aria-pressed="true" title="Casual: both players take the resource step, the haste step and deployment at the same time[^"]*" data-format="casual">Casual</);
   assert.match(main, /data-btn="home-format" type="button" data-value="competitive" aria-pressed="false" title="Competitive: the printed turn order\. The initiative player takes [^"]*" data-format="competitive">Competitive</);
@@ -209,7 +209,7 @@ test('960 §3 Draft: rules, clock, elements, Alternate modes, More settings, Cre
 });
 
 test('960 §4 Constructed: Casual and Competitive #356 BL-73 CT-546', () => {
-  // casual, signed out: the bundled decks, Import… opens a sheet, Single Card Duel is a quiet link
+  // casual, signed out: the bundled decks, Import… opens a sheet; Single Card Duel is a format behind More formats
   const out = homeHtml(cons(view()));
   assert.match(out, /data-btn="home-mode"[^>]*aria-pressed="true"[^>]*data-mode="constructed"/);
   assert.match(out, /data-btn="home-format"[^>]*aria-pressed="true"[^>]*data-format="casual"/);
@@ -217,7 +217,8 @@ test('960 §4 Constructed: Casual and Competitive #356 BL-73 CT-546', () => {
   assert.match(out, /<select id="h-deck"/);
   assert.doesNotMatch(out, /id="h-deckurl"/, 'the import boxes are in the Import sheet now');
   assert.match(buttonOf(out, 'home-sheet', 'data-sheet="import"'), /Import a deck…/);
-  assert.match(buttonOf(out, 'home-sheet', 'data-sheet="single"'), /Single Card Duel/);
+  assert.match(buttonOf(out, 'home-formats'), /title="Sealed Deck, Single Card Duel"/);
+  assert.doesNotMatch(out, /homeplaysub|homesilly/, 'no line under the tiles, no link under the deck');
   assert.match(buttonOf(out, 'newgame'), /type="button" disabled data-mode="constructed">Pick a deck first</);
   assert.match(buttonOf(homeHtml(cons(view({ hasDeck: true }))), 'newgame'), /data-mode="constructed">Create room</);
   // signed in: My decks, no Import
@@ -226,13 +227,13 @@ test('960 §4 Constructed: Casual and Competitive #356 BL-73 CT-546', () => {
   assert.doesNotMatch(mine, /data-sheet="import"/);
   // report #356: Rules and Best of are two choices, both shown, with no subtext line for the rules
   const consLabels = (h: string): string[] => [...region(h, 'main').matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(m => m[1]!);
-  assert.deepEqual(consLabels(out), ['Rules', 'Best of', 'Clock', 'Deck']);
+  assert.deepEqual(consLabels(out), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
   assert.match(out, /data-btn="cc-bo" type="button" data-value="1" aria-pressed="true" data-bo="1">1 game</, 'Casual: one game first');
   assert.match(out, /data-btn="home-format"[^>]*title="Casual: [^"]*" data-format="casual">Casual</);
   assert.doesNotMatch(out, /Players take each step in turn/);
   // Casual, Best of 3: a match — the sideboard line, the match clock, the CC picker, and a Create match that says Casual
   const casualBo3 = homeHtml(cons(signedIn(), 'casual', 3));
-  assert.deepEqual(consLabels(casualBo3), ['Rules', 'Best of', 'Clock', 'Deck']);
+  assert.deepEqual(consLabels(casualBo3), ['Format', 'Rules', 'Best of', 'Clock', 'Deck']);
   assert.match(casualBo3, /data-btn="home-format"[^>]*aria-pressed="true"[^>]*data-format="casual"/);
   assert.match(casualBo3, /data-bo="3">3 games</);
   assert.match(casualBo3, /A sideboard of up to 7, swapped between games\./);
@@ -292,7 +293,6 @@ test('960 §6 the sheets: one at a time, from the view, each dismissable', () =>
     updates: [/ui-sheet--anchor-bottom-right/, /<!--SLOT:updates-->/],
     rules: [/Game values/, /data-btn="cr-step"/, /data-btn="cr-values"/, /data-btn="home-sheet-close"[^>]*>Done</],
     import: [/id="h-deckurl"/, /data-btn="deckimporturl"/, /id="h-decktext"/, /data-btn="deckimporttext"/],
-    single: [/<!--SLOT:scpicker-->/, /data-btn="meta-ladder"/, /data-btn="newgame" type="button" disabled data-mode="constructed" data-single="1">Pick a card first/],
     'alerts-signin': [/Sign in to get friend invites/, /data-btn="acct-open-auth"/],
   };
   assert.deepEqual(Object.keys(want).sort(), [...HOME_SHEETS].sort(), 'a sheet is not checked here');
@@ -307,7 +307,7 @@ test('960 §6 the sheets: one at a time, from the view, each dismissable', () =>
   }
   assert.match(homeHtml(view({ sheet: 'join', slots: { ...view().slots, invites: '', yourMatches: '', leagueMatches: '' } })),
     /Nothing waiting for you — ask for a code\./);
-  assert.match(homeHtml(view({ sheet: 'single', singleCard: 'Ignis <Sprite>' })), /data-single="1">Create duel · Ignis &lt;Sprite&gt;</);
+  assert.match(homeHtml(cons(view({ consFormat: 'single', singleCard: 'Ignis <Sprite>' }))), /data-single="1">Create duel · Ignis &lt;Sprite&gt;</);
   assert.match(homeHtml(view({ sheet: 'info' })), /class="ui-icon-button ui-icon-button--inline on homeinfo"/, 'its button shows it is open');
 });
 
@@ -333,7 +333,7 @@ test('960 §8 every data-btn the old home drew is still reachable from the new o
     'queue-open', 'cc-bo', 'cc-new'];
   const states: HomeView[] = [
     view(), signedIn(), view({ draft: { ...view().draft, fixedOpen: true } }), cons(view()), cons(signedIn(), 'competitive'),
-    ...HOME_SHEETS.map(s => signedIn({ sheet: s })), view({ sheet: 'import' }),
+    ...HOME_SHEETS.map(s => signedIn({ sheet: s })), view({ sheet: 'import' }), cons(view({ consFormat: 'single' })),
   ];
   const seen = new Set(states.flatMap(s => btns(homeHtml(s))));
   for (const b of OLD) assert.ok(seen.has(b), `data-btn="${b}" can no longer be reached on the home screen`);

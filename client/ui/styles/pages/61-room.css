@@ -10,12 +10,13 @@
   padding: var(--space-6) 0; box-sizing: border-box;
 }
 .roompage .rmtable { flex: 1; min-width: 0; position: relative; }
-.roompage .rmside { width: min(480px, 42%); flex: none; display: flex; flex-direction: column; gap: var(--space-6); min-height: 0; }
+.roompage .rmside { width: min(560px, 46%); flex: none; display: flex; flex-direction: column; gap: var(--space-5); min-height: 0;
+  overflow-y: auto; scrollbar-width: thin; }
 
 /* the table itself */
 .roompage .rmfelt {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(42%, 46vh); aspect-ratio: 1; border-radius: 50%;
+  width: min(40%, 42vh); aspect-ratio: 1; border-radius: 50%;
   background: color-mix(in srgb, var(--color-surface) 65%, var(--color-bg));
   border: 2px solid var(--color-border);
   box-shadow: inset 0 0 0 12px color-mix(in srgb, var(--color-surface) 40%, var(--color-bg)),
@@ -113,6 +114,12 @@
   padding: var(--space-6) var(--space-7); display: flex; flex-direction: column; gap: var(--space-5);
 }
 .roompage .rmchoice { flex: 1; min-height: 0; }
+.roompage .rmchoice:not(.rmchoice--els) { min-height: 220px; }
+/* the side column scrolls as one when a format's numbers make it tall; the panels keep their height,
+   a deck list keeps enough to scroll in, and the one button stays at the column's foot (below) */
+.roompage .rmsettings, .roompage .rmchoice--els { flex: none; }
+.roompage .rmstage { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
+.roompage .rmstageline { display: flex; justify-content: space-between; gap: var(--space-4); }
 .roompage .rmhead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 28px; }
 .roompage .rmhead h2 { margin: 0; font-size: var(--text-13); letter-spacing: .12em; text-transform: uppercase; color: var(--color-text-muted); font-weight: 600; }
 .roompage .rmhost { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text-muted); font-size: var(--text-13); margin-right: auto; }
@@ -126,16 +133,18 @@
 .roompage .rmlabel { width: 80px; flex: none; font-size: var(--text-14); color: var(--color-text-muted); }
 .roompage .rmrow .ui-segmented { flex: 1; }
 .roompage .rmrow.wrap { flex-direction: column; align-items: stretch; gap: var(--space-3); }
-.roompage .rmrow.wrap .ui-segmented { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.roompage .rmrow.wrap .ui-segmented { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); }
 .roompage .rmrow .ui-segmented__option { white-space: nowrap; }
+/* five across (the formats) need their whole names, not the default padding */
+.roompage .rmrow.wrap .ui-segmented__option { padding: 0 var(--space-2); }
 
-.roompage .rmels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+.roompage .rmels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: var(--space-3); }
 .roompage .rmel {
-  position: relative; min-height: 88px; border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-bg);
+  position: relative; min-height: 70px; border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-bg);
   color: var(--color-text); font: inherit; font-weight: 600; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); font-size: var(--text-13);
 }
-.roompage .rmel img { width: 38px; height: 38px; object-fit: contain; }
+.roompage .rmel img { width: 30px; height: 30px; object-fit: contain; }
 .roompage .rmel.on { border: 2px solid var(--color-accent); background: var(--color-surface-raised); }
 .roompage .rmel:disabled { cursor: default; }
 .roompage .rmel:disabled { opacity: 1; }
@@ -157,15 +166,28 @@
 .roompage .rmdim { color: var(--color-text-muted); font-size: var(--text-13); }
 
 .roompage .rmnote { margin: 0; }
-.roompage .rmaction { display: flex; align-items: center; gap: var(--space-6); }
+.roompage .rmaction { display: flex; align-items: center; gap: var(--space-6);
+  position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding-top: var(--space-3); background: var(--color-bg); }
 .roompage .rmgo { flex: 1; min-height: 58px; font-size: var(--text-16); border-radius: 14px; }
 .roompage .rmgo.rmisready { border: 2px solid var(--color-success); background: var(--color-success-bg); color: var(--color-success); }
 .roompage .rmtally { color: var(--color-text-muted); min-width: 56px; text-align: center; }
 
+/* a short window (a 1366×768 laptop): tighter panels, smaller seats */
+@media (max-height: 820px) {
+  .roompage .rmroom { padding: var(--space-4) 0; }
+  .roompage .rmpanel { padding: var(--space-5) var(--space-6); gap: var(--space-4); }
+  .roompage .rmseat { width: 128px; min-height: 128px; }
+  .roompage .rmav { width: 56px; height: 56px; }
+  .roompage .rmgo { min-height: 50px; }
+  .roompage .rmrow .ui-segmented__option { min-height: 34px; }
+  .roompage .rmrow { gap: var(--space-4); }
+  .roompage .rmel { min-height: 60px; }
+}
+
 /* a tablet: a smaller table and a narrower side */
 @media (max-width: 1100px) {
   .roompage .rmroom { gap: var(--space-6); }
-  .roompage .rmside { width: 380px; }
+  .roompage .rmside { width: 400px; }
   .roompage .rmseat { width: 128px; min-height: 136px; }
   .roompage .rmav { width: 60px; height: 60px; }
   .roompage .rmel { min-height: 76px; }
@@ -175,9 +197,19 @@
 @media (max-width: 700px) {
   .roompage .rmwrap { height: auto; }
   .roompage .rmroom { flex-direction: column; flex: none; }
-  .roompage .rmtable { flex: none; height: min(80vw, 380px); margin: 60px 0; }
-  .roompage .rmside { width: 100%; }
-  .roompage .rmseat { width: 104px; min-height: 112px; }
-  .roompage .rmav { width: 48px; height: 48px; }
+  .roompage .rmtable { flex: none; height: min(110vw, 440px); margin: var(--space-6) 0; }
+  .roompage .rmfelt { width: 32%; }
+  .roompage .rmslot { width: 28px; height: 28px; }
+  .roompage .rmside { width: 100%; overflow: visible; }
+  .roompage .rmseat { width: 96px; min-height: 104px; padding: var(--space-3); }
+  .roompage .rmav { width: 44px; height: 44px; }
+  /* each setting's label over its options, which take the panel's width; the formats three a line */
+  .roompage .rmrow { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+  .roompage .rmlabel { width: auto; }
+  .roompage .rmrow.wrap .ui-segmented { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* the page scrolls here: the button ends the column rather than floating over it */
+  .roompage .rmaction { position: static; }
+  .roompage .rmformat { font-size: var(--text-14); }
+  .roompage .rmcount { font-size: var(--text-12); }
   .roompage .rmbeta { font-size: var(--text-14, 14px); }
 }
