@@ -133,6 +133,25 @@ def render(row, base=None):
     # written before formats existed) or casual constructed; docs/22 §6.2 adds
     # Competitive Constructed, every match a best of three
     casual = FORMAT_LINE.get(d.get("format"), "")
+    # an open-play season has no pairings: anybody plays anybody, and the
+    # leaderboard is win rate over at least `minGames` games
+    open_play = bool(d.get("open"))
+    ranked = "Elements are chosen by ranked choice. " if d.get("elements") == "rank" else ""
+
+    if kind == "signup" and open_play:
+        text = (f"🏅 You're in **{season}**! No pairings this season: start a league game against anybody on the "
+                f"League page, as often as you like. Play at least {d.get('minGames')} games to get on the "
+                "leaderboard, which ranks win rate.")
+        return {"content": text, "view": view}
+
+    if kind == "signups-open" and open_play:
+        text = (f"🏅 **Sign-ups for {season} are open!** " + casual + ranked
+                + f"Open play: no pairings, play anybody in the league, as many games as you like, for {d.get('weeks')} weeks "
+                f"from {_ts(d['start'], 'F')}. Play at least {d.get('minGames')} games to get on the leaderboard "
+                "(ranked by win rate); the top two play one game for the title. "
+                + (f"Late sign-ups stay open until week {d.get('lateUntil')}. " if (d.get("lateUntil") or 0) > 1 else "")
+                + "Join on the site.")
+        return {"content": text, "view": view}
 
     if kind == "signup":
         text = (f"🏅 You're in **{season}**! " + casual
@@ -164,6 +183,12 @@ def render(row, base=None):
                 inline=False)
         return {"embed": e, "view": view}
 
+    if kind == "challenge" and d.get("counts"):
+        f = d.get("from") or {}
+        text = (f"🏅 {_who(people, f.get('id'))} started a league game with you in **{season}**. It counts on the "
+                f"leaderboard. Agree a time, then both press Play on the League page, before {_ts(d['deadline'], 'F')}.")
+        return {"content": text, "view": view}
+
     if kind == "challenge":
         f = d.get("from") or {}
         text = (f"🏅 {_who(people, f.get('id'))} started a sign-up week practice game with you in **{season}** (it does not count in the standings). "
@@ -186,6 +211,13 @@ def render(row, base=None):
         text = (f"🏅 **{season} — week {d.get('week')} of {d.get('weeks')}** · play by {_ts(d['deadline'], 'F')}\n"
                 + "\n".join(lines))
         return {"content": text[:1990], "view": view}
+
+    if kind == "week-closed" and open_play:
+        rows = [f"{i + 1}. {_who(people, r['id'])} — {r['w']}–{r['l']} ({round(100 * (r.get('pct') or 0))}%)"
+                for i, r in enumerate([r for r in d.get("table", []) if r.get("qualified")])]
+        return {"content": (f"🏅 **{season}: week {d.get('week')} is over.** The leaderboard "
+                            f"({d.get('minGames')} games to qualify):\n"
+                            + ("\n".join(rows) or "Nobody has qualified yet.")), "view": view}
 
     if kind == "week-closed":
         rows = [f"{i + 1}. {_who(people, r['id'])} — {r['w']}–{r['l']} ({r['points']} pts)"
@@ -214,7 +246,9 @@ def render(row, base=None):
             text = f"🏆 {verb} {o.get('name')} in the final of **{season}**." + (" You're the champion!" if d.get("won") else "")
         else:
             text = (f"{verb} {o.get('name')}. Your record in **{season}**: {d.get('record')}"
-                    + (f" — {d['rank']} of {d['of']}." if d.get("rank") else "."))
+                    + (f" — {d['rank']} of {d['of']}." if d.get("rank")
+                       else f" — {d['games']} of {d['minGames']} games to get on the leaderboard." if d.get("minGames")
+                       else "."))
         return {"content": text, "view": view}
 
     if kind == "time":
@@ -467,6 +501,10 @@ def _season_status(s) -> str:
     head = f"🏅 **{s['name']}**{FORMAT_TAG.get(s.get('format'), '')} — {s['label']}."
     if not me.get("entered"):
         return head + " You're not in it" + (f": {me['joinProblem']}." if me.get("joinProblem") else " — `/league join`.")
+    if s.get("play") == "open" and 1 <= s.get("phase", 0) <= s.get("weeks", 0):
+        todo = [m for m in me.get("matches", []) if m.get("playable")]
+        return "\n".join([head, "Open play: start a game against anybody on the League page."]
+                          + [f"• vs **{m['opponent']['name']}** — to play" for m in todo])
     week = max([m["week"] for m in me.get("matches", [])], default=0)
     lines = []
     for m in me.get("matches", []):
@@ -489,5 +527,12 @@ def standings_text(body) -> str:
     rows = s.get("standings") or []
     if not rows:
         return f"🏅 **{s['name']}** — nobody has signed up yet."
+    if s.get("play") == "open":
+        ranked = [r for r in rows if r.get("qualified")]
+        lines = [f"{r['rank']}. **{r['name']}** — {r['w']}–{r['l']} · {round(100 * (r.get('pct') or 0))}%" for r in ranked[:15]]
+        under = len(rows) - len(ranked)
+        return (f"🏅 **{s['name']}** — {s['label']} · {s.get('minGames')} games to qualify\n"
+                + ("\n".join(lines) or "Nobody has qualified yet.")
+                + (f"\n_{under} more still playing toward the bar._" if under else ""))
     lines = [f"{r['rank']}. **{r['name']}** — {r['w']}–{r['l']} · {r['points']} pts" for r in rows[:15]]
     return f"🏅 **{s['name']}** — {s['label']}\n" + "\n".join(lines)

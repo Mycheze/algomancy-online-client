@@ -26,9 +26,9 @@ import { adminFor } from './admin.ts';
 import { MIN_HOURS, sanitizeGrid, validTz, type Outcome } from './league.ts';
 import {
   acceptTime, ackOutbox, advance, allSeasons, canSee, cancelChallenge, challenge, contactOf, createSeason, currentSeason,
-  deleteSeason, formatOf, joinSeason, leaveSeason, liveSeasons, matchOpened, matchToOpen, overrideResult, pendingOutbox,
+  deleteSeason, elementsOf, formatOf, isOpenPlay, joinSeason, leaveSeason, liveSeasons, matchOpened, matchToOpen, overrideResult, pendingOutbox,
   previewNext, repairWeek, seasonById, seasonView, setSkip, suggestTime, updateSeason,
-  type LeagueFormat, type Season,
+  type LeagueElements, type LeagueFormat, type LeaguePlay, type Season,
 } from './league-store.ts';
 
 export interface LeagueCtx {
@@ -44,6 +44,8 @@ export interface LeagueCtx {
     /** the season's format: a live draft lobby, a constructed room where
      * each player picks a deck for this game, or (competitive) a CC match */
     mode: LeagueFormat;
+    /** how a draft room chooses its elements */
+    elements: LeagueElements;
   }) => { code: string; users: [string | null, string | null]; match?: string };
   now?: () => number;
 }
@@ -59,6 +61,9 @@ const bool = (v: unknown): boolean => v === true || v === 'true' || v === 1;
 /** a format off the wire: absent stays absent (draft), anything else is checked by league-store */
 const fmt = (v: unknown): LeagueFormat | undefined =>
   (v === undefined || v === null || v === '' ? undefined : String(v).slice(0, 20) as LeagueFormat);
+/** a one-word option off the wire, checked by league-store */
+const word = (v: unknown): string | undefined =>
+  (v === undefined || v === null || v === '' ? undefined : String(v).slice(0, 20));
 
 export async function leagueRoutes(
   req: IncomingMessage, res: ServerResponse, path: string, url: URL, ctx: LeagueCtx,
@@ -132,9 +137,10 @@ export async function leagueRoutes(
       opened = ctx.openRoom({
         existing: m.room ?? null, a: player(m.a), b: player(m.b), season: s.id, match: m.id,
         // the week's pairings and the final are made by the league, like the
-        // queue's; a sign-up week game two players chose is not rated
-        rated: m.week >= 1,
+        // queue's; a game two players chose (sign-up week, open play) is not rated
+        rated: m.final === true || (m.week >= 1 && !isOpenPlay(s)),
         mode: formatOf(s),
+        elements: elementsOf(s),
       });
     } catch (err) {
       console.error(`[league] could not open a room for ${m.id}:`, err);
@@ -169,6 +175,9 @@ async function adminRoute(req: IncomingMessage, res: ServerResponse, path: strin
       auto: bool(b['auto']), hidden: bool(b['hidden']),
       ...(b['lateUntil'] !== undefined ? { lateUntil: num(b['lateUntil']) } : {}),
       ...(fmt(b['format']) ? { format: fmt(b['format'])! } : {}),
+      ...(word(b['play']) ? { play: word(b['play']) as LeaguePlay } : {}),
+      ...(b['minGames'] !== undefined && b['minGames'] !== '' ? { minGames: num(b['minGames']) } : {}),
+      ...(word(b['elements']) ? { elements: word(b['elements']) as LeagueElements } : {}),
     }, now);
     if (r.ok) console.log(`[league] ${me.username} created season ${r.season.id}`);
     json(res, r.ok ? { ok: true, id: r.season.id } : r);
@@ -184,6 +193,9 @@ async function adminRoute(req: IncomingMessage, res: ServerResponse, path: strin
     for (const k of ['weeks', 'perWeek', 'lateUntil'] as const) if (b[k] !== undefined) patch[k] = num(b[k]);
     for (const k of ['auto', 'hidden', 'hold'] as const) if (b[k] !== undefined) patch[k] = bool(b[k]);
     if (fmt(b['format'])) patch['format'] = fmt(b['format']);
+    if (word(b['play'])) patch['play'] = word(b['play']);
+    if (b['minGames'] !== undefined && b['minGames'] !== '') patch['minGames'] = num(b['minGames']);
+    if (word(b['elements'])) patch['elements'] = word(b['elements']);
     const r = updateSeason(s.id, patch, now);
     json(res, r.ok ? { ok: true } : r);
     return true;

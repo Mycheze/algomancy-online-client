@@ -62,6 +62,14 @@ export const formatOf = (s: { format?: unknown }): LeagueFormat =>
  * are constructed games (each a game of a CC match) */
 export const roomModeOf = (f: LeagueFormat): 'draft' | 'constructed' => (f === 'draft' ? 'draft' : 'constructed');
 
+export type LeaguePlay = 'paired' | 'open';
+export type LeagueElements = 'random' | 'rank';
+export const DEFAULT_MIN_GAMES = 10;
+export const isOpenPlay = (s: { play?: unknown }): boolean => s.play === 'open';
+export const elementsOf = (s: { elements?: unknown }): LeagueElements => (s.elements === 'rank' ? 'rank' : 'random');
+export const minGamesOf = (s: { minGames?: unknown }): number =>
+  (typeof s.minGames === 'number' && Number.isInteger(s.minGames) && s.minGames >= 1 ? s.minGames : DEFAULT_MIN_GAMES);
+
 export interface Season extends SeasonClock {
   /** `[a-z0-9-]`, e.g. `2026-10` — also the prefix of every match id */
   id: string;
@@ -70,6 +78,14 @@ export interface Season extends SeasonClock {
   format?: LeagueFormat;
   /** opponents per week (capped at entrants − 1 when paired) */
   perWeek: number;
+  /** 'open': no pairings. Entrants play whoever they like, as often as they like, from
+   * week 1 until the final, and the table ranks win rate among those with `minGames`
+   * games. Absent = weekly pairings, every season before December 2026. */
+  play?: 'open';
+  /** open play: the games a player needs to be on the leaderboard */
+  minGames?: number;
+  /** how a draft season's rooms choose their elements: 'rank' = ranked choice. Absent = random */
+  elements?: 'rank';
   /** follows its calendar; false = moves only when the organizer advances it */
   auto: boolean;
   /** an automatic season waits at its next boundary */
@@ -233,8 +249,14 @@ export const activeEntrants = (s: Season): Entrant[] => s.entrants.filter(e => !
 
 /** The table, over everybody who entered (a withdrawn player keeps the results they played). */
 export function table(s: Season): StandingRow[] {
-  return standings(s.entrants.map(e => e.userId), s.matches);
+  return standings(s.entrants.map(e => e.userId), s.matches, isOpenPlay(s) ? { minGames: minGamesOf(s) } : {});
 }
+
+/** The phase in which a match can no longer be played: the next one, except an
+ * open-play season's game, which stays open until the final begins. */
+export const closesIn = (s: Season, m: LeagueMatch): number =>
+  (isOpenPlay(s) && !m.final && m.week >= 1 ? finalPhase(s) : m.week + 1);
+const live = (s: Season, m: LeagueMatch): boolean => s.phase >= m.week && s.phase < closesIn(s, m);
 
 const recordOf = (rows: StandingRow[], id: string): string => {
   const r = rows.find(x => x.id === id);
@@ -248,6 +270,11 @@ export interface SeasonInput {
   weeks: number; perWeek: number; auto: boolean; hidden: boolean; lateUntil?: number;
   /** omitted = draft */
   format?: LeagueFormat;
+  /** omitted = paired */
+  play?: LeaguePlay;
+  minGames?: number;
+  /** omitted = random */
+  elements?: LeagueElements;
 }
 
 type Res<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -264,6 +291,9 @@ function checkInput(i: Partial<SeasonInput>): string | null {
     return 'late sign-ups must close by a week of the season';
   }
   if (i.format !== undefined && !LEAGUE_FORMATS.includes(i.format)) return 'the format is draft, constructed or competitive';
+  if (i.play !== undefined && i.play !== 'paired' && i.play !== 'open') return 'play is paired or open';
+  if (i.minGames !== undefined && (!Number.isInteger(i.minGames) || i.minGames < 1 || i.minGames > 50)) return 'the minimum is 1–50 games';
+  if (i.elements !== undefined && i.elements !== 'random' && i.elements !== 'rank') return 'elements are random or ranked choice';
   return null;
 }
 
@@ -276,6 +306,8 @@ export function createSeason(i: SeasonInput, now: number): Res<{ season: Season 
     // written only when it is not the default, so a draft season's row is
     // exactly what it was before formats existed
     ...(i.format && i.format !== 'draft' ? { format: i.format } : {}),
+    ...(i.play === 'open' ? { play: 'open' as const, minGames: i.minGames ?? DEFAULT_MIN_GAMES } : {}),
+    ...(i.elements === 'rank' ? { elements: 'rank' as const } : {}),
     weeks: i.weeks, perWeek: i.perWeek, auto: i.auto, hold: false, hidden: i.hidden,
     lateUntil: Math.min(i.lateUntil ?? 2, i.weeks), phase: -1, createdAt: iso(now),
     entrants: [], matches: [], shorts: {}, log: [],
@@ -292,7 +324,7 @@ export function createSeason(i: SeasonInput, now: number): Res<{ season: Season 
  * league games has a room, that room was built for the format it had. */
 export function formatProblem(s: Season): string | null {
   const opened = s.matches.find(m => m.room || m.result);
-  return opened ? 'the format is fixed once a league game has been opened' : null;
+  return opened ? 'the format and elements are fixed once a league game has been opened' : null;
 }
 
 /** Change a season. The calendar can only change before week 1 is paired, the
@@ -301,11 +333,12 @@ export function formatProblem(s: Season): string | null {
 export function updateSeason(id: string, patch: Partial<SeasonInput> & { hold?: boolean }, now: number): Res<{ season: Season }> {
   const s = seasonById(id);
   if (!s) return { ok: false, error: 'no such season' };
-  const calendar = ['signupOpens', 'start', 'weeks', 'perWeek', 'lateUntil'] as const;
+  const calendar = ['signupOpens', 'start', 'weeks', 'perWeek', 'lateUntil', 'play', 'minGames'] as const;
   if (s.phase >= 1 && calendar.some(k => patch[k] !== undefined)) {
     return { ok: false, error: 'the calendar is fixed once week 1 is paired' };
   }
-  if (patch.format !== undefined && patch.format !== formatOf(s)) {
+  if ((patch.format !== undefined && patch.format !== formatOf(s))
+    || (patch.elements !== undefined && patch.elements !== elementsOf(s))) {
     const why = formatProblem(s);
     if (why) return { ok: false, error: why };
   }
@@ -313,6 +346,8 @@ export function updateSeason(id: string, patch: Partial<SeasonInput> & { hold?: 
   const bad = checkInput(next);
   if (bad) return { ok: false, error: bad };
   if (next.format && next.format !== 'draft') s.format = next.format; else delete s.format;
+  if (next.play === 'open') { s.play = 'open'; s.minGames = next.minGames ?? DEFAULT_MIN_GAMES; } else { delete s.play; delete s.minGames; }
+  if (next.elements === 'rank') s.elements = 'rank'; else delete s.elements;
   s.name = next.name; s.auto = next.auto === true; s.hidden = next.hidden === true;
   s.signupOpens = iso(Date.parse(next.signupOpens)); s.start = iso(Date.parse(next.start));
   s.weeks = next.weeks; s.perWeek = next.perWeek; s.lateUntil = Math.min(next.lateUntil, next.weeks);
@@ -367,6 +402,7 @@ export function joinSeason(s: Season, account: Account, now: number, opts: { byA
     season: s.name, format: formatOf(s), firstWeek, weeks: s.weeks,
     firstPairings: Math.floor(phaseStart(s, firstWeek) / 1000),
     late: s.phase >= 1,
+    ...(isOpenPlay(s) ? { open: true, minGames: minGamesOf(s) } : {}),
   }, now);
   persist(now);
   return { ok: true };
@@ -389,6 +425,7 @@ export function leaveSeason(s: Season, account: Account, now: number): Res {
 export function setSkip(s: Season, account: Account, week: number, on: boolean, now: number): Res<{ skips: number[] }> {
   const e = s.entrants.find(x => x.userId === account.id && !x.withdrawnAt);
   if (!e) return { ok: false, error: 'you are not in this season' };
+  if (isOpenPlay(s)) return { ok: false, error: 'this season has no pairings to sit out: play when you like' };
   if (!Number.isInteger(week) || week < 1 || week > s.weeks) return { ok: false, error: 'no such week' };
   if (week <= s.phase) return { ok: false, error: `week ${week}'s pairings are already out` };
   e.skips = on ? [...new Set([...e.skips, week])].sort((a, b) => a - b) : e.skips.filter(w => w !== week);
@@ -401,6 +438,7 @@ export function setSkip(s: Season, account: Account, week: number, on: boolean, 
  * while nobody has started on it — no result, no room, no time suggested. */
 export function repairProblem(s: Season): string | null {
   const k = s.phase;
+  if (isOpenPlay(s)) return 'an open-play season has no pairings';
   if (k < 1 || k > s.weeks) return 'only a running week can be paired again';
   const begun = s.matches.find(m => m.week === k && (m.result || m.room || m.time));
   return begun ? `${nameOf(begun.a)} vs ${nameOf(begun.b)} has already started` : null;
@@ -445,8 +483,23 @@ const weekZeroStart = (s: Season): number => phaseStart(s, 1) - WEEK_MS;
 const weekZero = (s: Season): LeagueMatch[] => s.matches.filter(m => m.week === 0);
 const isIn = (s: Season, id: string): boolean => activeEntrants(s).some(e => e.userId === id);
 
-/** What a viewer may still do in week 0 with this opponent, or why not. */
+/** Open play: a challenge can be made from week 1 until the final, as often as
+ * the two like; one unfinished game between the same two at a time. */
+const openPlaying = (s: Season): boolean => isOpenPlay(s) && s.phase >= 1 && s.phase <= s.weeks;
+/** the week a challenge made now is filed under, and the hour its shared windows count from */
+const challengeWeekStart = (s: Season): number => (s.phase === 0 ? weekZeroStart(s) : phaseStart(s, s.phase));
+
+/** What a viewer may still do in week 0 (or an open-play week) with this opponent, or why not. */
 function challengeProblem(s: Season, me: string, them: string): string | null {
+  if (openPlaying(s)) {
+    if (me === them) return 'that is you';
+    if (!isIn(s, me)) return 'join the league first';
+    if (!isIn(s, them)) return 'they are not in the league';
+    if (s.matches.some(m => !m.final && m.week >= 1 && !m.result && pairKey(m.a, m.b) === pairKey(me, them))) {
+      return 'finish the game you already have with them first';
+    }
+    return null;
+  }
   if (s.phase !== 0) return 'league games before week 1 are only for sign-up week';
   if (me === them) return 'that is you';
   if (!isIn(s, me)) return 'join the league first';
@@ -463,14 +516,18 @@ function challengeProblem(s: Season, me: string, them: string): string | null {
 export function challenge(s: Season, me: Account, themId: string, now: number): Res<{ match: string }> {
   const why = challengeProblem(s, me.id, themId);
   if (why) return { ok: false, error: why };
-  const n = 1 + weekZero(s).reduce((hi, m) => Math.max(hi, Number(m.id.split('-w0-')[1]) || 0), 0);
-  const windows = sharedWindows(avOf(me.id), avOf(themId), weekZeroStart(s)).filter(w => w.start + w.hours * 3_600_000 > now);
-  const m: LeagueMatch = { id: `${s.id}-w0-${n}`, week: 0, a: me.id, b: themId, windows };
+  const k = s.phase;
+  const prefix = `${s.id}-w${k}-`;
+  const n = 1 + s.matches.filter(m => m.week === k && m.id.startsWith(prefix))
+    .reduce((hi, m) => Math.max(hi, Number(m.id.slice(prefix.length)) || 0), 0);
+  const windows = sharedWindows(avOf(me.id), avOf(themId), challengeWeekStart(s)).filter(w => w.start + w.hours * 3_600_000 > now);
+  const m: LeagueMatch = { id: `${prefix}${n}`, week: k, a: me.id, b: themId, windows };
   s.matches.push(m);
-  note(s, `${me.username} started a sign-up week game with ${nameOf(themId)} (${m.id})`, now);
+  note(s, `${me.username} started a ${k === 0 ? 'sign-up week' : 'league'} game with ${nameOf(themId)} (${m.id})`, now);
   send(s, themId, 'challenge', {
     season: s.name, match: m.id, from: { id: me.id, name: me.username, contact: contactOf(me) },
-    windows: windowsOut(windows), deadline: unix(phaseStart(s, 1)), ids: [themId, me.id],
+    windows: windowsOut(windows), deadline: unix(phaseStart(s, closesIn(s, m))), ids: [themId, me.id],
+    ...(k >= 1 ? { counts: true } : {}),
   }, now);
   persist(now);
   return { ok: true, match: m.id };
@@ -479,7 +536,7 @@ export function challenge(s: Season, me: Account, themId: string, now: number): 
 /** Call off a week-0 game nobody has finished. Either player may. */
 export function cancelChallenge(s: Season, me: Account, matchId: string, now: number): Res {
   const m = s.matches.find(x => x.id === matchId);
-  if (!m || m.week !== 0) return { ok: false, error: 'no such game' };
+  if (!m || m.final || (m.week !== 0 && !isOpenPlay(s))) return { ok: false, error: 'no such game' };
   if (m.a !== me.id && m.b !== me.id) return { ok: false, error: 'that is not your game' };
   if (m.result) return { ok: false, error: 'that game is already decided' };
   s.matches = s.matches.filter(x => x !== m);
@@ -499,10 +556,10 @@ function closeWeekZero(s: Season, now: number): void {
 /** The players a viewer could play in week 0, best overlap first: everybody
  * else in the league, with the hours you share for the rest of the week. */
 function suggestionsFor(s: Season, me: Account, now: number) {
-  if (s.phase !== 0 || !isIn(s, me.id)) return [];
+  if ((s.phase !== 0 && !openPlaying(s)) || !isIn(s, me.id)) return [];
   const mine = avOf(me.id);
   return activeEntrants(s).filter(e => e.userId !== me.id).map(e => {
-    const windows = sharedWindows(mine, avOf(e.userId), weekZeroStart(s))
+    const windows = sharedWindows(mine, avOf(e.userId), challengeWeekStart(s))
       .filter(w => w.start + w.hours * 3_600_000 > now);
     return {
       id: e.userId, name: nameOf(e.userId), contact: contactById(e.userId),
@@ -523,7 +580,7 @@ export function matchToOpen(s: Season, me: Account, matchId: string): Res<{ matc
   if (!m) return { ok: false, error: 'no such match' };
   if (m.a !== me.id && m.b !== me.id) return { ok: false, error: 'that is not your match' };
   if (m.result) return { ok: false, error: 'that match is already decided' };
-  if (m.week !== s.phase) return { ok: false, error: m.week < s.phase ? 'that week is over' : 'that match is not open yet' };
+  if (!live(s, m)) return { ok: false, error: m.week > s.phase ? 'that match is not open yet' : 'that week is over' };
   return { ok: true, match: m };
 }
 
@@ -563,7 +620,7 @@ export function suggestTime(s: Season, me: Account, matchId: string, at: number,
   const m = r.match;
   if (!Number.isFinite(at)) return { ok: false, error: 'that is not a time' };
   at = Math.floor(at / 60_000) * 60_000;
-  const deadline = phaseStart(s, m.week + 1);
+  const deadline = phaseStart(s, closesIn(s, m));
   if (at < now + SUGGEST_LEAD_MS) return { ok: false, error: 'pick a time at least ten minutes from now' };
   if (at >= deadline) return { ok: false, error: 'pick a time before this week\'s matches close' };
   if (m.time && !m.time.agreed && m.time.by !== me.id && m.time.at === at) return acceptTime(s, me, matchId, now);
@@ -605,7 +662,7 @@ function remindTimes(s: Season, now: number): void {
   let any = false;
   for (const m of s.matches) {
     const t = m.time;
-    if (!t?.agreed || t.remindedAt || m.result || m.week !== s.phase) continue;
+    if (!t?.agreed || t.remindedAt || m.result || !live(s, m)) continue;
     if (now < t.at - REMIND_BEFORE_MS || now > t.at) continue;
     t.remindedAt = iso(now);
     for (const [me, them] of [[m.a, m.b], [m.b, m.a]] as const) {
@@ -664,7 +721,7 @@ export function timesAskedOf(userId: string, now: number): TimeAsk[] {
     for (const m of s.matches) {
       const t = m.time;
       if (!t || t.agreed || t.by === userId || (m.a !== userId && m.b !== userId)) continue;
-      if (m.result || m.week !== s.phase || t.at <= now) continue;
+      if (m.result || !live(s, m) || t.at <= now) continue;
       out.push({ season: s.id, seasonName: s.name, match: m.id, from: nameOf(t.by), at: t.at });
     }
   }
@@ -704,7 +761,7 @@ export function pairingFor(s: Season, k: number): Pairing {
 /** The organizer's preview of the NEXT week's pairings (null when the next phase is not a week). */
 export function previewNext(s: Season): { week: number; pairing: Pairing } | null {
   const k = Math.max(1, s.phase + 1);
-  if (k > s.weeks) return null;
+  if (k > s.weeks || isOpenPlay(s)) return null;
   return { week: k, pairing: pairingFor(s, k) };
 }
 
@@ -762,9 +819,9 @@ function closeWeek(s: Season, k: number, now: number): void {
 }
 
 function openFinal(s: Season, now: number): void {
-  const rows = table(s).filter(r => activeEntrants(s).some(e => e.userId === r.id));
+  const rows = table(s).filter(r => r.qualified !== false && activeEntrants(s).some(e => e.userId === r.id));
   const [one, two] = rows;
-  if (!one || !two) { note(s, 'no final: fewer than two players', now); return; }
+  if (!one || !two) { note(s, `no final: fewer than two ${isOpenPlay(s) ? 'qualified ' : ''}players`, now); return; }
   const k = finalPhase(s);
   const windows = sharedWindows(avOf(one.id), avOf(two.id), phaseStart(s, k));
   const m: LeagueMatch = { id: `${s.id}-final`, week: k, final: true, a: one.id, b: two.id, windows };
@@ -826,17 +883,21 @@ export function advance(s: Season, now: number): Res<{ phase: number; label: str
   if (p === 0) {
     send(s, null, 'signups-open', {
       season: s.name, format: formatOf(s), start: unix(phaseStart(s, 1)), weeks: s.weeks, perWeek: s.perWeek,
+      ...(isOpenPlay(s) ? { open: true, minGames: minGamesOf(s), lateUntil: s.lateUntil } : {}),
+      ...(s.elements ? { elements: s.elements } : {}),
     }, now);
     note(s, 'sign-ups opened', now);
   } else if (p === 1) {
     closeWeekZero(s, now);
-    publishWeek(s, 1, now);
+    if (isOpenPlay(s)) note(s, 'week 1: open play begins', now);
+    else publishWeek(s, 1, now);
   } else if (p <= s.weeks) {
-    closeWeek(s, p - 1, now);
+    // an open-play game stays open across the week's end (closesIn)
+    if (!isOpenPlay(s)) closeWeek(s, p - 1, now);
     weekClosed(s, p - 1, now);
-    publishWeek(s, p, now);
+    if (!isOpenPlay(s)) publishWeek(s, p, now);
   } else if (p === finalPhase(s)) {
-    closeWeek(s, s.weeks, now);
+    if (isOpenPlay(s)) dropUnfinished(s, now); else closeWeek(s, s.weeks, now);
     weekClosed(s, s.weeks, now);
     openFinal(s, now);
   } else {
@@ -851,9 +912,22 @@ function weekClosed(s: Season, k: number, now: number): void {
   const rows = table(s);
   send(s, null, 'week-closed', {
     season: s.name, week: k, weeks: s.weeks,
-    table: rows.slice(0, 10).map(r => ({ id: r.id, name: nameOf(r.id), w: r.w, l: r.l, points: r.points })),
+    ...(isOpenPlay(s) ? { open: true, minGames: minGamesOf(s) } : {}),
+    table: rows.slice(0, 10).map(r => ({
+      id: r.id, name: nameOf(r.id), w: r.w, l: r.l, points: r.points,
+      ...(r.qualified !== undefined ? { qualified: r.qualified, pct: r.pct } : {}),
+    })),
     ids: rows.slice(0, 10).map(r => r.id),
   }, now);
+}
+
+/** Open play ends when the final begins: a game nobody finished was optional,
+ * so it vanishes rather than counting as unplayed. */
+function dropUnfinished(s: Season, now: number): void {
+  const drop = s.matches.filter(m => !m.final && m.week >= 1 && !m.result);
+  if (!drop.length) return;
+  s.matches = s.matches.filter(m => !drop.includes(m));
+  note(s, `open play closed: ${drop.length} unfinished game${drop.length === 1 ? '' : 's'} dropped`, now);
 }
 
 /** An automatic season catches up with its calendar — one phase at a time,
@@ -882,7 +956,7 @@ export function overrideResult(s: Season, matchId: string, outcome: Outcome | 'c
   const m = s.matches.find(x => x.id === matchId);
   if (!m) return { ok: false, error: 'no such match' };
   if (outcome === 'clear') {
-    if (m.week < s.phase || s.phase >= closedPhase(s)) return { ok: false, error: 'that week is closed — set a result instead' };
+    if (s.phase >= closesIn(s, m) || s.phase >= closedPhase(s)) return { ok: false, error: 'that week is closed — set a result instead' };
     delete m.result;
   } else if (['a', 'b', 'unplayed', 'double-loss'].includes(outcome)) {
     m.result = { outcome, how: 'organizer', at: iso(now), ...(noteText ? { note: noteText.slice(0, 200) } : {}) };
@@ -970,7 +1044,7 @@ export function leagueMatchSettled(matchId: string): boolean {
 export function leagueMatchDeadline(matchId: string): number | null {
   for (const s of db().seasons) {
     const m = s.matches.find(x => x.id === matchId);
-    if (m) return m.result ? null : phaseStart(s, m.week + 1);
+    if (m) return m.result ? null : phaseStart(s, closesIn(s, m));
   }
   return null;
 }
@@ -988,7 +1062,9 @@ function resultMessages(s: Season, m: LeagueMatch, now: number): void {
     send(s, id, 'result', {
       season: s.name, match: m.id, final: m.final === true, won: id === winner,
       opponent: { id: id === m.a ? m.b : m.a, name: nameOf(id === m.a ? m.b : m.a) },
-      record: recordOf(rows, id), rank: r?.rank ?? null, of: rows.length,
+      record: recordOf(rows, id), rank: r?.rank || null,
+      of: isOpenPlay(s) ? rows.filter(x => x.qualified).length : rows.length,
+      ...(isOpenPlay(s) && r ? { games: r.w + r.l, minGames: minGamesOf(s) } : {}),
       ids: [winner, loser],
     }, now);
   }
@@ -1032,6 +1108,7 @@ export function seasonView(s: Season, viewer: Account | undefined, opts: { admin
   }));
   return {
     id: s.id, name: s.name, format: formatOf(s), phase: s.phase, label: phaseLabel(s, s.phase),
+    play: isOpenPlay(s) ? 'open' : 'paired', minGames: isOpenPlay(s) ? minGamesOf(s) : null, elements: elementsOf(s),
     weeks: s.weeks, perWeek: s.perWeek, lateUntil: s.lateUntil,
     signupOpens: s.signupOpens, start: s.start, phases,
     auto: s.auto, hold: s.hold, hidden: s.hidden,
@@ -1048,6 +1125,7 @@ export function seasonView(s: Season, viewer: Account | undefined, opts: { admin
     })),
     champion: s.champion ? person(s.champion) : null,
     me: viewer ? {
+      id: viewer.id,
       entered: !!mine && !mine.withdrawnAt,
       withdrawn: !!mine?.withdrawnAt,
       skips: mine?.skips ?? [],
@@ -1060,7 +1138,7 @@ export function seasonView(s: Season, viewer: Account | undefined, opts: { admin
         opponent: person(m.a === viewer.id ? m.b : m.a),
         windows: m.week === 0 ? m.windows.filter(w => w.start + w.hours * 3_600_000 > now) : m.windows,
         result: m.result ?? null,
-        playable: m.week === s.phase && !m.result,
+        playable: live(s, m) && !m.result,
         time: m.time && !m.result
           ? { at: m.time.at, mine: m.time.by === viewer.id, agreed: m.time.agreed === true } : null,
         won: m.result?.outcome === 'a' ? m.a === viewer.id : m.result?.outcome === 'b' ? m.b === viewer.id : null,

@@ -107,7 +107,7 @@ import { leagueRoutes } from './api-league.ts';
 import { challengeRoutes } from './api-challenge.ts';
 import { sweepChallenges } from './challenge-store.ts';
 import { challengeNow } from './challenges.ts';
-import { recordPlayed as leagueRecordPlayed, roomModeOf, tick as leagueTick, type LeagueFormat } from './league-store.ts';
+import { recordPlayed as leagueRecordPlayed, roomModeOf, tick as leagueTick, type LeagueElements, type LeagueFormat } from './league-store.ts';
 import { installLeagueMatchHooks, openLeagueMatch } from './league-match.ts';
 import { cubeRoutes, cubeSocketClosed, cubeSocketMessage, pushCube, pushMatched } from './api-cube.ts';
 import { collabRoutes, collabSocketClosed, collabSocketMessage } from './api-collab.ts';
@@ -2362,9 +2362,9 @@ function waitingInfo(room: Room, seat: Seat): {
         count,
         // "run it back" only exists coming out of a game — offering it on a
         // fresh room would be a button with nothing behind it
-        // a league room's lobby is fixed to 'random' (docs/20 §5), and a room whose creator
-        // picked the elements to 'chosen': one method, no choice
-        methods: (lobby.method === 'random' || lobby.method === 'chosen' ? [lobby.method] : TRIO_METHODS)
+        // a league room's lobby is fixed to its season's method (random, or ranked choice), and a
+        // room whose creator picked the elements to 'chosen': one method, no choice
+        methods: (room.league || lobby.method === 'random' || lobby.method === 'chosen' ? [lobby.method] : TRIO_METHODS)
           .filter(id => id !== 'again' || lobby.previousTrio?.length === count)
           .map(id => ({
             id,
@@ -4198,7 +4198,7 @@ function openLeagueRoom(req: {
   existing: string | null;
   a: { userId: string; username: string };
   b: { userId: string; username: string };
-  season: string; match: string; rated: boolean; mode: LeagueFormat;
+  season: string; match: string; rated: boolean; mode: LeagueFormat; elements: LeagueElements;
 }): { code: string; users: [string | null, string | null]; match?: string } {
   // docs/22 §6.2: a Competitive season's match is a CC MATCH — Play opens its
   // current room (league-match.ts), and the league remembers the match id
@@ -4213,7 +4213,7 @@ function openLeagueRoom(req: {
   const [first, second] = Math.random() < 0.5 ? [req.a, req.b] : [req.b, req.a];
   const code = freshRoomCode();
   reserveRoomCode(code);
-  const room = createLeagueRoom(first, second, code, { season: req.season, match: req.match }, req.rated, roomModeOf(req.mode));
+  const room = createLeagueRoom(first, second, code, { season: req.season, match: req.match }, req.rated, roomModeOf(req.mode), req.elements);
   console.log(`[league] ${room.code}: ${first.username} vs ${second.username} for ${req.match} (${req.mode})${req.rated ? ' (rated)' : ''}`);
   return { code: room.code, users: [...room.users] };
 }

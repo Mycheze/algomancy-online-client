@@ -362,5 +362,43 @@ check("⭐ status names a competitive season as one",
 check("status with no other season is unchanged in shape",
       lg.status_text({"linked": True, "season": _view("October 2026", "Week 3 of 3")}).startswith("🏅 **October 2026** — Week 3 of 3."))
 
+# ── §8 ────────────────────────────────────────────────────────────────
+print("[§8 ⭐ an open-play season never promises pairings]")
+for kind in ("signups-open", "signup"):
+    r = row(kind)
+    r["data"] = {**r["data"], "open": True, "minGames": 10, "lateUntil": 4, "elements": "rank"}
+    text = lg.render(r, None)["content"]
+    check(f"⭐ {kind}: open play says no pairings and the bar", "No pairings" in text or "no pairings" in text)
+    check(f"{kind}: …and ten games", "10 games" in text)
+    check(f"{kind}: …and never 'pairings arrive' or 'opponents a week'",
+          "pairings arrive" not in text and "opponents a week" not in text)
+r = row("signups-open")
+r["data"] = {**r["data"], "open": True, "minGames": 10, "lateUntil": 4, "elements": "rank"}
+check("signups-open: ranked choice and late sign-ups are named",
+      "ranked choice" in lg.render(r, None)["content"] and "until week 4" in lg.render(r, None)["content"])
+ch = row("challenge")
+ch["data"] = {**ch["data"], "match": "p-w2-1", "counts": True}
+check("⭐ an open-play challenge counts, and does not say practice",
+      "counts" in lg.render(ch, None)["content"] and "practice" not in lg.render(ch, None)["content"])
+wc = row("week-closed")
+wc["data"] = {**wc["data"], "open": True, "minGames": 10,
+              "table": [{"id": "u1", "name": "Ann", "w": 9, "l": 3, "points": 27, "qualified": True, "pct": 0.75},
+                        {"id": "u2", "name": "Bob", "w": 2, "l": 0, "points": 6, "qualified": False, "pct": 1}]}
+wtext = lg.render(wc, None)["content"]
+check("⭐ week-closed: the leaderboard is win rate, qualified only", "75%" in wtext and "Bob" not in wtext and "pts" not in wtext)
+res = row("result")
+res["data"] = {**res["data"], "rank": None, "games": 4, "minGames": 10}
+check("result: under the bar says how far", "4 of 10 games" in lg.render(res, None)["content"])
+board = lg.standings_text({"season": {"name": "Holiday", "label": "Week 2 of 4", "play": "open", "minGames": 10, "standings": [
+    {"rank": 1, "name": "Ann", "w": 9, "l": 3, "points": 27, "qualified": True, "pct": 0.75},
+    {"rank": 0, "name": "Bob", "w": 2, "l": 0, "points": 6, "qualified": False, "pct": 1}]}})
+check("⭐ /league standings: win rate, the unqualified counted not ranked",
+      "1. **Ann** — 9–3 · 75%" in board and "**Bob**" not in board and "1 more still playing" in board)
+st = lg.status_text({"linked": True, "season": {"name": "Holiday", "label": "Week 2 of 4", "play": "open", "phase": 2, "weeks": 4,
+    "me": {"entered": True, "skips": [], "matches": [
+        {"week": 1, "opponent": {"name": "Bob"}, "result": None, "won": None, "playable": True}]}}})
+check("status in open play: the unfinished game from last week is still to play",
+      "Bob" in st and "pairings" not in st)
+
 print(f"\n{PASS} checks passed" + (f", {FAILED} FAILED ❌" if FAILED else " ✅"))
 raise SystemExit(1 if FAILED else 0)

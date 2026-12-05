@@ -408,8 +408,18 @@ export interface StandingRow {
   points: number;
   /** opponents' match-win percentage, 0–1, each opponent floored at ⅓ */
   omw: number;
+  /** 1.. down the table; 0 for a player an open-play season has not yet qualified */
   rank: number;
+  /** open play: wins over decided games, 0–1 */
+  pct?: number;
+  /** open play: has played the season's minimum and is on the leaderboard */
+  qualified?: boolean;
 }
+
+/** An open-play season's table (`minGames` set): ranked by win rate among the
+ * players with at least `minGames` decided games, so playing more qualifies you
+ * but cannot buy rank. Ties: OMW%, then more games, then head to head. */
+export interface StandingOpts { minGames?: number }
 
 export const POINTS_PER_WIN = 3;
 export const OMW_FLOOR = 1 / 3;
@@ -432,7 +442,7 @@ export const counts = (m: LeagueMatch): boolean => !m.final && m.week >= 1;
  * then head to head inside the tied group, then fewer unplayed, then id (so
  * the order is total and stable). Only the matches that `counts`.
  */
-export function standings(ids: readonly string[], matches: readonly LeagueMatch[]): StandingRow[] {
+export function standings(ids: readonly string[], matches: readonly LeagueMatch[], opts: StandingOpts = {}): StandingRow[] {
   const games = matches.filter(counts);
   const rec = new Map(ids.map(id => [id, { w: 0, l: 0, unplayed: 0, opps: [] as string[] }]));
   for (const m of games) {
@@ -466,10 +476,29 @@ export function standings(ids: readonly string[], matches: readonly LeagueMatch[
     if (!groups.has(k)) groups.set(k, new Set());
     groups.get(k)!.add(r.id);
   }
+  if (opts.minGames !== undefined) return openTable(rows, opts.minGames, games);
   rows.sort((x, y) => y.points - x.points || y.omw - x.omw
     || h2h(y.id, groups.get(tieKey(y))!) - h2h(x.id, groups.get(tieKey(x))!)
     || x.unplayed - y.unplayed || (x.id < y.id ? -1 : 1));
   rows.forEach((r, i) => { r.rank = i + 1; });
+  return rows;
+}
+
+function openTable(rows: StandingRow[], minGames: number, games: readonly LeagueMatch[]): StandingRow[] {
+  const played = (r: StandingRow): number => r.w + r.l;
+  for (const r of rows) {
+    r.pct = played(r) ? r.w / played(r) : 0;
+    r.qualified = played(r) >= minGames;
+  }
+  const beat = (x: string, y: string): number => games.filter(m => decided(m)
+    && ((m.a === x && m.b === y && m.result!.outcome === 'a') || (m.b === x && m.a === y && m.result!.outcome === 'b'))).length;
+  rows.sort((x, y) => Number(y.qualified) - Number(x.qualified)
+    || (x.qualified ? y.pct! - x.pct! || y.omw - x.omw || played(y) - played(x) || beat(y.id, x.id) - beat(x.id, y.id)
+      // below the bar: closest to qualifying first
+      : played(y) - played(x) || y.pct! - x.pct!)
+    || (x.id < y.id ? -1 : 1));
+  let n = 0;
+  rows.forEach(r => { r.rank = r.qualified ? ++n : 0; });
   return rows;
 }
 

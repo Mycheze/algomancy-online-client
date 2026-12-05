@@ -48,10 +48,17 @@ export interface Result { outcome: 'a' | 'b' | 'unplayed' | 'double-loss'; how: 
 export type Format = 'draft' | 'constructed' | 'competitive';
 export interface SeasonView {
   id: string; name: string; format?: Format; phase: number; label: string; weeks: number; perWeek: number; lateUntil: number;
+  /** 'open': no pairings, play anybody; absent on an older server = paired */
+  play?: 'paired' | 'open';
+  /** open play: the games a player needs to be on the leaderboard */
+  minGames?: number | null;
+  /** how a draft room chooses its elements; absent = random */
+  elements?: 'random' | 'rank';
   signupOpens: string; start: string; phases: { phase: number; label: string; at: string }[];
   auto: boolean; hold: boolean; hidden: boolean;
   entrants: (Person & { joinedPhase: number; withdrawn: boolean; skips: number[] })[];
-  standings: { id: string; name: string; w: number; l: number; unplayed: number; points: number; omw: number; rank: number }[];
+  /** `rank` is 0, and `qualified` false, for an open-play player under the bar; `pct` is their win rate */
+  standings: { id: string; name: string; w: number; l: number; unplayed: number; points: number; omw: number; rank: number; pct?: number; qualified?: boolean }[];
   matches: {
     id: string; week: number; final: boolean; a: Person; b: Person; result: Result | null; room: string | null;
     /** BL-48: organizers only — a player disputed the game that settled it */
@@ -59,6 +66,8 @@ export interface SeasonView {
   }[];
   champion: Person | null;
   me: null | {
+    /** the viewer's account id (absent from an older server) */
+    id?: string;
     entered: boolean; withdrawn: boolean; skips: number[]; joinProblem: string | null;
     contact: string | null; suggestions: Suggestion[]; week0Cap: number;
     matches: {
@@ -129,14 +138,37 @@ const COMPETITIVE_LINE = 'Competitive Constructed: every match is a best of thre
 /** the one sentence on what a match is */
 const matchLine = (s: SeasonView): string => (competitive(s) ? COMPETITIVE_LINE : constructed(s)
   ? 'Casual constructed: bring any deck, and change it every game if you like.'
-  : 'Every match is one live draft with random elements and a random first player.');
+  : `Every ${openPlay(s) ? 'game' : 'match'} is one live draft with ${rankedEls(s)
+    ? 'the elements chosen by ranked choice (you each rank all seven)' : 'random elements'} and a random first player.`);
 /** what waits for both players before a league match is dealt: only a live draft draws
  * elements; a constructed room has each player pick a deck, a Competitive match a
  * registered one (BL-10, docs/23-ui-inventory/02 §8.4 item 21; test 1239) */
 const dealtLine = (s: SeasonView): string => (competitive(s)
   ? 'Nothing is dealt until you are both there and each of you has registered a deck.'
   : constructed(s) ? 'Nothing is dealt until you are both there and each of you has picked a deck.'
+  : rankedEls(s) ? 'Nothing is dealt until you are both there and have each ranked the elements.'
   : 'Nothing is dealt until you are both there, and the elements are drawn at random.');
+/** open play: no pairings, play anybody as often as you like, win rate over `minGames` */
+const openPlay = (s: Pick<SeasonView, 'play'> | null | undefined): boolean => s?.play === 'open';
+/** open play is running: week 1 until the final */
+const openPlaying = (s: SeasonView): boolean => openPlay(s) && s.phase >= 1 && s.phase <= s.weeks;
+const rankedEls = (s: Pick<SeasonView, 'elements'>): boolean => s.elements === 'rank';
+const minGamesOf = (s: SeasonView): number => s.minGames ?? 10;
+type Row = SeasonView['standings'][number];
+/** a table row's score: points, or (open play) the win rate once qualified, else how far there */
+const scoreText = (s: SeasonView, r: Row): string => (!openPlay(s) ? `${r.points} pts`
+  : r.qualified ? `${Math.round((r.pct ?? 0) * 100)}%` : `${r.w + r.l}/${minGamesOf(s)} games`);
+const rankText = (r: Row): string => (r.rank ? String(r.rank) : '–');
+/** which days a week runs, from week 1's start in this zone: "Sunday to Saturday" */
+function weekRun(s: SeasonView, tz = 'UTC'): string {
+  const t = Date.parse(s.start);
+  const d = (ms: number): string => fmt(ms, { weekday: 'long' }, tz);
+  return `${d(t)} to ${d(t + 6 * 86_400_000)}`;
+}
+/** the open-play rules in one sentence */
+const openLine = (s: SeasonView): string =>
+  `No pairings: play anybody in the league, as many games as you like. Play at least ${minGamesOf(s)} to get on the leaderboard, which ranks win rate.`;
+
 /** the format in a few words, for the organizer */
 const formatWords = (f: Format | undefined): string =>
   (f === 'competitive' ? 'Competitive Constructed' : f === 'constructed' ? 'casual constructed' : 'live draft');
@@ -336,8 +368,31 @@ export function postText(s: SeasonView, origin: string): string {
   const link = `${origin}/?league`;
   const at = (k: number): number => Date.parse(s.phases.find(p => p.phase === k)?.at ?? s.start);
   const ins = s.entrants.filter(e => !e.withdrawn);
-  const table = (n: number): string => s.standings.slice(0, n).map(r =>
-    `${r.rank}. ${r.name} — ${r.w}–${r.l}, ${r.points} pts`).join('\n');
+  const table = (n: number): string => s.standings.filter(r => !openPlay(s) || r.qualified).slice(0, n).map(r =>
+    `${r.rank}. ${r.name} — ${r.w}–${r.l}, ${scoreText(s, r)}`).join('\n') || `Nobody has played ${minGamesOf(s)} games yet.`;
+  if (s.phase <= 0 && openPlay(s)) {
+    return [
+      `🏅 **${s.name}** — sign-ups are open!`,
+      matchLine(s),
+      openLine(s),
+      `Open play runs ${s.weeks} weeks from ${stamp(at(1))}, then the top two play one game for the title. Until then, practice games against anybody (they do not count).`,
+      ...(s.lateUntil > 1 ? [`Late sign-ups are open until ${stamp(at(s.lateUntil))}.`] : []),
+      ``,
+      `Signed up (${ins.length}): ${ins.map(e => who(e)).join(', ') || 'nobody yet'}`,
+      ``,
+      `Join: ${link}`,
+    ].join('\n');
+  }
+  if (openPlaying(s)) {
+    return [
+      `🏅 **${s.name} — week ${s.phase} of ${s.weeks}** · open play`,
+      `${openLine(s)} The final starts ${stamp(at(s.weeks + 1))}.`,
+      ``,
+      '**Leaderboard**', table(10),
+      ``,
+      link,
+    ].join('\n');
+  }
   if (s.phase <= 0) {
     return [
       `🏅 **${s.name}** — sign-ups are open!`,
@@ -425,7 +480,7 @@ export interface LeagueGlanceView {
   /** how many are in (withdrawn players not counted) */
   players: number;
   /** the top of the table once a week has been played (at most three) */
-  leaders: { name: string; points: number }[];
+  leaders: { name: string; points: number | string }[];
   /** every match the viewer still has to play this week, in no order (a week's
    * matches have none — report #354): who, and the agreed time ('' when none) */
   matches: { opponent: string; when: string }[];
@@ -444,7 +499,7 @@ export function leagueGlanceView(st: LeagueState | null, tz: string): LeagueGlan
     : s.phase < 0 || s.champion ? '' : 'closed';
   return {
     name: s.name,
-    phase: `${competitive(s) ? 'Competitive' : constructed(s) ? 'Constructed' : 'Draft'} · ${s.label}`,
+    phase: `${competitive(s) ? 'Competitive' : constructed(s) ? 'Constructed' : 'Draft'}${openPlay(s) ? ' · open play' : ''} · ${s.label}`,
     status,
     next: nextText(s, tz),
     track: s.phases.filter(p => p.phase <= s.weeks + 1).map(p => ({
@@ -452,7 +507,9 @@ export function leagueGlanceView(st: LeagueState | null, tz: string): LeagueGlan
       state: p.phase < s.phase || s.champion ? 'past' as const : p.phase === s.phase ? 'now' as const : 'next' as const,
     })),
     players: s.entrants.filter(e => !e.withdrawn).length,
-    leaders: s.phase >= 1 ? s.standings.filter(r => r.w + r.l > 0).slice(0, 3).map(r => ({ name: r.name, points: r.points })) : [],
+    leaders: s.phase < 1 ? [] : openPlay(s)
+      ? s.standings.filter(r => r.qualified).slice(0, 3).map(r => ({ name: r.name, points: scoreText(s, r) }))
+      : s.standings.filter(r => r.w + r.l > 0).slice(0, 3).map(r => ({ name: r.name, points: r.points })),
     matches: (s.me?.matches ?? []).filter(x => x.playable && !x.result)
       .map(m => ({ opponent: m.opponent.name, when: m.time?.agreed ? when(m.time.at, tz) : '' })),
   };
@@ -473,7 +530,7 @@ export function leagueGlanceHtml(v: LeagueGlanceView | null): string {
     ${v.status || people ? `<div class="lgglrow">${v.status ? `<span class="lgglstate ${v.status}">${GLANCE_STATUS[v.status]}</span>` : ''}${people}</div>` : ''}
     ${v.matches.length ? `<div class="lgglmatch">This week vs: ${andList(v.matches.map(m =>
       `<b>${esc(m.opponent)}</b>${m.when ? ` (${esc(m.when)})` : ''}`))}</div>` : ''}
-    ${v.leaders.length ? `<ol class="lgglleaders">${v.leaders.map(r => `<li><span>${esc(r.name)}</span><b>${r.points}</b></li>`).join('')}</ol>` : ''}
+    ${v.leaders.length ? `<ol class="lgglleaders">${v.leaders.map(r => `<li><span>${esc(r.name)}</span><b>${esc(String(r.points))}</b></li>`).join('')}</ol>` : ''}
     ${v.next ? `<div class="lgglnext">${esc(v.next)}</div>` : ''}
   </div>`;
 }
@@ -590,6 +647,15 @@ function nextText(s: SeasonView, tz: string): string {
 }
 
 function howHtml(s: SeasonView): string {
+  if (openPlay(s)) {
+    return `<ul class="lgbhow">
+    <li>No pairings. From week 1, start a league game against anybody in the league, as often as you like.</li>
+    <li>Play at least ${minGamesOf(s)} games to get on the leaderboard. It ranks win rate, so more games qualify you but do not buy rank.</li>
+    <li>${matchLine(s)}</li>
+    <li>Message them on Discord or suggest a time on the League page, then both press Play.</li>
+    <li>After week ${s.weeks}, the top two on the leaderboard play one game for the title.</li>
+  </ul>`;
+  }
   return `<ul class="lgbhow">
     <li>Each week (Sunday to Saturday) you get ${s.perWeek} opponents, matched on the hours you are both free.</li>
     <li>Sign-up week has no pairings: the League page shows who is free when you are, for up to ${s.perWeek} practice games. Only your paired matches count in the standings.</li>
@@ -615,13 +681,13 @@ function joinStepsHtml(st: LeagueState, s: SeasonView, tz: string): string {
   ];
   return `<h3>How to join</h3><ol class="lgbsteps">${steps.map(([done, what]) =>
     `<li class="${done ? 'done' : ''}"><span class="lgbtick">${done ? '✓' : ''}</span>${what}</li>`).join('')}</ol>
-    ${s.phase === 0 && s.lateUntil > 1 ? '<p class="dim">Late entries are open until week 2.</p>' : ''}`;
+    ${s.phase >= 0 && s.phase < s.lateUntil && s.lateUntil > 1 ? `<p class="dim">Late entries are open until week ${s.lateUntil}.</p>` : ''}`;
 }
 
 /** an entrant's own matches this week (or the final), with a Play button on each open one */
 function mineHtml(s: SeasonView, tz: string): string {
   const me = s.me;
-  const now = me?.matches.filter(m => m.week === s.phase) ?? [];
+  const now = me?.matches.filter(m => (openPlaying(s) ? m.playable : m.week === s.phase)) ?? [];
   const rows = now.length ? `<ul class="lgbrows">${now.map(m => `<li><span>vs <b>${esc(m.opponent.name)}</b>${
     m.opponent.contact ? ` <span class="dim">(${esc(m.opponent.contact)} on Discord)</span>` : ''}${
     // when they mean to play, in a word: the League page has the controls
@@ -638,6 +704,13 @@ function mineHtml(s: SeasonView, tz: string): string {
         Up to ${me?.week0Cap ?? 3} practice games this week; they do not count in the standings.</p>
       <p><button data-btn="lg-open">Find an opponent</button></p>`;
   }
+  if (openPlaying(s)) {
+    const r = s.standings.find(x => x.id === me?.id);
+    return `<h3>Your games</h3>${rows}
+      <p>${r ? `${r.w}–${r.l}${r.qualified ? `, ${scoreText(s, r)}${r.rank ? `, #${r.rank}` : ''}` : `: ${scoreText(s, r)} to get on the leaderboard`}.` : ''}
+        Play anybody, as often as you like.</p>
+      <p><button data-btn="lg-open">Find an opponent</button></p>`;
+  }
   if (!me || !now.length) return `<h3>Your matches</h3><p class="dim">${
     me?.skips.includes(s.phase) ? 'You are sitting this week out.' : 'None this week.'}</p>`;
   return `<h3>${s.phase > s.weeks ? 'Your final' : 'Your matches this week'}</h3>${rows}`;
@@ -652,13 +725,14 @@ function tableHtml(s: SeasonView): string {
       : `<p class="dim">Nobody yet${s.phase < 0 ? '' : ' — be the first'}.</p>`}</div>`;
   }
   const top = s.standings.slice(0, BANNER_ROWS);
-  const week = s.matches.filter(m => m.week === s.phase);
+  // open play's games are not pairings: only the final is shown
+  const week = s.matches.filter(m => m.week === s.phase && (!openPlay(s) || m.final));
   const myIds = new Set(s.me?.matches.map(m => m.id) ?? []);
   const mine = (m: { id: string }): boolean => myIds.has(m.id);
   const pairs = [...week.filter(mine), ...week.filter(m => !mine(m))];
   return `<div><h3>Standings</h3>
-      <table class="lgbtable"><tbody>${top.map(r => `<tr><td>${r.rank}</td><td>${esc(r.name)}${
-        s.champion?.id === r.id ? ` ${championMarkHtml(true)}` : ''}</td><td>${r.w}–${r.l}</td><td>${r.points} pts</td></tr>`).join('')}</tbody></table>
+      <table class="lgbtable"><tbody>${top.map(r => `<tr><td>${rankText(r)}</td><td>${esc(r.name)}${
+        s.champion?.id === r.id ? ` ${championMarkHtml(true)}` : ''}</td><td>${r.w}–${r.l}</td><td>${scoreText(s, r)}</td></tr>`).join('')}</tbody></table>
       ${s.standings.length > top.length ? `<p class="dim">+${s.standings.length - top.length} more on the League page</p>` : ''}
     </div>
     ${pairs.length ? `<div><h3>${s.phase > s.weeks ? 'The final' : `Week ${s.phase} pairings`}</h3>
@@ -805,7 +879,7 @@ export function leagueHtml(v: LeagueView): string {
       ${s ? seasonCardHtml(s, v) : ''}
       ${s ? entryCardHtml(s, v) : ''}
       ${s?.me?.matches.length ? myMatchesHtml(s, v) : ''}
-      ${s && s.phase === 0 && s.me?.entered ? suggestionsHtml(s, v) : ''}`;
+      ${s && (s.phase === 0 || openPlaying(s)) && s.me?.entered ? suggestionsHtml(s, v) : ''}`;
   const rail = railHtml(v);
   return frameHtml({
     page: 'lgpage', title: 'League', back: { dataBtn: 'lg-close', label: 'Home' }, chrome: v.chrome, fill: true,
@@ -829,15 +903,16 @@ function seasonCardHtml(s: SeasonView, v: LeagueView): string {
     <div class="statgrid">
       ${statCell('now', s.label, { valueClass: 'lgphase' })}
       ${statCell('players', active)}
-      ${statCell('opponents a week', s.perWeek)}
+      ${openPlay(s) ? statCell('games to qualify', minGamesOf(s)) : statCell('opponents a week', s.perWeek)}
       ${statCell('weeks + a final', s.weeks)}
     </div>
     <p>${s.phase < 0 ? `Sign-ups open <b>${when(s.signupOpens, v.tz)}</b>. ` : ''}Week 1 starts <b>${wk1 ? when(wk1.at, v.tz) : '?'}</b>,
       the final <b>${fin ? when(fin.at, v.tz) : '?'}</b>, and the season ends <b>${end ? when(end.at, v.tz) : '?'}</b>
       <span class="dim">(your time)</span>.</p>
     ${s.champion ? `<p>${championMarkHtml(false)} Champion: <b>${esc(s.champion.name)}</b></p>` : ''}
-    <p class="hint">Weeks run Sunday to Saturday. ${matchLine(s)} Your opponents are here each week: suggest a time below (or message them on Discord), then both press Play.
-      A match nobody plays by the end of its week counts for neither player.</p>
+    <p class="hint">${openPlay(s) ? `${openLine(s)} ${matchLine(s)} Start a game below, agree a time (here or on Discord), then both press Play. A game you start stays open until the final.`
+      : `Weeks run ${weekRun(s, v.tz)}. ${matchLine(s)} Your opponents are here each week: suggest a time below (or message them on Discord), then both press Play.
+      A match nobody plays by the end of its week counts for neither player.`}</p>
   ` });
 }
 
@@ -849,7 +924,8 @@ function entryCardHtml(s: SeasonView, v: LeagueView): string {
   }
   const me = s.me!;
   if (me.entered) {
-    const future = Array.from({ length: s.weeks }, (_, i) => i + 1).filter(k => k > s.phase);
+    // open play has no pairings to sit out
+    const future = openPlay(s) ? [] : Array.from({ length: s.weeks }, (_, i) => i + 1).filter(k => k > s.phase);
     const out = s.phase >= 1 && s.phase <= s.weeks && me.skips.includes(s.phase);
     return panel({ title: "You're in", bodyHtml: `
       ${out ? `<p>You are sitting week ${s.phase} out and its pairings are out. Want to play after all? Ask the organizer to put you back in.</p>` : ''}
@@ -870,7 +946,8 @@ function entryCardHtml(s: SeasonView, v: LeagueView): string {
     ${problem
       ? `<p>${esc(problem[0]!.toUpperCase() + problem.slice(1))}.${/Discord name|usually free|hours/.test(problem)
         ? ' <button class="linkbtn" data-btn="lg-section" data-v="avail">Availability</button>' : ''}</p>`
-      : `<p>You are all set. ${s.phase <= 0 ? 'Join, then play anybody free when you are this week. Pairings start with week 1.'
+      : `<p>You are all set. ${openPlay(s) ? `Join, then play anybody in the league. ${minGamesOf(s)} games gets you on the leaderboard.`
+        : s.phase <= 0 ? 'Join, then play anybody free when you are this week. Pairings start with week 1.'
         : 'Press the button and your pairings arrive with the next week.'}</p>`}
     <button class="primary" data-btn="lg-join" ${problem || busy ? 'disabled' : ''}>Join ${esc(s.name)}</button>
     ${me.withdrawn ? '<p class="hint">You left this season; joining again keeps the results you already played.</p>' : ''}
@@ -930,6 +1007,8 @@ const SUGGEST_COLUMNS = [{ key: 'who', label: '' }, { key: 'free', label: '' }, 
 const STAMP_COLUMNS = [{ key: 'preview', label: '' }, { key: 'code', label: '' }, { key: 'copy', label: '' }];
 const OUTBOX_COLUMNS = [{ key: 'kind', label: '' }, { key: 'to', label: '' }, { key: 'at', label: '', className: 'dim' }, { key: 'state', label: '' }];
 const PREVIEW_COLUMNS = [{ key: 'pair', label: '' }, { key: 'shared', label: '' }, { key: 'windows', label: '', className: 'dim' }];
+const OPEN_STANDINGS_COLUMNS = [{ key: 'rank', label: '#' }, { key: 'player', label: 'Player' }, { key: 'wl', label: 'W–L' },
+  { key: 'pct', label: 'Win %' }, { key: 'omw', label: 'OMW', title: "opponents' win rate — the tiebreak" }];
 const STANDINGS_COLUMNS = [{ key: 'rank', label: '#' }, { key: 'player', label: 'Player' }, { key: 'wl', label: 'W–L' }, { key: 'pts', label: 'Pts' },
   { key: 'omw', label: 'OMW', title: "opponents' match-win percentage — the tiebreak" }];
 
@@ -943,7 +1022,7 @@ function myMatchesHtml(s: SeasonView, v: LeagueView): string {
         who: { html: `vs <b>${esc(m.opponent.name)}</b>${m.opponent.contact
           ? `<br><span class="dim">Discord: </span>${esc(m.opponent.contact)}` : ''}` },
         play: { html: m.playable ? `<button class="primary" data-btn="lg-play" data-season="${esc(s.id)}" data-match="${esc(m.id)}">Play</button>
-          ${m.week === 0 ? `<button data-btn="lg-cancel" data-match="${esc(m.id)}" class="${arming === `cancel:${m.id}` ? 'danger' : ''}">${
+          ${m.week === 0 || (openPlay(s) && !m.final) ? `<button data-btn="lg-cancel" data-match="${esc(m.id)}" class="${arming === `cancel:${m.id}` ? 'danger' : ''}">${
             arming === `cancel:${m.id}` ? 'Press again to call it off' : 'Call off'}</button>` : ''}` : '' },
         result: { html: m.result
           ? (m.won === true ? '✅ you won' : m.won === false ? 'you lost'
@@ -1018,9 +1097,12 @@ function timeFormHtml(s: SeasonView, m: MyMatch, v: LeagueView): string {
 function suggestionsHtml(s: SeasonView, v: LeagueView): string {
   const me = s.me!;
   const used = me.matches.filter(m => m.week === 0).length;
+  const intro = openPlaying(s)
+    ? `<p>${openLine(s)} Every game you finish counts. Start one with anybody (one unfinished game per opponent at a time), message them on Discord, then both press Play.</p>`
+    : `<p>Sign-up week has no pairings. Play anybody here instead, for practice: up to ${me.week0Cap} games
+      (you have ${used}), one per opponent. They do not count in the standings${openPlay(s) ? '' : ' — only your paired matches do'}. Message them on Discord, then start the game and both press Play.</p>`;
   return panel({ title: 'Free when you are', wide: true, bodyHtml: `
-    <p>Sign-up week has no pairings. Play anybody here instead, for practice: up to ${me.week0Cap} games
-      (you have ${used}), one per opponent. They do not count in the standings — only your paired matches do. Message them on Discord, then start the game and both press Play.</p>
+    ${intro}
     ${me.suggestions.length ? table({ className: 'lgsuggest', headless: true, columns: SUGGEST_COLUMNS, rows: me.suggestions.map(x => ({ cells: {
       who: { html: `<b>${esc(x.name)}</b>${x.contact ? `<br><span class="dim">Discord: </span>${esc(x.contact)}` : ''}` },
       free: { html: x.days ? `<span class="dim">free together:</span> ${x.windows.map(w => windowText(w, v.tz)).map(esc).join(' · ')}`
@@ -1049,6 +1131,15 @@ function standingsHtml(s: SeasonView, v: LeagueView): string {
     if (place && s.phase >= s.weeks + 2) return v.chips[place];
     return s.champion?.id === id ? ` ${championMarkHtml(true)}` : '';
   };
+  if (openPlay(s)) {
+    return panel({ title: 'Leaderboard', bodyHtml: `
+    ${table({ columns: OPEN_STANDINGS_COLUMNS, rows: s.standings.map(r => ({ className: withdrawn.has(r.id) || !r.qualified ? 'dim' : undefined, cells: {
+      rank: rankText(r), player: { html: `${esc(r.name)}${mark(r.id)}` },
+      wl: `${r.w}–${r.l}`, pct: scoreText(s, r), omw: r.w + r.l ? `${Math.round(r.omw * 100)}%` : '–',
+    } })) })}
+    <p class="hint">Play ${minGamesOf(s)} games to get on the leaderboard. It ranks win rate; ties go to opponents' win rate, then more games played, then head to head.</p>
+  ` });
+  }
   return panel({ title: 'Standings', bodyHtml: `
     ${table({ columns: STANDINGS_COLUMNS, rows: s.standings.map(r => ({ className: withdrawn.has(r.id) ? 'dim' : undefined, cells: {
       rank: r.rank, player: { html: `${esc(r.name)}${mark(r.id)}` },
@@ -1156,21 +1247,24 @@ function organizerHtml(s: SeasonView | null, v: LeagueView): string {
   const next = s ? s.phases.find(p => p.phase === s.phase + 1) : null;
   return panel({ title: 'Organizer', wide: true, className: 'lgorgcard', bodyHtml: `
     ${s ? `
-      <p>${esc(s.name)} (${formatWords(s.format)}) is at <b>${esc(s.label)}</b>. ${s.auto
+      <p>${esc(s.name)} (${formatWords(s.format)}${openPlay(s) ? `, open play, ${minGamesOf(s)} games to qualify` : ''}${
+        rankedEls(s) ? ', ranked-choice elements' : ''}) is at <b>${esc(s.label)}</b>. ${s.auto
         ? `It moves on by itself${s.hold ? ' — <b>but it is on hold</b>' : ''}${next ? `: next is <b>${esc(next.label)}</b> at ${when(next.at, tz)}` : ''}.`
         : 'It moves on only when you press Advance.'}</p>
       <p>
         ${next ? `<button class="${arming === 'advance' ? 'danger' : 'primary'}" data-btn="lg-advance">${
           arming === 'advance' ? `Press again: move to ${esc(next.label)} now` : `Advance to ${esc(next.label)}`}</button>` : ''}
-        ${s.phase < s.weeks ? '<button data-btn="lg-preview">Preview next pairings</button>' : ''}
+        ${s.phase < s.weeks && !openPlay(s) ? '<button data-btn="lg-preview">Preview next pairings</button>' : ''}
         <button data-btn="lg-set" data-key="hold" data-val="${s.hold ? '0' : '1'}">${s.hold ? 'Release hold' : 'Hold at next boundary'}</button>
         <button data-btn="lg-set" data-key="auto" data-val="${s.auto ? '0' : '1'}">${s.auto ? 'Switch to manual' : 'Switch to automatic'}</button>
         <button data-btn="lg-set" data-key="hidden" data-val="${s.hidden ? '0' : '1'}">${s.hidden ? 'Make public' : 'Hide'}</button>
         ${s.formatProblem ? '' : FORMATS.filter(f => f !== (s.format ?? 'draft')).map(f =>
           `<button data-btn="lg-format" data-val="${f}">Make it ${formatWords(f)}</button>`).join(' ')}
+        ${s.formatProblem || (s.format ?? 'draft') !== 'draft' ? '' : `<button data-btn="lg-elements" data-val="${
+          rankedEls(s) ? 'random' : 'rank'}">${rankedEls(s) ? 'Draw elements at random' : 'Choose elements by ranked choice'}</button>`}
         ${s.hidden ? `<button class="${arming === 'delete' ? 'danger' : ''}" data-btn="lg-delete">${arming === 'delete' ? 'Press again to delete this test season' : 'Delete'}</button>` : ''}
       </p>
-      ${repairHtml(s, v)}
+      ${openPlay(s) ? '' : repairHtml(s, v)}
       <p><input id="lg-addname" maxlength="${USERNAME_MAX}" aria-label="Player name" placeholder="player name" spellcheck="false"> <button data-btn="lg-add">Add player</button>
         <span class="dim">(skips the Discord-name, hours and late-entry checks)</span></p>
       ${preview ? previewHtml(preview, tz) : ''}
@@ -1191,10 +1285,18 @@ function organizerHtml(s: SeasonView | null, v: LeagueView): string {
         <label>Week 1 starts <input id="lg-new-start" type="datetime-local" value="${localInput(start)}"></label>
         <label>Weeks <input id="lg-new-weeks" type="number" min="1" max="8" value="3"></label>
         <label>Opponents a week <input id="lg-new-per" type="number" min="1" max="6" value="3"></label>
+        <label>Play <select id="lg-new-play">
+          <option value="paired">Weekly pairings</option>
+          <option value="open">Open play (anybody, any number of games)</option></select></label>
+        <label>Games to qualify (open play) <input id="lg-new-min" type="number" min="1" max="50" value="10"></label>
+        <label>Late sign-ups until week <input id="lg-new-late" type="number" min="1" max="8" value="2"></label>
         <label>Format <select id="lg-new-format">
-          <option value="draft">Live draft (random elements)</option>
+          <option value="draft">Live draft</option>
           <option value="constructed">Casual constructed (any deck, every game)</option>
           <option value="competitive">Competitive Constructed (best of three, sideboards)</option></select></label>
+        <label>Draft elements <select id="lg-new-elements">
+          <option value="random">Random</option>
+          <option value="rank">Ranked choice</option></select></label>
         <label><input id="lg-new-auto" type="checkbox" checked> automatic (follows the calendar)</label>
         <label><input id="lg-new-hidden" type="checkbox"> hidden (a test season)</label>
       </div>
