@@ -340,7 +340,11 @@ export function planningStep(s: GameState): 'plan' | 'haste' | 'deploy' | null {
  * of this — the server's frozen board, held events and recap, the decision
  * gate, the timestamp re-basing — stands down by construction. */
 export function hiddenSegment(s: GameState): 'plan' | 'haste' | 'deploy' | null {
-  return s.sequential ? null : planningStep(s);
+  if (s.sequential) return null;
+  // CR D1.4b, 508.1: deployment's segment ends at its barrier (`deployDone` spent); the end of
+  // turn after it is public, so a question it asks is asked on the revealed board
+  if (s.phase === 'deploy' && s.deployDone === null) return null;
+  return planningStep(s);
 }
 
 /** Manual p.17: each player may flip up to TWO dormant resources face-up per

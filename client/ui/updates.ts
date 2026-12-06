@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-06', kind: 'fix', text: 'When an end-of-turn ability asks you to choose right after deployment, you now see your opponent\'s deployment first, and the end of turn plays out once instead of twice.' },
   { date: '2026-12-05', kind: 'new', text: 'New room formats: draft a cube first with Winston, Winchester, Housman or Grid, or open a Sealed Deck, then build and play. Find them under More formats on the Draft and Constructed tabs, where Single Card Duel now lives too.' },
   { date: '2026-12-05', kind: 'new', text: 'Leagues can now run as open play: no pairings, play anybody as often as you like, and a leaderboard by win rate once you reach the minimum games. League drafts can also choose elements by ranked choice.' },
   { date: '2026-12-03', kind: 'fix', text: 'Rooms: picking a deck far down your deck list no longer throws the list back to the top, and neither does another player readying up.' },

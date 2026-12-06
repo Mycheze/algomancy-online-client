@@ -24,6 +24,14 @@
  * game now plays differently; that is a rules change for every saved game and
  * needs its own round.
  *
+ * Re-blessed THREE fuzz entries on 2026-12-06 (CT-585, CR D1.4b, 508.1): deployment's hidden
+ * step now ends when both seats are done, so the end of turn after it is outside the step's
+ * timestamp clock. `shared:6`, `draft:104` and `constructed:208` each make an end-of-turn token
+ * (Infernal Wispweaver's Wisp, Mirage Walker's 3/3) that used to take a deployment stamp
+ * (`stampAt`) and now takes the plain clock stamp. Measured before the re-bless, recording
+ * every step on both engines: the same 500 actions and legal lists, and every state identical
+ * once `stampAt` and `stampSeg` are set aside. Every reference run is untouched.
+ *
  * Re-blessed 27 of 32 entries on 2026-12-01 (CT-584, CR 703.7): a unit played
  * outside the battle window now names itself on its 'cardPlayed' event. Measured
  * before the re-bless: with that one message blanked, every entry matches the

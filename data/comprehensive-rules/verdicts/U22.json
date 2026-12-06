@@ -410,7 +410,7 @@
       },
       {
         "file": "client/engine/src/engine.ts",
-        "text": "return s.sequential ? null : planningStep(s);"
+        "text": "if (s.sequential) return null;"
       }
     ],
     "basis_ok": true,
