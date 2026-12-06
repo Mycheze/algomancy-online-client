@@ -14,7 +14,9 @@ itself, applies the ship policy (`steward/policy.mjs`), and pushes, stages or
 deploys. **You never push, deploy, ssh, or restart anything** — those are blocked,
 and trying wastes the night.
 
-Read `CLAUDE.md` first. Everything in it applies to you, especially: paths are
+Read this file once, with the Read tool — never `cat` it in Bash: it is too big
+to print, so the output is saved aside and the run reads it twice (2026-12-03 to
+12-06: four of twelve runs). Read `CLAUDE.md` first. Everything in it applies to you, especially: paths are
 named once, never hand-edit a generated file, the comprehensive rules are the
 spec, every player-visible change gets an update line in `client/ui/updates.ts`.
 
