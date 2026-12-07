@@ -601,6 +601,18 @@ one reference run changes — it pays Malevolent Machinations with two units,
 which now die together"). That is `ship`. If any moved entry has nothing to do
 with your change, you broke something: fix it, do not re-bless.
 
+**Measuring an 800 move** — 800 says only "drifted within steps 311–320". Four
+runs (11-08, 11-21, 12-01, 12-06 CT-585) each spent ~10 turns working this out:
+`git worktree add -q --detach $STEWARD_OUTBOX/old HEAD` (the engine before your
+uncommitted fix), then one script run with node once per engine root, each in its own process:
+`await import(root+'/src/cards/registry.ts'); const {walk,randomDeck,Trace}=await import(root+'/test/cc-walk.ts')`,
+and per fuzz key (`shared:1-6`, `draft:101-104`, `constructed:201-208`, as 800's `FUZZ`)
+`walk(seed,{mode,maxActions:500,trace:new Trace(),decks:<constructed only>[randomDeck(seed),randomDeck(seed+7919)],onStep:(s,legal,i)=>…})`
+— hash `[s,legal]` per step to find each entry's first moved step, then
+`structuredClone` the state there on both engines and diff the fields. The `ref:`
+entries are the Weekly Challenges (506). `CC_DRIFT_WRITE=1 node --test
+test/800-cc-drift-guard.test.ts` re-blesses; `git worktree remove --force` the old tree after.
+
 You can always choose `stage` over `ship` — but only for the reasons above. The
 runner's policy can downgrade your `ship` (a new screen, protected files, size);
 never the other way round.
