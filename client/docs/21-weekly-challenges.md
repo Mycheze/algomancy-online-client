@@ -97,6 +97,11 @@ Skill    = par ÷ raw × 100, rounded half up    — HIGHER is better (skillOf)
 - **Seat 0, the player:** stacked deck, 30 life, 2 prismites. Plays the **real constructed
   card step** (the same draw as any constructed game), not the lesson's `drawPerTurn`. This is
   the one new per-seat knob on `LessonDeal`.
+- **From the week of 13 Dec 2026 the card step keeps 2** (`KEEP_TWO_FROM_WEEK`, the lesson
+  deal's `cardStepKeep`; the owner, report #438): it still draws up to 4, and puts back one card
+  for each drawn beyond 2 — drew 4 → 2, drew 3 → 1, drew 2 or fewer → none — so a lean deck need
+  not be padded. Stamped by the row's week in `challengeDeal`, so earlier weeks keep the real step
+  and every run stored on them still replays to its stamped score.
 - **Seat 1, the dummy:**
   - No cards in hand ever: opening hand 0, draws 0, Shards 0, prismites 0, life 99 (or the
     row's `setup.dummyLife`).

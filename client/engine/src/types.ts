@@ -2419,6 +2419,9 @@ export interface GameState {
    * bottomDone[seat] = that seat has put their 2 cards back this turn.
    * Cleared (null) once everyone is done. Mirrors draftDone. */
   bottomDone?: boolean[] | null;
+  /** cards each seat owes the draw phase that is running: absent = 2. Set only
+   * by a card step that keeps what it draws up to a count (`cardStepKeep`). */
+  bottomOwed?: number[];
   /** BL-43, mode 'draft' ONLY: the parts of a custom deal that play reads after
    * the deal itself — pack size (at every deal and refresh) and draws per turn.
    * The rest of the deal (elements, opening hand, life, the excluded cards) is

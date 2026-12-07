@@ -675,14 +675,14 @@ const REACH: Record<string, Evidence> = {
   },
   bottomCards: {
     via: 'helper', anchor: 'pick two hand cards, then the Commit button',
-    why: 'the constructed draw phase — click to pick, click again to unpick, capped at two',
+    why: 'the constructed draw phase — click to pick, click again to unpick, capped at what the step owes (two at most)',
     check: s => {
       const a = s.action as Extract<Action, { type: 'bottomCards' }>;
       const hand = s.state.players[s.seat]!.hand.length;
       for (const i of a.handIndices) assert.ok(i < hand, `hand index ${i} has no card to click`);
       assert.ok(a.handIndices.length <= 2, 'the picker caps at two, so the engine must not want more');
     },
-    needs: [/kind === 'bottomcard'/, /ui\.bottomPick\.length < 2/, /handIndices: ui\.bottomPick\.slice\(\)/],
+    needs: [/kind === 'bottomcard'/, /ui\.bottomPick\.length < q\(\)\.bottomRequired\(/, /handIndices: ui\.bottomPick\.slice\(\)/],
   },
 
   // ── playing a card ────────────────────────────────────────────────────

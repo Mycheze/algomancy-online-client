@@ -24,6 +24,13 @@
  * game now plays differently; that is a rules change for every saved game and
  * needs its own round.
  *
+ * Re-blessed FIVE reference runs on 2026-12-07 (BL-86): a challenge from the week of 13 Dec
+ * keeps 2 of what its card step draws, so its deal carries `lesson.cardStepKeep` and its draw
+ * phase `bottomOwed`. `ref:2026-12-13-health`, `-12-20-grafts`, `-12-27-spree`, `2027-01-03-stack`
+ * and `-01-10-doubleko` move for those two fields only: measured before the re-bless on both
+ * engines, every step's state (the two fields set aside), events and legal lists are identical,
+ * as each run draws 4 every turn. Every earlier week and every fuzz entry is untouched.
+ *
  * Re-blessed THREE fuzz entries on 2026-12-06 (CT-585, CR D1.4b, 508.1): deployment's hidden
  * step now ends when both seats are done, so the end of turn after it is outside the step's
  * timestamp clock. `shared:6`, `draft:104` and `constructed:208` each make an end-of-turn token

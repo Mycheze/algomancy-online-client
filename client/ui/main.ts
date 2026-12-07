@@ -8112,8 +8112,9 @@ function pickModalHtml(): string {
 function pickShowHtml(): string {
   if (!pickHidden || pickSeat() === null) return '';
   const draft = draftSeat() !== null;
+  const n = draft ? 0 : q().bottomRequired(bottomSeat()!);
   return `<div class="promptbar pending"><span class="who">${draft ? 'Draft step' : 'Draw phase'}</span>
-    ${draft ? 'your pick is waiting' : 'two cards to put on the bottom'}
+    ${draft ? 'your pick is waiting' : `${n === 1 ? 'a card' : n === 2 ? 'two cards' : `${n} cards`} to put on the bottom`}
     <button class="primary" data-btn="pickshow">↑ back to ${draft ? 'the draft' : 'your draw'}</button></div>`;
 }
 
@@ -8177,7 +8178,9 @@ function bottomPanelHtml(): string {
   if (seat === null) return '';
   const s = h.state;
   const hand = s.players[seat]!.hand;
-  const need = Math.min(2, hand.length);
+  const need = q().bottomRequired(seat);
+  const owed = s.bottomOwed?.[seat];
+  const drew = owed === undefined ? 4 : owed + (s.lesson?.cardStepKeep ?? 0);
   const picked = ui.bottomPick.filter(i => i < hand.length);
   const keep = hand.map((_, i) => i).filter(i => !picked.includes(i));
   const ok = picked.length === need;
@@ -8185,7 +8188,7 @@ function bottomPanelHtml(): string {
     cardHtml(hand[i]!, { playable: true, data: `data-act="bottomcard" data-i="${i}"` })).join('');
   return `<div class="draftpanel bottompanel">
     <div class="drafthead"><span class="who">${esc(s.players[seat]!.name)} — draw phase</span>
-      You drew 4. ${clickOrTap('Click')} ${need === 1 ? 'the card' : `${need} cards`} to put on the bottom of your deck, then confirm.
+      You drew ${drew}. ${clickOrTap('Click')} ${need === 1 ? 'the card' : `${need} cards`} to put on the bottom of your deck, then confirm.
       <button class="primary" data-btn="bottomcommit" data-p="${seat}" ${ok ? '' : 'disabled'}>
         Put ${picked.length}/${need} on the bottom <span class="kh">(enter)</span></button></div>
     <div class="zonelabel">Keeping (${keep.length})</div>
@@ -11546,7 +11549,7 @@ function handleAction(t: HTMLElement, e: MouseEvent): void {
     const i = Number(t.dataset['i']);
     const at = ui.bottomPick.indexOf(i);
     if (at >= 0) ui.bottomPick.splice(at, 1);
-    else if (ui.bottomPick.length < 2) ui.bottomPick.push(i);
+    else if (ui.bottomPick.length < q().bottomRequired(bottomSeat() ?? 0)) ui.bottomPick.push(i);
     render();
     return;
   }

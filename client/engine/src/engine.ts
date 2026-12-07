@@ -16946,21 +16946,34 @@ export class E {
     takes?: readonly boolean[],
   ): void {
     const replaced = this.doneFlags();
+    const keep = this.s.lesson?.cardStepKeep;
+    const owed = this.s.players.map(() => 2);
     for (const seat of this.dealOrder()) {
       if (takes && !takes[seat]) { replaced[seat] = true; continue; }
       if (this.replaceCardStep(seat)) { replaced[seat] = true; continue; }
+      const before = this.player(seat).hand.length;
       this.draw(seat, 4);
+      if (keep !== undefined) owed[seat] = Math.max(0, this.player(seat).hand.length - before - keep);
     }
-    const done = this.s.players.map((p, seat) => replaced[seat] || p.hand.length === 0 || !!p.out);
+    if (keep !== undefined) this.s.bottomOwed = owed;
+    const done = this.s.players.map((p, seat) => replaced[seat] || p.hand.length === 0 || !!p.out || owed[seat] === 0);
     if (done.every(Boolean)) { this.s.bottomDone = null; return; }
     this.s.bottomDone = done;
-    this.ev('phase', 'Draw phase: select 2 cards to put on the bottom of your deck.');
+    const n = keep === undefined ? 2 : Math.max(...owed.filter((_, seat) => !done[seat]));
+    this.ev('phase', `Draw phase: select ${n === 1 ? 'a card' : `${n} cards`} to put on the bottom of your deck.`);
   }
 
-  /** `seat` still has to put back their 2 cards this turn */
+  /** `seat` still has to put back their cards this turn */
   bottomPending(seat: Seat): boolean {
     return this.s.mode === 'constructed' && this.s.phase === 'planning'
       && this.s.bottomDone != null && !this.s.bottomDone[seat];
+  }
+
+  /** how many cards `seat` puts back in the running draw phase: 2, or what a
+   * keeping card step (`cardStepKeep`) owes for this draw — never more than
+   * the hand holds */
+  bottomRequired(seat: Seat): number {
+    return Math.min(this.s.bottomOwed?.[seat] ?? 2, this.player(seat).hand.length);
   }
 
   // ── live draft (Manual p.16-17) ─────────────────────────────────────

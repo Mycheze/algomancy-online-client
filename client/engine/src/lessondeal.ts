@@ -54,6 +54,12 @@ export interface LessonDeal {
    * real 2, and the sanitized deal then carries no key, so those games replay
    * unchanged. */
   activations?: [number, number];
+  /** A 'constructed' card step that keeps this many of the cards it draws and
+   * puts back only the rest: drew 4 → 2 back, drew 3 → 1, drew 2 or fewer →
+   * none (a Weekly Challenge from challenge.ts KEEP_TWO_FROM_WEEK on). Absent — the real
+   * step, every other deal — puts back 2 whatever was drawn, and the sanitized
+   * deal then carries no key, so those games replay unchanged. */
+  cardStepKeep?: number;
 }
 
 /** "any number": more activations than a seat can have dormant resources */
@@ -62,11 +68,11 @@ export const ANY_ACTIVATIONS = 99;
 export type LessonCardStep = 'lesson' | 'constructed';
 
 /** The part of the deal play reads after the deal itself, carried on GameState. */
-export type LessonRules = Pick<LessonDeal, 'drawPerTurn' | 'shardsPerTurn' | 'firstShardTurn' | 'shardState' | 'cardStep' | 'activations'>;
+export type LessonRules = Pick<LessonDeal, 'drawPerTurn' | 'shardsPerTurn' | 'firstShardTurn' | 'shardState' | 'cardStep' | 'activations' | 'cardStepKeep'>;
 
 const BOUNDS = {
   openingHand: [0, 15], drawPerTurn: [0, 5], shardsPerTurn: [0, 5],
-  prismites: [0, 6], startingLife: [1, 99], firstShardTurn: [1, 50], activations: [0, 99],
+  prismites: [0, 6], startingLife: [1, 99], firstShardTurn: [1, 50], activations: [0, 99], cardStepKeep: [0, 4],
 } as const;
 
 export const LESSON_DEFAULTS: LessonDeal = {
@@ -107,6 +113,7 @@ export function sanitizeLessonDeal(raw: unknown): LessonDeal | undefined {
     // only when some seat leaves the default, so a lesson deal's state is byte-identical
     ...(cardStep.includes('constructed') ? { cardStep } : {}),
     ...(Array.isArray(r['activations']) ? { activations: pair(r['activations'], BOUNDS.activations, [2, 2]) } : {}),
+    ...(typeof r['cardStepKeep'] === 'number' ? { cardStepKeep: clamp(r['cardStepKeep'], BOUNDS.cardStepKeep, 2) } : {}),
   };
 }
 

@@ -10,7 +10,8 @@
  *   · seat 0, the player: the deck dealt exactly as arranged (index 0 on top),
  *     30 life, 2 Prismites, the constructed opening hand of 4 and the REAL
  *     constructed card step every turn (draw 4, put 2 on the bottom) — the
- *     lesson deal's per-seat `cardStep` knob
+ *     lesson deal's per-seat `cardStep` knob; from KEEP_TWO_FROM_WEEK on it
+ *     keeps 2 of what it draws and puts back only the rest (`cardStepKeep`)
  *   · seat 1, the dummy: no hand ever (opening 0, draws 0), no Shards, no
  *     Prismites, 99 life, and every move it makes is `dummyMove`
  *   · initiative fixed to seat 0, and one fixed seed per challenge
@@ -120,6 +121,13 @@ export function sampleOpeningHand<T>(deck: readonly T[], rng: number | (() => nu
 
 const SEAT_NAMES: [string, string] = ['Challenger', 'Dummy'];
 
+/** The first week whose card step keeps 2 of what it draws and puts back only
+ * the rest. Earlier weeks keep the real step (draw 4, put 2 back), so every run
+ * stored on them still replays to the score it was stamped with. */
+export const KEEP_TWO_FROM_WEEK = '2026-12-13';
+/** cards a challenge's card step keeps from its draw, from KEEP_TWO_FROM_WEEK on */
+export const CHALLENGE_CARD_STEP_KEEP = 2;
+
 /** the dummy's starting life unless a row's setup says otherwise */
 export const DUMMY_LIFE = 99;
 
@@ -141,6 +149,7 @@ export function challengeDeal(def: ChallengeDef): LessonDeal {
     initiative: PLAYER,
     cardStep: ['constructed', 'lesson'],
     ...(setup.emblem === 'anyActivations' ? { activations: [ANY_ACTIVATIONS, 2] as [number, number] } : {}),
+    ...(def.week >= KEEP_TWO_FROM_WEEK ? { cardStepKeep: CHALLENGE_CARD_STEP_KEEP } : {}),
   };
 }
 

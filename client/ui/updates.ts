@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-07', kind: 'change', text: 'Weekly Challenges from 13 December: your draw step keeps 2 of the cards it draws and puts back only the rest, so a lean deck no longer needs filler. Draw 3 and you put back 1; draw 2 or fewer and you keep them all.' },
   { date: '2026-12-07', kind: 'change', text: 'Building an attack or your blocks, drag a unit onto one of your units in another column and the two swap places, even when both columns are full.' },
   { date: '2026-12-06', kind: 'fix', text: 'When an end-of-turn ability asks you to choose right after deployment, you now see your opponent\'s deployment first, and the end of turn plays out once instead of twice.' },
   { date: '2026-12-05', kind: 'new', text: 'New room formats: draft a cube first with Winston, Winchester, Housman or Grid, or open a Sealed Deck, then build and play. Find them under More formats on the Draft and Constructed tabs, where Single Card Duel now lives too.' },

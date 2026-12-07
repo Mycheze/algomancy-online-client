@@ -23,6 +23,7 @@
  */
 import type { CardName } from '../engine/src/types.ts';
 import { DUMMY_CARD, checkChallengeDeck, newChallengeGame, type ChallengeDef } from '../engine/src/challenge.ts';
+import { E } from '../engine/src/engine.ts';
 import type { DeckPile } from './deckarrange.ts';
 import { button } from './components/button.ts';
 import { panel } from './components/panel.ts';
@@ -83,9 +84,17 @@ export function deckProblem(list: readonly string[]): string | null {
 /** The opening hand: deal the real game and read seat 0's hand. Null when the
  * deck cannot be dealt (the problem line says why). */
 export function openingHand(def: ChallengeDef, list: readonly string[]): string[] | null {
+  return openingDeal(def, list)?.hand ?? null;
+}
+
+/** The opening hand and how many of it turn 1's card step puts back (a week
+ * that keeps 2 of what it draws may put back fewer than 2, or none). */
+export function openingDeal(def: ChallengeDef, list: readonly string[]): { hand: string[]; putBack: number } | null {
   if (!list.length || !checkChallengeDeck(list).ok) return null;
   try {
-    return [...newChallengeGame(def, list as CardName[]).state.players[0]!.hand];
+    const h = newChallengeGame(def, list as CardName[]);
+    const pending = h.state.bottomDone?.[0] === false;
+    return { hand: [...h.state.players[0]!.hand], putBack: pending ? new E(h.state).bottomRequired(0) : 0 };
   } catch { return null; }
 }
 
@@ -202,7 +211,8 @@ export interface BuilderView {
 export function builderHtml(v: BuilderView): string {
   const { list } = v;
   const problem = deckProblem(list);
-  const hand = problem ? null : openingHand(v.def, list);
+  const dealt = problem ? null : openingDeal(v.def, list);
+  const hand = dealt?.hand ?? null;
   const cost = costIfAllUsed(list);
   const dummy = dummies(list);
   const rows = blocks(list).map(bl => `<li class="chrow">
@@ -224,7 +234,7 @@ export function builderHtml(v: BuilderView): string {
       ? v.decks.map(d => `<button data-btn="ch-importdeck" data-id="${esc(d.id)}">${esc(d.name)} <span class="dim">${d.cards.length}</span></button>`).join('')
       : '<span class="dim">No saved decks.</span>'}</div>` : ''}
     ${problem ? `<p class="chproblem">${esc(problem)}</p>` : ''}
-    ${hand ? `<div class="chhand"><span class="dim">Turn 1 hand (you bottom 2)</span>${hand.map(c =>
+    ${hand ? `<div class="chhand"><span class="dim">Turn 1 hand${dealt?.putBack ? ` (you bottom ${dealt.putBack})` : ''}</span>${hand.map(c =>
       `<span class="chhandcard" data-prev="${esc(c)}">${esc(c)}</span>`).join('')}</div>` : ''}
     ${rows ? `<ol class="chlist">${rows}</ol>` : ''}
     <div class="chplayrow">

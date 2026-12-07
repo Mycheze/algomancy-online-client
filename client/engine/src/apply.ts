@@ -285,6 +285,8 @@ function buildGame(
       ...(lesson.cardStep ? { cardStep: lesson.cardStep } : {}),
       // absent unless the deal lifts the activation cap (a challenge emblem)
       ...(lesson.activations ? { activations: lesson.activations } : {}),
+      // absent unless the constructed card step keeps what it draws up to a count
+      ...(lesson.cardStepKeep !== undefined ? { cardStepKeep: lesson.cardStepKeep } : {}),
     } } : {}),
     players: names.map((name, seat) => ({
       seat, name, life: lesson?.startingLife[seat] ?? draftDeal?.startingLife ?? 30, hand: [], bin: [],
@@ -699,13 +701,13 @@ function doDraftCommit(e: E, seat: Seat, packIndices: number[]): void {
   if (e.s.draftDone.every(Boolean)) e.passPacks();
 }
 
-/** Constructed draw phase: put exactly 2 cards (fewer only when the hand is
- * shorter) on the bottom of your own deck, in the order given. */
+/** Constructed draw phase: put exactly `bottomRequired` cards (2, fewer only
+ * when the hand is shorter) on the bottom of your own deck, in the order given. */
 function doBottomCards(e: E, seat: Seat, handIndices: number[]): void {
   e.need(e.s.mode === 'constructed', 'not a constructed game');
   e.need(e.bottomPending(seat), 'not your draw phase');
   const p = e.player(seat);
-  const required = Math.min(2, p.hand.length);
+  const required = e.bottomRequired(seat);
   e.need(Array.isArray(handIndices) && handIndices.length === required,
     `select exactly ${required} cards to put back`);
   const seen = new Set<number>();
@@ -4153,7 +4155,7 @@ function legalPlanningActions(e: E, seat: Seat): Action[] {
   // pair (ordered pairs collapse to one representative; apply() accepts any
   // order) — hands are small, so full enumeration stays tiny.
   if (e.bottomPending(seat)) {
-    const required = Math.min(2, hand.length);
+    const required = e.bottomRequired(seat);
     if (required <= 1) {
       out.push({ type: 'bottomCards', seat, handIndices: hand.map((_, i) => i).slice(0, required) });
       return out;

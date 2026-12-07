@@ -152,3 +152,14 @@ test('BL-87: Dummy Cards are a legal deck, offered on both toolbars, and never i
   assert.match(B.tableToolsHtml(list, false), /data-btn="ch-dummy"[^>]*>Add a dummy card</);
   assert.ok(B.openingHand(DEF, list)!.includes(DUMMY_CARD), 'dealt like any card');
 });
+
+test('BL-86: from the week the card step keeps 2, the Turn 1 hand says how many go back, and none for a lean deck', () => {
+  const NEW: ChallengeDef = { ...DEF, week: '2026-12-13' };
+  const label = (def: ChallengeDef, n: number): string =>
+    B.builderHtml({ def, list: units.slice(0, n), decks: [], importing: false }).match(/Turn 1 hand[^<]*/)![0];
+  assert.equal(label(NEW, 6), 'Turn 1 hand', 'drew 2: nothing goes back');
+  assert.equal(label(NEW, 7), 'Turn 1 hand (you bottom 1)', 'drew 3: one goes back');
+  assert.equal(label(NEW, 12), 'Turn 1 hand (you bottom 2)', 'drew 4: two go back');
+  assert.equal(label(DEF, 6), 'Turn 1 hand (you bottom 2)', 'an earlier week keeps the real step');
+  assert.deepEqual(B.openingDeal(NEW, units.slice(0, 6)), { hand: units.slice(0, 6), putBack: 0 });
+});
