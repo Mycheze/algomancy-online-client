@@ -21,9 +21,12 @@ export default {
     'The profile, the deck page and the match history show draws ("Draw", W–L–D), and a draw neither extends nor breaks a win streak',
     'A drawn game file older than the restore window is left as a finished game, not closed as idle (rooms.ts restore keys "finished" on a stamped winner)',
   ],
-  asks: [
-    'Whether a draw should move ratings (Elo half a point each) or stay unrated as it is now.',
+  decided: [
+    'A draw stays unrated, as it is now (rating.ts rates only a finished game with a winner). His '
+    + 'answer asks for the draw in the records and says nothing of ratings; moving them is not asked for '
+    + '(steward tidy, 2026-12-07).',
   ],
+  asks: [],
   deps: [],
   touches: [
     'client/server/stats.ts',
