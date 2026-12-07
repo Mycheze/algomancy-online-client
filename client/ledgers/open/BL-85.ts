@@ -28,8 +28,8 @@ export default {
     'A drop on an empty slot, and a drag within one column, behave as they do today',
     'A test on moveInBuild (or its successor) fails if a cross-column drop on a unit stops swapping',
   ],
-  asks: [
-    'A unit dragged from hand (not yet placed) onto a placed unit in a full column: not asked for; the default is today\'s refusal.',
+  decided: [
+    'A unit dragged from hand (not yet placed) onto a placed unit in a full column is still refused, as today: he asked only about placed units (steward, 2026-12-07).',
   ],
   deps: [],
   touches: [

@@ -23,8 +23,8 @@ export default {
     'The note above the table no longer says judges\' reports come first',
     'Judge reports stay findable without reordering the list (the badge chips already mark them)',
   ],
-  asks: [
-    'Whether anything of the judge lift should survive in another form (a "judges only" filter, or a lift that lets go once the ledger settles the report) — not asked for; the default is plain date order.',
+  decided: [
+    'Plain date order, no judge lift in any form: he asked for latest first and nothing else. A "judges only" filter is not asked for (steward, 2026-12-07, answering his "why are my tickets ignored").',
   ],
   deps: [],
   touches: [

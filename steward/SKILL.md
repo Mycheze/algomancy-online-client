@@ -140,6 +140,13 @@ open ticket and the next free ids.
     the moment it goes false; or it is `null` and `verify` says how a human checks.
   - A BL's `said` is the owner's words, verbatim — the tiebreaker over `means`.
     `asks` holds the design questions still open; `doneWhen` is the finish line.
+  - **A BL with `asks` never reaches the queue, and nothing posts the ask to the
+    owner.** Write one only for a question whose answer changes the work and that
+    no source settles. If you can name a default — the reading that changes least,
+    "not asked for" — it goes in `decided`, never in `asks` (2026-12-07, the
+    owner: "you ignored it". BL-82, 85 and 86 had each sat 8–10 days on an ask
+    that answered itself; BL-87 the same until he asked where it was, #451). A
+    real ask goes in your summary too, in plain words, so he sees it.
 - **Everything settled is one line in `settled.jsonl`**, appended at the end,
   never edited or deleted (the policy stages a branch that removes a line). The
   last row for an id wins, so a change of mind is a new row:
@@ -761,7 +768,8 @@ Outcome `ship` (ledger-only). The fixes come on later nights, one per run.
 ## 11. `tidy` — keep the queues honest (ledger-only)
 
 Pick at most a handful of these and stop: a BL whose work has shipped but is
-still open (close it, the commit in its row's `note`, the test tagged); a CT
+still open (close it, the commit in its row's `note`, the test tagged); a BL
+whose `asks` names its own default (move it to `decided`: "The ledgers"); a CT
 whose proof is already false; a duplicate pair (keep one; the other's reports
 point at it); a `touches` path that moved; a parked note whose primitive now
 exists. Never invent new work here. Outcome `ship`.

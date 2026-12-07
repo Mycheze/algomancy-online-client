@@ -26,8 +26,8 @@ export default {
     'Stored challenge runs (reference solutions and players\' runs on past and live weeks) still verify to the score they were stamped with, or the weeks the change applies to are named',
     'A test fails if a challenge seat drawing 3 is asked to put back 2 again',
   ],
-  asks: [
-    'Which weeks it applies to. Every stored run replays its actions on the live engine (verifyRun, Watch, the re-sim); a run whose deck drew fewer than 4 in some turn made put-back choices this change removes. Either a new rule every week from a named date on (stamped in the deal, so older weeks keep the old step), or all weeks with the stored runs re-verified — the default is the first.',
+  decided: [
+    'A new rule for every week from the first one dealt after it lands, stamped in the deal, so older weeks keep the old step and every stored run still verifies (every stored run replays its actions on the live engine: verifyRun, Watch, the re-sim). Re-verifying all past weeks under the new step is not asked for (steward, 2026-12-07).',
   ],
   deps: [],
   touches: [
