@@ -51,7 +51,7 @@ test('1025 §2 no current week: nothing (the card says so)', () => {
   assert.equal(challengeGlanceHtml(challengeHomeView(null, NOW)), '');
 });
 
-test('1025 §3 no buttons; the title is escaped', () => {
+test('1025 §3 no buttons, the whole card opens the challenge (BL-62); the title is escaped', () => {
   const html = challengeGlanceHtml(challengeHomeView(reply({ current: week('cur', { title: 'Full <i>House</i>' }) }), NOW));
   assert.doesNotMatch(html, /<button|data-btn=/, 'the whole card is the button');
   assert.match(html, /Full &lt;i&gt;House&lt;\/i&gt;/);
