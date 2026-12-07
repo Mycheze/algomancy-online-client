@@ -191,7 +191,7 @@ test('§5 board round 8: the info is ONE line — resources take what is left, t
   assert.match(CSS, /\.lboard \{[^}]*--linh: \d+px;/);
 });
 
-test('§5 the frame round the board: no top bar on this board, an action bar of one height', () => {
+test('§5 the frame round the board: no top bar on this board, an action bar of one height (BL-59)', () => {
   // board round 8 deleted the top bar with the classic board: the phases are
   // icons on your info line, the chips are on the toolbar
   const ui2 = MAIN.slice(MAIN.indexOf('<div class="stickytop">'), MAIN.indexOf('<div class="actionbar">'));

@@ -1839,3 +1839,4 @@
 {"id":"BL-86","on":"2026-12-07","as":"done"}
 {"id":"#438","on":"2026-12-07","as":"fixed","to":["BL-86"]}
 {"id":"BL-90","on":"2026-12-07","as":"done"}
+{"id":"BL-59","on":"2026-12-07","as":"done","note":"Kept as shipped in 8b05aa10: the one-height action bar is what the owner asked for (2026-11-03: \"the action bar should have a constant height ... Just give it the height it needs at all times\"), and its side effects (touch battle cards ~13px narrower, a card-scan decision standing over the foot of the info line) follow from that height. The open ask was a device check, which the steward never turns into an approval request (owner, 2026-11-05: \"make sure the actual approval requests are important\"); it is a followup in the night log. He can reverse it with one message. Guard: ui/test/324 section 5 and 1060 section 3."}
