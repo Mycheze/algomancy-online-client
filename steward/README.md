@@ -304,6 +304,11 @@ Done on 2026-11-03; kept here so it can be redone.
   in a day it is left until tomorrow. Without that, BL-10 (polish, open-ended on
   purpose) took 16 runs in a row on 2026-11-09/10. The first thing to raise if
   the owner wants more polish is `SHIP_LIMIT` in `queue.mjs`.
+- **No ticket is parked in silence.** A BL with open `asks` is offered as
+  `ask BL-N` after the ready work; its run puts the asks to the owner as a
+  thread, and his reply resumes it. `queue.mjs --why` names every BL it leaves
+  out and why (XL, an open dep, held, waiting on him). When one of the owner's
+  own reports is settled on master, the night log says so in his words.
 - **An approval is of the change, not of a commit.** When an approved branch
   conflicts with master, the repair run's green result replaces the approved
   tip (journal `approved-repaired`) and lands on the next tick — it is not

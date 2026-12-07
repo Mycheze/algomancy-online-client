@@ -2,3 +2,4 @@
 # Edit freely; it is read every run. A '#' starts a comment.
 CT-346  owner: leave open (housework round, 2026-10-24)
 CT-362  owner: leave open (housework round, 2026-10-24)
+BL-03  owner: later — "I don't actually want this in the client yet" (2026-11-11)

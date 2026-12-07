@@ -1035,7 +1035,7 @@ work_one() {
     title=$(jq -r '.title // ""' "$STATE/outcome.json"); summary=$(jq -r '.summary // ""' "$STATE/outcome.json")
   fi
   if [ -z "${item:-}" ]; then
-    item=$(awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="triage"||$1=="inbox"||$1=="retro") ? $2 : $1}' <<<"$first")
+    item=$(awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="triage"||$1=="inbox"||$1=="retro"||$1=="ask") ? $2 : $1}' <<<"$first")
     [ "${first%% *}" = triage ] && item=triage
     outcome=failed; title="(no verdict written)"; summary="claude exited $rc without an outcome.json (timeout=124)"
   fi

@@ -119,6 +119,28 @@ export function chunks(s, n = 1900) {
 }
 const byId = (a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1);
 
+const SETTLED_AS = {
+  fixed: 'fixed', partial: 'partly fixed', 'by-design': 'left as it is: the rules say so',
+  wontfix: 'not being done', 'agreed-fix': 'closed: a take-back, not a bug',
+};
+/** The owner's own reports (`by.owner`) newly settled: one night-log line each, his words and what
+ *  became of it. `seen` holds `#N:as` keys already said; a `ticket` row is not a settlement. */
+export function ownerReportNews(snapshot, settled, seen, shippedAs = () => '') {
+  const last = new Map();
+  for (const l of String(settled).split('\n')) { try { const r = JSON.parse(l); if (r.id) last.set(r.id, r); } catch { /* blank */ } }
+  const out = [];
+  String(snapshot).split('\n').forEach((l, i) => {
+    let rep; try { rep = JSON.parse(l); } catch { return; }
+    const r = last.get(`#${i}`);
+    if (!rep?.by?.owner || !r || !SETTLED_AS[r.as] || seen.has(`#${i}:${r.as}`)) return;
+    const done = (r.to ?? []).map(t => shippedAs(t)).filter(Boolean).join('; ');
+    const why = r.as === 'fixed' ? done : r.as === 'partial' ? `still open: ${(r.to ?? []).join(', ')}${done ? ` (${done})` : ''}` : r.note ?? '';
+    out.push({ key: `#${i}:${r.as}`,
+      line: `📣 **Your report #${i}** (${String(rep.ts ?? '').slice(0, 10)}): “${clip(String(rep.note ?? '').replace(/\s+/g, ' '), 300)}”\n→ **${SETTLED_AS[r.as]}**${why ? ` — ${clip(why, 600)}` : ''}` });
+  });
+  return out;
+}
+
 // ── state ────────────────────────────────────────────────────────────────────
 const load = () => { try { return JSON.parse(readFileSync(DB, 'utf8')); } catch { return { log: null, items: {}, summaryDay: null }; } };
 const save = db => writeFileSync(DB, JSON.stringify(db, null, 1));
@@ -464,7 +486,24 @@ async function sync() {
     if (it.inbox && !finished(slug)) continue;   // queued or in progress: its thread stays open
     await closeItem(db, slug);
   }
+  await announceOwnerReports(db);
   if (actions.length) console.log(actions.join('\n'));
+}
+
+/** A report filed in a game has no thread, so the night log tells the owner when one of his is
+ *  settled on master. The first sync only learns what is already settled, and says nothing. */
+async function announceOwnerReports(db) {
+  const onMaster = p => { try { return execFileSync('git', ['-C', REPO, 'show', `refs/remotes/origin/master:${p}`], { encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
+  const snap = onMaster('client/ledgers/playtest-issues.snapshot.jsonl'), settled = onMaster('client/ledgers/settled.jsonl');
+  if (snap === null || settled === null) return;
+  const quiet = !db.reportsSeen;
+  const seen = new Set(db.reportsSeen ?? []);
+  const shippedAs = id => journalRows().filter(r => r.item === id && /^(shipped|landed)$/.test(String(r.outcome))).at(-1)?.title ?? '';
+  for (const n of ownerReportNews(snap, settled, seen, shippedAs)) {
+    if (!quiet) await say((await ensureLog(db)).thread, n.line);
+    seen.add(n.key); db.reportsSeen = [...seen]; save(db);
+  }
+  if (quiet) { db.reportsSeen = [...seen]; save(db); }
 }
 
 async function log(text) { const db = load(); const l = await ensureLog(db); await say(l.thread, text); }
