@@ -52,7 +52,7 @@ import { placementWarnings, placeWarnHtml } from './placewarn.ts';
 import {
   buildOfPlan, clearBuild, dropIntoRow, forwardRow, halfRows, hasBuild, leftCols, leftReach, moveInBuild, openLeft,
   planOfBuild, pruneBackOnly, publishCols, rekeyBuild, rowsOf,
-  takeOutOfBuild,
+  swapInBuild, takeOutOfBuild,
 } from './formation.ts';
 import { formationSlotOffer } from './fslot.ts';
 import { boardIndex, imposedCost, isBoard, optionSubjects, pickVerbs } from './boardpick.ts';
@@ -9209,7 +9209,14 @@ function dragUnitPlan(id: EntityId): DragPlan | null {
           ? { ci: Number(z.dataset['ci']), row: Number(z.dataset['row']) || 0 }
           : posOf(Number(z.dataset['id']) as EntityId);
         if (!at) return false;
-        if (inCols) {
+        // a placed unit dropped on a placed unit in another column trades places with it
+        const onto = z.dataset['act'] === 'slot' ? null : Number(z.dataset['id']) as EntityId;
+        const colOf = (x: EntityId): number => ui.columns.findIndex(c => c?.includes(x));
+        if (inCols && onto !== null && colOf(onto) !== colOf(id)) {
+          const swapped = swapInBuild(ui.columns, ui.backOnly, id, onto);
+          ui.columns = swapped.columns;
+          ui.backOnly = swapped.backOnly;
+        } else if (inCols) {
           const bi = buildIndex(at.ci);
           const moved = moveInBuild(ui.columns, ui.backOnly, id, bi, at.row, compact);
           if (!moved) return false;

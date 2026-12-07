@@ -257,6 +257,21 @@ export function moveInBuild(columns: readonly (Col | undefined)[], backOnly: rea
 }
 
 /**
+ * Trade the places of two units already in the build — a drag of one onto the
+ * other. Each takes the other's column and row, back-only state included, so
+ * no column changes size: a full column swaps as readily as a half-empty one,
+ * and a block build's indices (the attackers they answer) stay where they are.
+ */
+export function swapInBuild(columns: readonly (Col | undefined)[], backOnly: readonly EntityId[],
+  a: EntityId, b: EntityId): { columns: EntityId[][]; backOnly: EntityId[] } {
+  const other = (x: EntityId): EntityId => x === a ? b : x === b ? a : x;
+  return {
+    columns: Array.from(columns, c => (c ?? []).map(other)),
+    backOnly: backOnly.map(other),
+  };
+}
+
+/**
  * The back-only list with every stale name dropped: a unit counts only while
  * it stands alone in a column. Run after anything that rebuilds `columns`
  * without going through the two functions above (a refused block plan, a

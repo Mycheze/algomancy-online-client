@@ -17,7 +17,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { moveInBuild, rowsOf } from '../formation.ts';
+import { moveInBuild, rowsOf, swapInBuild } from '../formation.ts';
 import { peekBox, PEEK_W } from '../zoom.ts';
 import type { EntityId } from '../../engine/src/types.ts';
 import { readStyles } from './read-styles.ts';
@@ -65,6 +65,23 @@ test('§2d a full column refuses the move and the build is untouched', () => {
   assert.ok(moveInBuild([[e(1), e(2)]], [], e(1), 0, 1, true));
 });
 
+test('§2e BL-85, #437: a placed unit dragged onto a placed unit in another column trades places with it', () => {
+  // two full columns: A onto C swaps them, where a move would be refused
+  const full = swapInBuild([[e(1), e(2)], [e(3), e(4)]], [], e(1), e(3));
+  assert.deepEqual(full.columns, [[e(3), e(2)], [e(1), e(4)]]);
+  // a back-only unit hands its back row to the unit it trades with
+  const lone = swapInBuild([[e(1)], [e(3), e(4)]], [e(1)], e(1), e(4));
+  assert.deepEqual(lone.columns, [[e(4)], [e(3), e(1)]]);
+  assert.deepEqual(rowsOf(lone.columns[0], lone.backOnly), [undefined, e(4)]);
+  // a block build keeps its holes: each blocker answers the other's attacker
+  const block = swapInBuild([[e(1)], [], [e(3)]], [], e(1), e(3));
+  assert.deepEqual(block.columns, [[e(3)], [], [e(1)]]);
+  // the drag plan swaps on a unit in another column, and moves otherwise
+  const src = dragSection();
+  assert.match(src, /if \(inCols && onto !== null && colOf\(onto\) !== colOf\(id\)\) \{\s*const swapped = swapInBuild\(ui\.columns, ui\.backOnly, id, onto\);/);
+  assert.match(src, /\} else if \(inCols\) \{[\s\S]*?moveInBuild\(/);
+});
+
 const VIEW = { w: 884, h: 1104 };
 
 test('§3 the peek goes clear of the finger: above it from the hand dock', () => {
@@ -98,7 +115,7 @@ function dragSection(): string {
 test('§4 EVERY DROP IS A CLICK ROUTE: the plans send nothing themselves CT-420', () => {
   const src = dragSection();
   // the functions the clicks call are the only way a drop acts
-  for (const fn of ['handleHandClick(', 'handleCacheClick(', 'handleAction(', 'applyMod(', 'dropCarried(', 'moveInBuild(', 'takeOutOfBuild(']) {
+  for (const fn of ['handleHandClick(', 'handleCacheClick(', 'handleAction(', 'applyMod(', 'dropCarried(', 'moveInBuild(', 'swapInBuild(', 'takeOutOfBuild(']) {
     assert.ok(src.includes(fn), `a drop reaches ${fn.slice(0, -1)}`);
   }
   assert.ok(!/\bact\(\s*\{/.test(src), 'no drop builds an action of its own');
