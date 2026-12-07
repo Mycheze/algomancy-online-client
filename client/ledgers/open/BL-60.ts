@@ -27,7 +27,8 @@ export default {
   ],
   decided: [],
   asks: [
-    'Keep or cut, line by line (the table in var/records/board-r1-2026-11-03.md section 7, "Kept, candidates for the owner")',
+    'Keep, cut or shorten, line by line, the twelve lines in `means` (each with the steward\'s pick in its '
+    + '2026-12-07 handoff; var/records/board-r1-2026-11-03.md is not on the home box, so `means` is the list)',
   ],
   deps: [],
   touches: [
@@ -42,5 +43,8 @@ export default {
     + 'burst line, the rot pill title, the cache title, the sent strip\'s title). Related owner call, not this list: '
     + 'report #385 (2026-11-11, aa976c82) cut the VISIBLE "arrives next round" line under the in-transit counterattack '
     + 'strip; that commit kept the strip\'s hover title "sent to counterattack — they arrive next round and cannot be '
-    + 'touched until then", which is the line listed here, so it still waits on his keep-or-cut.',
+    + 'touched until then", which is the line listed here, so it still waits on his keep-or-cut.\n'
+    + '2026-12-07 (steward, ask BL-60): all twelve re-found at HEAD (ressum.ts:63, cardtext.ts:1232, main.ts:7778, '
+    + '7786, 7273, 4043, 4483, 4484, 5202, 4366, toolbarHtml; doesline.ts:301 for the no-X cards) and put to the owner '
+    + 'with a pick each.',
 } satisfies BacklogTicket;
