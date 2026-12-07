@@ -1831,3 +1831,6 @@
 {"id":"#457","on":"2026-12-06","as":"agreed-fix","note":"A take-back, ticked \"Not a bug\", proposed by Gember and agreed by mycheze; no reason given. UBKQ (constructed, played on 4f5e941e) fetched 2026-12-06, 210/210 replayed, no divergence. The rewind at [192] took back Gember discarding Nothyr ([Discard Me]) and the order of the Swarmling copy triggers; Gember passed instead and discarded Nothyr later at [198]. A play changed by choice; the engine offered and resolved it legally; no defect."}
 {"id":"CT-585","on":"2026-12-06","as":"done"}
 {"id":"#456","on":"2026-12-06","as":"fixed","to":["CT-585"]}
+{"id":"BL-82","on":"2026-12-07","as":"done"}
+{"id":"#433","on":"2026-12-07","as":"fixed","to":["BL-82"]}
+{"id":"#440","on":"2026-12-07","as":"fixed","to":["BL-82"]}

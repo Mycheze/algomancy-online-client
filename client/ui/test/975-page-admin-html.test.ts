@@ -97,10 +97,10 @@ test('975 §5 loading, an action error and a server fault each say so', () => {
   assert.doesNotMatch(adminHtml(view()), /role="alert"/, 'no error line when there is none');
 });
 
-/* §6 BL-17 — a report from a judge is surfaced ahead of the others while
- * nobody has judged it; judged, it is back in date order. The owner reads the
- * list, so his own reports are never lifted (BL-80). */
-test('975 §6 unjudged reports from judges come first, highest level first BL-17', () => {
+/* §6 — the owner asked three times for the reports newest first: the tab keeps
+ * the server's date order whoever filed, judged or not; a judge's report is
+ * marked by its chips, not lifted. */
+test('975 §6 BL-82 #433 #440 reports read newest first, judges\' reports among them by date', () => {
   const base = view().reportRows[0]!;
   // newest first, as the server sends them
   const r = (id: number, by: AdminView['reportRows'][number]['by'], mark: 'real' | 'not' | null = null) =>
@@ -117,11 +117,13 @@ test('975 §6 unjudged reports from judges come first, highest level first BL-17
   ];
   const order = (html: string) => [...html.matchAll(/report (\d)<\/td>/g)].map(m => Number(m[1]));
   const html = adminHtml(view({ reportRows: rows }));
-  assert.deepEqual(order(html), [5, 3, 8, 2, 9, 7, 6, 4],
-    'L3, L2, then the L1s newest first; then everybody else, the judged L3 and the owner in date order');
-  assert.deepEqual(order(adminHtml(view({ reportRows: rows, onlyUnmarked: true }))), [5, 3, 8, 2, 9, 7, 4]);
-  assert.deepEqual(rows.map(x => x.id), [9, 8, 7, 6, 5, 4, 3, 2], 'the view\'s own list is not reordered in place');
+  assert.deepEqual(order(html), [9, 8, 7, 6, 5, 4, 3, 2], 'date order, whoever filed and whatever their level');
+  assert.deepEqual(order(adminHtml(view({ reportRows: rows, onlyUnmarked: true }))), [9, 8, 7, 5, 4, 3, 2],
+    'unjudged only drops the judged and keeps the date order');
+  assert.match(html, /Newest first, whoever filed them; a judge's report carries its badge\./);
+  assert.doesNotMatch(html, /come first/, 'the note no longer says judges come first');
   // and the who column says what the filer was
+  assert.match(html, /Kim <span class="badgechip judge"[^>]*>Judge L3<\/span><\/td>/);
   assert.match(html, /Ops <span class="badgechip owner"[^>]*>Owner<\/span> <span class="badgechip judge"[^>]*>Judge L1<\/span><\/td>/);
   assert.match(html, /<td>Pat<\/td>/, 'an unbadged filer is just a name');
   assert.match(html, /<td><i>signed out<\/i><\/td>/);
@@ -136,5 +138,4 @@ test('975 §6 BL-80 #418 the owner\'s own unjudged reports stay in date order, j
   const order = (html: string) => [...html.matchAll(/report (\d)<\/td>/g)].map(m => Number(m[1]));
   assert.deepEqual(order(adminHtml(view({ reportRows: rows }))), [9, 8, 7, 6, 5, 4],
     'the newest player report heads the list; the owner\'s own reports sit among them by date');
-  assert.match(adminHtml(view({ reportRows: rows })), /Your own reports are always in date order\./);
 });
