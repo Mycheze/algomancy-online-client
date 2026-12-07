@@ -16,10 +16,18 @@ export default {
     'Every change on the owner\'s list is made and he has seen it',
   ],
   decided: [],
-  asks: ['the list of UX changes'],
+  asks: [
+    'Which UX changes on the redesigned pages (cards, metagame, matchmaking, decks, league, rooms, account, admin) '
+    + 'do you still want? List them, or say "none" and this ticket closes.',
+  ],
   deps: [],
   touches: [
     'client/ui/pages/frame.ts',
     'client/ui/styles/pages/49-frame.css',
   ],
+  notes:
+    'Put to the owner 2026-12-07. Page requests he sent one by one since 2026-11-04 are already live and are not this list: '
+    + 'metagame back button, copied deck shows at once and opens, full deck description, deck sharing to a friend, '
+    + 'badge icons, the league time-code composer, the draft room invite screen, replay from the end of game, '
+    + 'sign-in from the create-account form, el:deck and pip-count filters.',
 } satisfies BacklogTicket;
