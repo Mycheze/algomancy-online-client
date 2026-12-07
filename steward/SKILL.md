@@ -140,13 +140,14 @@ open ticket and the next free ids.
     the moment it goes false; or it is `null` and `verify` says how a human checks.
   - A BL's `said` is the owner's words, verbatim — the tiebreaker over `means`.
     `asks` holds the design questions still open; `doneWhen` is the finish line.
-  - **A BL with `asks` never reaches the queue, and nothing posts the ask to the
-    owner.** Write one only for a question whose answer changes the work and that
-    no source settles. If you can name a default — the reading that changes least,
-    "not asked for" — it goes in `decided`, never in `asks` (2026-12-07, the
-    owner: "you ignored it". BL-82, 85 and 86 had each sat 8–10 days on an ask
-    that answered itself; BL-87 the same until he asked where it was, #451). A
-    real ask goes in your summary too, in plain words, so he sees it.
+  - **A BL with `asks` is not worked: the queue offers it as `ask BL-N`, after
+    the ready work, and that run puts the asks to the owner (§13b).** Write an ask
+    only for a question whose answer changes the work and that no source settles.
+    If you can name a default — the reading that changes least, "not asked for" —
+    it goes in `decided`, never in `asks` (2026-12-07, the owner: "you ignored
+    it". BL-82, 85 and 86 had each sat 8–10 days on an ask that answered itself,
+    parked where nothing ever posted it). A "later" from the owner is a line in
+    `steward/hold.txt`, not an ask.
 - **Everything settled is one line in `settled.jsonl`**, appended at the end,
   never edited or deleted (the policy stages a branch that removes a line). The
   last row for an id wins, so a change of mind is a new row:
@@ -219,7 +220,7 @@ Queue line kinds: `fix-master` (master's own gate is red — §12), `repair
 `inbox inbox-<id>` (a request the owner typed into #steward — §13), `inbox card-<id>`
 (a card edit the runner could not land alone — §14a),
 `retro retro-<day>` (the daily look at your own weak points — §15),
-`CT-N`, `BL-N`, `tidy` (§11). A report is worked through the ticket that
+`CT-N`, `BL-N`, `ask BL-N` (a BL's open asks, for the owner — §13b), `tidy` (§11). A report is worked through the ticket that
 carries it (its settled row's `to`).
 
 **Never skip `fix-master` to work on something else**: while master is red every
@@ -815,6 +816,22 @@ rules point (§5), find the code for a UI point.
 Item id is the `inbox-<id>` token. Your **summary is what he reads** in the thread
 when it closes: say in plain words what you did and what he will see — the same
 standard as the "Recent updates" lines (CLAUDE.md), not repo jargon.
+
+## 13b. `ask BL-N` — a ticket's open question goes to the owner
+
+Item id `BL-N`. First the "of course, you fool" test (§5) on each ask: one a
+source, his `said`, or a sensible default settles moves to `decided` (his words
+or the source quoted), and if none is left the BL is ready — work it tonight as
+any BL. For the real ones, prepare: what exists now, the options and what a
+player would see under each, and anything the answer needs that you can find
+(a file named in the ask is read and summed up in the handoff — he cannot open
+`var/records/`). Then outcome `needs-human`, a handoff (§8b) whose **Needs from
+you** is the asks in plain words, numbered, answerable in one reply. Commit only
+ledger edits (a `decided` line, a sharper `asks`).
+
+His reply comes back as `resume BL-N`: put his answer in `decided` (verbatim,
+dated, "the owner in #steward"), empty `asks`, then do the work if it fits the
+night; otherwise ship the ledger edit alone and the queue offers it as ready.
 
 ## 14. A card changed — the card-update recipe
 

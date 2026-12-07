@@ -56,7 +56,7 @@ export interface BacklogTicket {
   doneWhen: readonly string[];
   /** settled; do not re-open */
   decided?: readonly string[];
-  /** open design questions; a ticket with these is not ready */
+  /** open design questions for the owner; the steward's queue offers a BL with these as `ask BL-n`, which puts them to him */
   asks?: readonly string[];
   /** tickets that must close first */
   deps?: readonly string[];

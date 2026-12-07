@@ -56,7 +56,7 @@ STUB_SCENARIO=$(cat "$(dirname "$0")/stub-scenario")
 S="$STEWARD_STATE"; O="${STEWARD_OUTBOX:-$S}"; first=$(head -1 "$S/queue.txt"); env > "$O/claude-env"
 # sweep: take the first item that is NOT triage (the fetched rows are not this item's)
 [ "$STUB_SCENARIO" = sweep ] && first=$(grep -v '^triage' "$S/queue.txt" | head -1)
-id=$(awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="inbox"||$1=="retro")?$2:$1}' <<<"$first")
+id=$(awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="inbox"||$1=="retro"||$1=="ask")?$2:$1}' <<<"$first")
 w() { printf '{"item":"%s","outcome":"%s","title":"stub %s","summary":"stub"}' "$id" "$1" "$1" > "$O/outcome.json"; }
 case "$STUB_SCENARIO" in
   skip)        w skip ;;
@@ -268,7 +268,7 @@ if run approved-protected; then # an approved change to the steward's own files 
   git -C "$T/repo" push -q origin ":refs/heads/steward-approved/$it" 2>/dev/null; fi
 if run spin; then # the loop breaker: 4 runs in a day, nothing landed, no word from the owner → left for a day
   refill; q=$(cd "$T/repo" && STEWARD_STATE="$T/state" node steward/queue.mjs 2>/dev/null | grep -v '^triage\|^tidy' | head -1)
-  it=$(awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="inbox"||$1=="retro") ? $2 : $1}' <<<"$q")
+  it=$(awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="inbox"||$1=="retro"||$1=="ask") ? $2 : $1}' <<<"$q")
   now=$(date -u +%s); rows() { for k in 4 3 2 1; do jq -cn --arg i "$1" --arg ts "$(date -u -d "@$((now - k * 600))" +%FT%TZ)" \
     '{ts:$ts,item:$i,outcome:"already-fixed",run:"steward-test-spin"}'; done >> "$T/state/journal.jsonl"; }
   rows "$it"
@@ -285,7 +285,7 @@ if run spin; then # the loop breaker: 4 runs in a day, nothing landed, no word f
 if run empty; then # nothing to do = idle, and NO Claude run (2026-11-08: queue.mjs printed a bare newline for
   # "nothing", the runner's `-s` check read it as one item, and Claude was woken on an empty first line)
   (cd "$T/repo" && STEWARD_STATE="$T/state" node steward/queue.mjs 2>/dev/null) \
-    | awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="inbox"||$1=="retro") ? $2 : $1}' \
+    | awk '{print ($1=="report"||$1=="repair"||$1=="resume"||$1=="inbox"||$1=="retro"||$1=="ask") ? $2 : $1}' \
     | while read -r it; do jq -cn --arg i "$it" '{ts:"2099-01-01T00:00:00Z",item:$i,outcome:"rejected",note:"steward-test-empty"}'; done >> "$T/state/journal.jsonl"
   n0=$(ls "$T/logs"/run-*.jsonl 2>/dev/null | wc -l); r=$(NO_REFILL=1 tick skip); n1=$(ls "$T/logs"/run-*.jsonl 2>/dev/null | wc -l)
   [ -z "$(jq -r '.run // empty' <<<"${r:-null}")" ] && [ "$n0" = "$n1" ] && grep -q 'queue empty' <(tail -5 "$T/logs/test.out") \

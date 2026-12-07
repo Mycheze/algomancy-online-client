@@ -31,6 +31,8 @@
  *   4. CT-N              open card tickets (client/ledgers/open/CT-*.ts), high severity first;
  *                        a report is worked through the ticket that carries it
  *   5. BL-N              open backlog tickets that are ready (no asks, no open dep), XL never
+ *   5b. ask BL-N         a BL with open `asks`: the run prepares it and puts the asks to the owner
+ *                        (needs-human, a thread); his reply resumes it. --why names every BL left out.
  *   6. already shipped   anything from 4-5 that shipped in the last day and is STILL open goes
  *                        last, and is left for a day after SHIP_LIMIT ships (see `shippedToday`)
  *
@@ -222,10 +224,25 @@ for (const e of cts) push(`CT-${e.id}`, `CT-${e.id}  [${e.area}/${e.severity}] $
 // 5. the backlog's ready list: a dep is met once it is not open
 const openIds = new Set(OPEN.map(e => (typeof e.id === 'number' ? `CT-${e.id}` : e.id)));
 const SIZE = { S: 0, M: 1, L: 2 };
-const ready = OPEN.filter(e => typeof e.id === 'string' && !(e.asks && e.asks.length) && e.size !== 'XL'
-  && (e.deps ?? []).every(d => !openIds.has(d)))
-  .sort((a, b) => SIZE[a.size] - SIZE[b.size] || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
-for (const e of ready) push(e.id, `${e.id}  [${e.size}] ${e.title}`);
+// Every BL that is not offered says why in --why: a BL left out in silence is a request nobody works
+// and nobody asks about (2026-12-07, BL-90: ten of the owner's BLs had sat parked on their asks).
+const byId = (a, b) => SIZE[a.size] - SIZE[b.size] || String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+const bls = OPEN.filter(e => typeof e.id === 'string').sort(byId);
+const asking = [];
+for (const e of bls) {
+  const waitsOn = (e.deps ?? []).filter(d => openIds.has(d));
+  if (e.size === 'XL') excluded.push(`${e.id}: XL — too big for a night run; an interactive session works it`);
+  else if (e.asks?.length) asking.push(e);
+  else if (waitsOn.length) excluded.push(`${e.id}: waits on ${waitsOn.join(', ')}, still open`);
+  else push(e.id, `${e.id}  [${e.size}] ${e.title}`);
+}
+
+// 5b. a BL with open asks goes to the owner: the run prepares it and ends needs-human with the asks
+// as its question, so it gets a thread and his reply resumes it. Its deps need not be done to ask.
+for (const e of asking) {
+  if (answered.has(slug(e.id))) { excluded.push(`${e.id}: answered — its resume line takes it`); continue; }
+  push(e.id, `ask ${e.id}  [${e.size}] ${e.title} — asks: ${e.asks.map(a => String(a).slice(0, 120)).join(' | ')}`);
+}
 
 // 6. what already had its turn today
 out.push(...shippedStillOpen);
