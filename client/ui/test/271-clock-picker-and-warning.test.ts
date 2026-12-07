@@ -185,7 +185,7 @@ test('BL-26 §3 the share banner on screen carries no clock parameter', () => {
 
 /* ══ §4 — the picker ═══════════════════════════════════════════════════ */
 
-test('BL-26 BL-62 §4 the home screen offers the owner\'s three banks, including no clock at all', () => {
+test('BL-26 §4 the home screen offers the owner\'s three banks, including no clock at all (BL-62)', () => {
   // Read from the source rather than driven: the home screen is a different
   // entry point (`renderHome`), and this client was started with `?room=` —
   // see ui-driver's header. What matters is the shape of the offer.
