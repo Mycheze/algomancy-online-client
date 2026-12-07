@@ -81,7 +81,7 @@ function tablePiles(html: string): Array<[string, string[]]> {
   ]);
 }
 
-test('§2 the table draws the registered arrangement, and keeps it through a move out and back', () => {
+test('§2 BL-55: the table draws the registered arrangement, and keeps it through a move out and back', () => {
   let html = lobby({ registered: REG, current: REG, piles: PILES }, 'joined');
   assert.deepEqual(tablePiles(html), shape(PILES), 'the owner\'s piles on the table');
   html = ui.click({ btn: 'cc-move', from: 'main', card: N[3]! });
