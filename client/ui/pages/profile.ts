@@ -19,7 +19,7 @@
  * (`.pfsurface`, `.pfsec`), never a box per number. Its CSS is
  * styles/pages/53-profile.css. */
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
-import { elIcon, esc } from '../util.ts';
+import { elIcon, esc, recordScore, resultWord } from '../util.ts';
 import { USERNAME_MAX } from '../../shared/username.ts';
 import { compareFriends } from '../../shared/friend-order.ts';
 import { ICON_BASE } from '../assets.ts';
@@ -379,8 +379,9 @@ function heroHtml(v: ProfileView): string {
       </div>
     </div>
     <div class="pftiles">
-      ${tile(`${p.wins}–${p.losses}`, 'Record', decided ? `${Math.round((p.wins / decided) * 100)}% won · ${plural(p.games, 'game')}` : plural(p.games, 'game'),
-        p.unresolved ? `${plural(p.unresolved, 'game')} from before results were recorded` : '')}
+      ${tile(recordScore(p.wins, p.losses, p.draws), 'Record', decided ? `${Math.round((p.wins / decided) * 100)}% won · ${plural(p.games, 'game')}` : plural(p.games, 'game'),
+        [p.draws ? `won–lost–drawn: ${plural(p.draws, 'drawn game')}` : '',
+          p.unresolved ? `${plural(p.unresolved, 'game')} from before results were recorded` : ''].filter(Boolean).join(' · '))}
       ${tile(String(p.streak), 'Win streak', `best ${p.bestStreak}`)}
       ${ratingTile('constructed', 'Constructed')}
       ${ratingTile('draft', 'Live draft')}
@@ -441,9 +442,9 @@ function peopleColumn(v: ProfileView): string {
     ? `<ul class="pfh2h">${opps.map(o => {
       const decided = o.wins + o.losses;
       return `<li><span class="pfopp">${esc(o.username)}</span>
-        <span class="pfwl" title="${o.wins} won, ${o.losses} lost">${decided
+        <span class="pfwl" title="${o.wins} won, ${o.losses} lost${o.draws ? `, ${o.draws} drawn` : ''}">${decided
           ? `<span class="pfwlbar"><span style="flex:${o.wins}" class="w"></span><span style="flex:${o.losses}" class="l"></span></span>` : ''}</span>
-        <b>${o.wins}–${o.losses}</b></li>`;
+        <b>${recordScore(o.wins, o.losses, o.draws)}</b></li>`;
     }).join('')}</ul>`
     : '<p class="pfnone">Nobody yet.</p>';
   const decks = v.decks.length
@@ -574,7 +575,7 @@ export function gameRowsHtml(history: readonly MatchRow[]): string {
     const tags = `${concessionTag(g)}${customTag(g)}${fixedTag(g)}${disputedTag(g)}`;
     const weight = g.concession && g.concession.weight !== 'normal' ? ` weight-${g.concession.weight}` : '';
     return `<tr class="res-${g.result}${weight}">
-      <td><span class="pfres">${g.result === 'win' ? 'Win' : g.result === 'loss' ? 'Loss' : '?'}</span></td>
+      <td><span class="pfres">${resultWord(g.result)}</span></td>
       <td><span class="pfopp">${esc(g.opponent)}</span>${tags ? `<span class="pftags">${tags}</span>` : ''}</td>
       <td class="pfdim pffmt">${formatCell(g)}</td>
       <td>${elementSwatches(g)}</td>
@@ -646,7 +647,7 @@ function blockButton(f: { id: string; username: string }, armed: boolean): strin
 function vsHtml(f: FriendView): string {
   const vs = f.vs;
   if (!vs?.games) return '';
-  return `<span class="pfvs" title="your record against ${esc(f.username)}: ${vs.wins} won, ${vs.losses} lost">${vs.wins}–${vs.losses}</span>`;
+  return `<span class="pfvs" title="your record against ${esc(f.username)}: ${vs.wins} won, ${vs.losses} lost${vs.draws ? `, ${vs.draws} drawn` : ''}">${recordScore(vs.wins, vs.losses, vs.draws)}</span>`;
 }
 
 /** what a playing friend is in: the room's label is a bare name ("Live draft"),
@@ -688,7 +689,7 @@ function friendRow(f: FriendView, kind: 'friend' | 'incoming' | 'outgoing', v?: 
 function friendCard(f: FriendView, game: { room: string; label: string } | null, v: ProfileView): string {
   const vs = f.vs;
   const record = vs?.games
-    ? `You are <b>${vs.wins}–${vs.losses}</b> against ${esc(f.username)} over ${plural(vs.games, 'game')}.`
+    ? `You are <b>${recordScore(vs.wins, vs.losses, vs.draws)}</b> against ${esc(f.username)} over ${plural(vs.games, 'game')}.`
     : `You have not played ${esc(f.username)} yet.`;
   const together = v.me.history.filter(g => g.opponentId === f.id).slice(0, 5);
   const games = together.length

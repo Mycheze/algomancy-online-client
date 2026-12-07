@@ -41,6 +41,7 @@ import type { CardName, Seat } from '../engine/src/types.ts';
 import { accountById, gameHistory, saveAccounts, type Account } from './accounts.ts';
 import { defaultDecks } from './decks.ts';
 import { authorName } from '../ui/deckformat.ts';
+import { isDraw } from './stats.ts';
 
 /** One deck in somebody's collection. Everything here is EDITED by its owner;
  * everything derived from it (legality, curve, record) is computed on read. */
@@ -157,6 +158,8 @@ export interface DeckRecord {
   games: number;
   wins: number;
   losses: number;
+  /** CR 104.1b: drawn games, neither won nor lost */
+  draws: number;
   /** games whose result the record does not know — see Profile.unresolved */
   unresolved: number;
   lastPlayed: string | null;
@@ -381,7 +384,7 @@ export const deckById = (account: Account, id: string): CollectionDeck | undefin
 
 // ── the record, folded out of the game history ────────────────────────
 
-const emptyRecord = (): DeckRecord => ({ games: 0, wins: 0, losses: 0, unresolved: 0, lastPlayed: null });
+const emptyRecord = (): DeckRecord => ({ games: 0, wins: 0, losses: 0, draws: 0, unresolved: 0, lastPlayed: null });
 
 /**
  * Every deck's record, keyed by deck id: a fold over this account's games,
@@ -413,6 +416,7 @@ export function deckRecords(account: Account): Record<string, DeckRecord> {
       const rec = out[id] ?? (out[id] = emptyRecord());
       rec.games++;
       if (!game.finished) rec.unresolved++;
+      else if (isDraw(game)) rec.draws++;
       else if (game.seats[seat]!.won) rec.wins++;
       else rec.losses++;
       if (!rec.lastPlayed || game.playedAt > rec.lastPlayed) rec.lastPlayed = game.playedAt;

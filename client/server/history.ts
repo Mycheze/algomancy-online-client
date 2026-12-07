@@ -223,6 +223,7 @@ export type LiveRoom = {
   code: string; seed: number; mode: GameRecord['mode']; els: GameRecord['els'];
   names: [string, string]; users: [string | null, string | null];
   winner?: GameRecord['winner'];
+  drawn?: boolean;
   actions: GameRecord['actions']; decks: GameRecord['decks'];
   deckIds?: [string | null, string | null];
   scenario?: string;
@@ -264,6 +265,7 @@ function liveSavedRoom(room: LiveRoom): SavedRoom {
     scenario: room.scenario,
     // the room stamped this when the game was decided — do not re-derive it
     winner: room.winner,
+    ...(room.drawn ? { drawn: true } : {}),
     // BL-37: measured, never derived — see Room.matchMs
     matchMs: room.matchMs,
     // BL-02: stamped by the matchmaker at room creation — see Room.rated
@@ -411,7 +413,7 @@ export function syncGamesDir(dir: string, opts: ImportOptions = {}): SyncReport 
     }
     // a room somebody opened and left is not a game — and the test reads the
     // RAW log, so a diverged replay can never demote a real game to one
-    if ((raw.actions?.length ?? 0) < MIN_GAME_ACTIONS && raw.winner == null) {
+    if ((raw.actions?.length ?? 0) < MIN_GAME_ACTIONS && raw.winner == null && raw.drawn !== true) {
       report.skipped++;
       continue;
     }

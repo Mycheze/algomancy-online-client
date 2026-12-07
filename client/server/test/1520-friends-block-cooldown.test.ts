@@ -110,12 +110,12 @@ test('§5 the private view carries each friend\'s record and the blocked list; t
   requestFriend(acct(me), 'Pal1520', NOW);
   acceptFriend(acct(pal), me.account.id);
   blockPlayer(acct(me), nope.account.id);
-  acct(me).profile.opponents[pal.account.id] = { games: 5, wins: 3, losses: 1 };
+  acct(me).profile.opponents[pal.account.id] = { games: 5, wins: 3, losses: 1, draws: 0 };
   const v = privateView(acct(me), () => false);
-  assert.deepEqual(v.friends.map(f => [f.username, f.vs]), [['Pal1520', { games: 5, wins: 3, losses: 1 }]]);
+  assert.deepEqual(v.friends.map(f => [f.username, f.vs]), [['Pal1520', { games: 5, wins: 3, losses: 1, draws: 0 }]]);
   assert.deepEqual(v.blocked, [{ id: nope.account.id, username: 'Nope1520' }]);
   assert.ok(!('blocked' in publicView(acct(me))), 'nobody else learns who you blocked');
-  assert.deepEqual(privateView(acct(pal), () => false).friends[0]?.vs, { games: 0, wins: 0, losses: 0 }, 'no games yet: zeros');
+  assert.deepEqual(privateView(acct(pal), () => false).friends[0]?.vs, { games: 0, wins: 0, losses: 0, draws: 0 }, 'no games yet: zeros');
 });
 
 test('§6 friendshipWith says where two accounts stand', () => {
@@ -162,7 +162,7 @@ test('§8 every friends list: on the site first (in a game counts), then most ga
     requestFriend(acct(me), n, NOW); acceptFriend(acct(f), me.account.id);
   }
   const games: Record<string, number> = { Zed1520: 9, Amy1520: 1, Bo1520: 5, Cy1520: 5, Dee1520: 0 };
-  for (const [n, g] of Object.entries(games)) acct(me).profile.opponents[ids.get(n)!] = { games: g, wins: 0, losses: 0 };
+  for (const [n, g] of Object.entries(games)) acct(me).profile.opponents[ids.get(n)!] = { games: g, wins: 0, losses: 0, draws: 0 };
   // Zed is the best friend but offline; Dee is in a game; the rest are online
   const onSite = (id: string): boolean => id !== ids.get('Zed1520');
   const want = ['Bo1520', 'Cy1520', 'Amy1520', 'Dee1520', 'Zed1520'];

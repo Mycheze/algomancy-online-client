@@ -2605,7 +2605,7 @@ function gameRecorded(room: Room, before: Map<string, Set<string>>,
     // rather than replaying the game again
     keepPostgameRow(room, row.game, asOf);
     console.log(`[accounts] recorded ${room.code}: ${row.game.names.join(' vs ')}, ` +
-      `${row.game.finished ? `${row.game.names[row.game.winner ?? 0]} won` : 'unfinished'}`);
+      `${!row.game.finished ? 'unfinished' : row.game.winner === null ? 'a draw' : `${row.game.names[row.game.winner]} won`}`);
   }
   const mode = ratedMode(room.mode);
   const was = ratingsBefore.get(room);
@@ -2722,6 +2722,7 @@ function summarizeRoom(room: Room): import('./accounts.ts').RecordedGame {
   const s = summarizeGame({
     code: room.code, seed: room.seed, mode: room.mode, els: room.els,
     names: room.names, actions: room.actions, winner: room.winner,
+    ...(room.drawn ? { drawn: true } : {}),
     decks: room.mode === 'constructed' ? room.decks : undefined,
     // CR D8.4: without this the post-game screen would replay a scenario room on
     // the plain opening board and print numbers from a game nobody played

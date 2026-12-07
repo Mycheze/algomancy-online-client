@@ -37,6 +37,7 @@ import {
   deckProblems, decksOf, visibilityOf,
   type CollectionDeck, type DeckRecord, type DeckVisibility,
 } from './collection.ts';
+import { isDraw } from './stats.ts';
 
 /** A published deck as anybody may see it: the list, who built it, what it
  * says about itself, and the record of the whole lineage. */
@@ -80,7 +81,7 @@ function everyDeck(): Located[] {
 }
 
 const emptyRecord = (): DeckRecord =>
-  ({ games: 0, wins: 0, losses: 0, unresolved: 0, lastPlayed: null });
+  ({ games: 0, wins: 0, losses: 0, draws: 0, unresolved: 0, lastPlayed: null });
 
 /**
  * Which deck each deck ultimately descends from.
@@ -142,6 +143,7 @@ export function lineageRecords(
       if (!rec) { rec = emptyRecord(); out.set(key, rec); }
       rec.games++;
       if (!game.finished) rec.unresolved++;
+      else if (isDraw(game)) rec.draws++;
       else if (game.seats[seat]!.won) rec.wins++;
       else rec.losses++;
       if (!rec.lastPlayed || game.playedAt > rec.lastPlayed) rec.lastPlayed = game.playedAt;

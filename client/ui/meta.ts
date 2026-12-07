@@ -53,7 +53,7 @@ export interface PublicDeck {
   createdAt: string;
   updatedAt: string;
   problems: string[];
-  record: { games: number; wins: number; losses: number; unresolved: number; lastPlayed: string | null };
+  record: { games: number; wins: number; losses: number; draws?: number; unresolved: number; lastPlayed: string | null };
   copies: number;
   copiedFrom?: { id: string; name: string; owner: string };
 }

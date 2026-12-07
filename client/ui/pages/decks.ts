@@ -23,7 +23,7 @@ import { cardLinker, clipDescription } from '../cardlinks.ts';
 import { analyzeDeck, deckElements } from '../deckstats.ts';
 import { mdToHtml } from '../markdown.ts';
 import { noImgDrag } from '../piletable.ts';
-import { clickOrTap, esc } from '../util.ts';
+import { clickOrTap, esc, resultWord, type GameResult } from '../util.ts';
 import { authorName, deckDownloadName, deckExportNote } from '../deckformat.ts';
 import { button, chip, emptyState, field, iconButton, segmented, sheet, statusMessage, table } from '../components/index.ts';
 import type { TablePill } from '../tabletop.ts';
@@ -43,7 +43,10 @@ const SORT_LABEL: Record<DeckSort, string> = { recent: 'Recent', name: 'Name', p
 export type Visibility = 'private' | 'unlisted' | 'public';
 const VIS_LABEL: Record<Visibility, string> = { private: 'Private', unlisted: 'Unlisted', public: 'Public' };
 
-export interface DeckRecordLike { games: number; wins: number; losses: number; unresolved: number }
+export interface DeckRecordLike { games: number; wins: number; losses: number; draws?: number; unresolved: number }
+
+/** "3W–2L", and "–1D" after it when the deck has drawn a game */
+const wld = (r: DeckRecordLike): string => `${r.wins}W–${r.losses}L${r.draws ? `–${r.draws}D` : ''}`;
 
 /** what a preview or a box is made from: a deck of yours, or someone else's shared one */
 export interface DeckSource {
@@ -113,7 +116,7 @@ export interface DeckPreviewView {
   descBtn: string;
 }
 
-export interface DeckGameRow { result: 'win' | 'loss' | 'unknown'; opponent: string; turns: number; life: [number, number]; played: string; code: string }
+export interface DeckGameRow { result: GameResult; opponent: string; turns: number; life: [number, number]; played: string; code: string }
 
 export type DecksSheet =
   | { kind: 'import'; msg: string }
@@ -164,7 +167,7 @@ export interface DecksState {
   chosenId: string | null;
   sheet: DecksStateSheet | null;
   /** the account's recent games (account.ts history) */
-  history: readonly { deckId: string | null; result: 'win' | 'loss' | 'unknown'; opponent: string; turns: number; life: [number, number]; playedAt: string; code: string }[];
+  history: readonly { deckId: string | null; result: GameResult; opponent: string; turns: number; life: [number, number]; playedAt: string; code: string }[];
   /** location.origin + pathname, for the share link */
   base: string;
   /** the export's body, built by decks.ts (deckformat.ts needs the origin) */
@@ -201,7 +204,7 @@ const shortDate = (iso: string | undefined | null): string => {
 };
 
 const recordText = (r: DeckRecordLike | undefined): string =>
-  r?.games ? `${r.wins}W–${r.losses}L in ${r.games} game${r.games === 1 ? '' : 's'}` : '';
+  r?.games ? `${wld(r)} in ${r.games} game${r.games === 1 ? '' : 's'}` : '';
 
 /** the elements a deck plays, biggest first (deckstats.ts deckElements' floor) */
 const elsOf = (cards: readonly string[]): string[] => deckElements(analyzeDeck(cards)).map(e => e.el);
@@ -225,7 +228,7 @@ export function deckBoxView(d: DeckSource, on: boolean): DeckBoxView {
     id: d.id, name: d.name, art: cover ? cardArt(cover) : null, els: elsOf(d.cards),
     count: a.total < DECK_MIN ? `${a.total} / ${DECK_MIN}` : String(a.total),
     warn: !p.legal, problems: p.casual.join(' · '),
-    meta: d.record?.games ? `${d.record.wins}W–${d.record.losses}L` : maybe ? `${maybe} maybe` : '',
+    meta: d.record?.games ? wld(d.record) : maybe ? `${maybe} maybe` : '',
     cc: p.cc, on,
   };
 }
@@ -453,7 +456,7 @@ function exportBody(s: Extract<DecksSheet, { kind: 'export' }>): string {
 function gamesBody(s: Extract<DecksSheet, { kind: 'games' }>): string {
   const r = s.record;
   const head = r.games
-    ? `<p class="dkgamesrec"><b class="${r.wins >= r.losses ? 'good' : 'bad'}">${r.wins}W–${r.losses}L</b> in ${r.games} game${r.games === 1 ? '' : 's'}${
+    ? `<p class="dkgamesrec"><b class="${r.wins >= r.losses ? 'good' : 'bad'}">${wld(r)}</b> in ${r.games} game${r.games === 1 ? '' : 's'}${
       r.unresolved ? ` · ${r.unresolved} with no result` : ''}</p>`
     : '<p class="dksheetnote">No games with this deck yet.</p>';
   if (!s.rows.length) return head;
@@ -467,7 +470,7 @@ function gamesBody(s: Extract<DecksSheet, { kind: 'games' }>): string {
     rows: s.rows.map(g => ({
       className: `res-${g.result}`,
       cells: {
-        result: g.result === 'win' ? 'Win' : g.result === 'loss' ? 'Loss' : '?', opponent: g.opponent, turns: g.turns,
+        result: resultWord(g.result), opponent: g.opponent, turns: g.turns,
         life: `${g.life[0]}–${g.life[1]}`, played: g.played,
         room: { html: `<a class="replaylink" href="?replay=${encodeURIComponent(g.code)}">▶ ${esc(g.code)}</a>` },
       },

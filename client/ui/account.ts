@@ -40,6 +40,7 @@ export {
  * real (it needs the token and the current user), so a value import here would
  * close a cycle. `import type` is erased before the bundler ever sees it. */
 import type { PublicDeck } from './meta.ts';
+import type { GameResult } from './util.ts';
 
 // ── the shapes the server sends ───────────────────────────────────────
 
@@ -48,6 +49,8 @@ import type { PublicDeck } from './meta.ts';
  * is declared here. */
 export interface Profile {
   games: number; wins: number; losses: number;
+  /** drawn games, neither won nor lost (the server's Profile.draws) */
+  draws?: number;
   /** games whose result we cannot read — see the server's Profile.unresolved */
   unresolved: number;
   byMode: Record<string, number>;
@@ -86,7 +89,7 @@ export interface FriendView {
   id: string; username: string; online: boolean; games: number; wins: number;
   favoriteElement: string | null; lastPlayed: string | null;
   /** my record against them (absent from an older server) */
-  vs?: { games: number; wins: number; losses: number };
+  vs?: { games: number; wins: number; losses: number; draws?: number };
 }
 
 /** a friend as the inbox's last poll saw them (server/api-inbox.ts InboxFriend) */
@@ -102,7 +105,7 @@ export interface MatchRow {
   sides?: [string[], string[]];
   /** the collection deck this seat brought, if any (ui/decks.ts filters on it) */
   deckId: string | null;
-  finished: boolean; diverged: boolean; result: 'win' | 'loss' | 'unknown';
+  finished: boolean; diverged: boolean; result: GameResult;
   opponent: string; opponentId: string | null;
   life: [number, number];
   unitsPlayed: number; spellsPlayed: number; damageDealt: number;
@@ -140,7 +143,7 @@ export interface Me {
   profile: Profile;
   topCards: { card: string; n: number }[];
   earned: number;
-  opponents: { id: string; username: string; games: number; wins: number; losses: number }[];
+  opponents: { id: string; username: string; games: number; wins: number; losses: number; draws?: number }[];
   achievements: AchievementState[];
   friends: FriendView[]; incoming: FriendView[]; outgoing: FriendView[];
   /** the players this account blocked (absent from an older server) */

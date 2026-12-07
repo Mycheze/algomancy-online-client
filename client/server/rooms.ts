@@ -423,6 +423,9 @@ export interface Room {
    * on a newer engine can stop short of its ending (as CR D1.2d's trigger order did), and a
    * replay never clears this. */
   winner: Seat | null;
+  /** CR 104.1b: set when the game ended in a draw — stamped and persisted beside `winner`, for
+   * the same reason. */
+  drawn?: boolean;
   /** CR D8.5: if a concede decided this game, who and on which turn — stamped by applyToRoom
    * as it lands, persisted, and carried onto the RecordedGame (tiers: concession.ts).
    * Absent folds as `normal`. */
@@ -1025,6 +1028,12 @@ export const decidedWinner = (room: Room): Seat | null => room.state.winner ?? r
 export const gameDecided = (room: Room): boolean =>
   room.state.phase === 'gameover' || decidedWinner(room) !== null;
 
+/** Stamp how the game ended, the moment it does: who won, or CR 104.1b's draw. */
+export function stampResult(room: Room): void {
+  if (room.state.winner !== null) room.winner = room.state.winner;
+  else if (room.state.phase === 'gameover' && room.winner === null) room.drawn = true;
+}
+
 /** Decided by something the state does not know: a stamped result its replay no longer reaches,
  * or a loss on time (the clock is not game state, and must not become it). So `legalInRoom`
  * offers nothing and `applyToRoom` refuses. */
@@ -1548,14 +1557,16 @@ export function closedNotice(code: string): string | null {
   if (!FILE_CODE.test(code)) return null;
   try {
     const raw = JSON.parse(readFileSync(join(GAMES_DIR, `${code}.json`), 'utf8')) as {
-      closed?: Partial<RoomClosed>; winner?: unknown; names?: unknown; scenario?: unknown;
+      closed?: Partial<RoomClosed>; winner?: unknown; drawn?: unknown; names?: unknown; scenario?: unknown;
     };
+    const watchBack = raw.scenario === undefined || raw.scenario === null
+      ? ' Its players can watch it back from their match history.' : '';
+    if (raw.drawn === true) return `Game ${code} is over: it was a draw.${watchBack}`;
     if (raw.winner === 0 || raw.winner === 1) {
       const name = Array.isArray(raw.names) && typeof raw.names[raw.winner] === 'string'
         ? String(raw.names[raw.winner]) : `Player ${raw.winner + 1}`;
       // a scenario room is a test fixture, never a history row (history.ts)
-      return `Game ${code} is over: ${name} won.`
-        + (raw.scenario === undefined || raw.scenario === null ? ' Its players can watch it back from their match history.' : '');
+      return `Game ${code} is over: ${name} won.${watchBack}`;
     }
     if (raw.closed?.reason === 'void') return `Game ${code} closed: its match was called off with no result.`;
     if (raw.closed?.reason === 'match') return `Game ${code} closed: its match is over.`;
@@ -1868,7 +1879,7 @@ export function applyToRoom(room: Room, action: Action): EngineEvent[] {
       room.heldFrames[seatSlot(other(action.seat))].push({ state: structuredClone(r.state), events: held });
     }
   }
-  if (room.state.winner !== null) room.winner = room.state.winner;   // stamp it
+  stampResult(room);
   // CR D8.5: a concede that decided it stamps who and on which turn, read off the state it was
   // applied to, so the fold never replays to recover it
   if (action.type === 'concede' && before.winner === null && room.state.winner !== null) {
@@ -3030,6 +3041,7 @@ function persist(room: Room, keepDate = false, live = true): void {
       users: room.users,
       // and the result, stamped at the time — see Room.winner
       winner: room.winner,
+      ...(room.drawn ? { drawn: true } : {}),
       // CR D8.5: when a concede decided it, who conceded on which turn (written only when present)
       ...(room.concession ? { concession: room.concession } : {}),
       // the draft lobby: a room can restart mid-trio-choice
@@ -3175,6 +3187,7 @@ export function restoreRooms(now = Date.now()): void {
         startedAt?: number | null;
         users?: [string | null, string | null];
         winner?: number | null;
+        drawn?: boolean;
         lobby?: Lobby;
         cardSet?: unknown;
         decks?: [CardName[] | null, CardName[] | null];
@@ -3237,7 +3250,7 @@ export function restoreRooms(now = Date.now()): void {
       const lastActionAt = lastActionOf(raw, mtimeMs);
       // a finished game past the hour `sweepFinished` keeps one for is not loaded: it would only
       // be forgotten again
-      const stampedOver = raw.winner === 0 || raw.winner === 1;
+      const stampedOver = raw.winner === 0 || raw.winner === 1 || raw.drawn === true;
       // closed in its file on the way past (no result — `winner` untouched), so
       // its link says what happened instead of "no game with that code"
       const closeFile = (closed: RoomClosed): void => {
@@ -3369,6 +3382,7 @@ export function restoreRooms(now = Date.now()): void {
         fixRun: sanitizeFixRun(raw.fixRun, raw.amendments),
         // a loss on time never reaches the state
         winner: state.winner ?? savedWinner,
+        ...(raw.drawn === true ? { drawn: true } : {}),
         // CR D8.5: the concession stamp survives the restart with the result
         ...(concession ? { concession } : {}),
         state, actions, events,

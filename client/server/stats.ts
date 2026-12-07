@@ -44,7 +44,7 @@ export const zeroElements = (): Record<Element, number> =>
 /** What one player did in one game. */
 export interface SeatStats {
   name: string;
-  /** null when the game never finished (most of our saved games) */
+  /** null when the game never finished (most of our saved games); false in a draw */
   won: boolean | null;
   /** cards played from any zone, by name — feeds "most played card" */
   cards: Record<CardName, number>;
@@ -134,8 +134,8 @@ export interface GameSummary {
    * gameElements / gameSides, never raw. */
   els: Element[];
   seed: number;
-  /** true when we know who won — from the winner stamped on the saved game, or
-   * from a replay that reached one */
+  /** true when we know how it ended — a winner, or a draw (`winner` null, `isDraw`) — from
+   * the result stamped on the saved game, or from a replay that reached it */
   finished: boolean;
   winner: Seat | null;
   turns: number;
@@ -178,6 +178,8 @@ export interface GameRecord {
    * being able to say who won. A fact recorded at the time cannot rot.
    */
   winner?: Seat | null;
+  /** CR 104.1b: stamped beside `winner`, for the same reason, when the game ended in a draw. */
+  drawn?: boolean;
   /** CR D8.4: the scenario this game was dealt with, if any. */
   scenario?: string;
   /** BL-43: a live draft's custom rules and the deal they resolved to. The
@@ -190,6 +192,10 @@ export interface GameRecord {
    * unplayable, never as a standard game. */
   rules?: unknown;
 }
+
+/** CR 104.1b: a drawn game — over, and nobody won. Counted as neither a win nor a loss. */
+export const isDraw = (g: { finished: boolean; winner: Seat | null }): boolean =>
+  g.finished && g.winner === null;
 
 const emptySeat = (name: string): SeatStats => ({
   name, won: null, cards: {}, unitsPlayed: 0, spellsPlayed: 0, tokensCast: 0,
@@ -493,7 +499,9 @@ export function summarizeGame(rec: GameRecord): GameSummary {
   // a stamped result beats the replay — see GameRecord.winner
   const stamped = rec.winner === 0 || rec.winner === 1 ? rec.winner : null;
   const winner = stamped ?? state.winner;
-  const finished = winner !== null;
+  // CR 104.1b: a draw is the one game over with no winner
+  const drawn = winner === null && (rec.drawn === true || state.phase === 'gameover');
+  const finished = winner !== null || drawn;
   const q = new E(state);
   for (const s of [0, 1] as Seat[]) {
     const me = seats[s]!;

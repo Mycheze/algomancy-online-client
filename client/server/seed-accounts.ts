@@ -142,7 +142,7 @@ console.log(`seeding from ${gamesDir}\n`);
 const report = syncGamesDir(gamesDir, { aliases, force: force || fixed > 0 });
 
 for (const { code, game, isNew } of report.rows) {
-  const outcome = game.finished ? `${game.names[game.winner ?? 0]} won` : 'result unknown';
+  const outcome = !game.finished ? 'result unknown' : game.winner === null ? 'a draw' : `${game.names[game.winner]} won`;
   console.log(`  ${code}  ${game.mode.padEnd(11)} ${gameElements(game).join('+').padEnd(20)} ` +
     `turn ${String(game.turns).padStart(2)}  ${game.names.join(' vs ').padEnd(18)} ` +
     `${outcome}${game.diverged ? ' ⚠ replay diverged — partial stats' : ''}` +

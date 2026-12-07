@@ -62,7 +62,7 @@ export const EMPTY_DECK_LIST = 'Paste a deck list first.';
 // ── the shapes the server sends (server/collection.ts) ────────────────
 
 export interface DeckRecord {
-  games: number; wins: number; losses: number; unresolved: number; lastPlayed: string | null;
+  games: number; wins: number; losses: number; draws?: number; unresolved: number; lastPlayed: string | null;
 }
 
 export interface DeckView {

@@ -7,6 +7,17 @@ import { ICON_BASE } from './assets.ts';
 export const esc = (s: unknown): string =>
   String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
+/** One game's result for one player, as the server's match history sends it (CR 104.1b: a
+ * drawn game is its own result, never a loss). */
+export type GameResult = 'win' | 'loss' | 'drawn' | 'unknown';
+
+/** that result as the record tables print it */
+export const resultWord = (r: GameResult): string =>
+  r === 'win' ? 'Win' : r === 'loss' ? 'Loss' : r === 'drawn' ? 'Draw' : '?';
+
+/** a won–lost record, with the drawn games after it only when there are any */
+export const recordScore = (w: number, l: number, d = 0): string => d ? `${w}–${l}–${d}` : `${w}–${l}`;
+
 /** the tooltip on every favourite-element icon, escaped for an attribute */
 export const favouriteTitle = (el: string): string => `favourite element: ${esc(el)}`;
 

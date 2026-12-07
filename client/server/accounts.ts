@@ -23,7 +23,7 @@ import type { CardName, Element, GameMode, Seat } from '../engine/src/types.ts';
 import type { CollectionDeck } from './collection.ts';
 import type { DeckShare } from './deckshare.ts';
 import {
-  ELEMENTS, favoriteElement, gameElements, gameSides, seatElements, zeroElements, type SeatStats,
+  ELEMENTS, favoriteElement, gameElements, gameSides, isDraw, seatElements, zeroElements, type SeatStats,
 } from './stats.ts';
 import { evaluateAchievements, type AchievementState } from './achievements.ts';
 import {
@@ -60,6 +60,8 @@ export interface Profile {
   games: number;
   wins: number;
   losses: number;
+  /** CR 104.1b: drawn games — neither a win nor a loss, and they leave the streak alone */
+  draws: number;
   /**
    * Games whose result we do not know. Almost always a game played on an older
    * engine whose log no longer replays to its ending (GameSummary.skipped) —
@@ -149,7 +151,7 @@ export interface Profile {
   rating: Record<RatedMode, number>;
   ratedGames: Record<RatedMode, number>;
   /** head-to-head, keyed by the opponent's account id */
-  opponents: Record<string, { games: number; wins: number; losses: number }>;
+  opponents: Record<string, { games: number; wins: number; losses: number; draws: number }>;
   firstPlayed: string | null;
   lastPlayed: string | null;
 }
@@ -507,7 +509,7 @@ export interface RecordedGame {
 export interface RecordedMatchTag { id: string; game: number; bestOf?: 1 | 3 }
 
 export const emptyProfile = (): Profile => ({
-  games: 0, wins: 0, losses: 0, unresolved: 0,
+  games: 0, wins: 0, losses: 0, draws: 0, unresolved: 0,
   byMode: { shared: 0, draft: 0, constructed: 0 },
   byElement: zeroElements(), cardElements: zeroElements(), recycled: zeroElements(),
   cards: {}, unitsPlayed: 0, spellsPlayed: 0, tokensCast: 0, modsApplied: 0,
@@ -1164,6 +1166,9 @@ function foldSeat(profile: Profile, game: RecordedGame, seat: Seat): void {
   if (!game.finished) {
     profile.unresolved++;
     // a result we cannot read breaks no streak: it says nothing about winning
+  } else if (isDraw(game)) {
+    // nobody won: the streak neither grows nor breaks
+    profile.draws++;
   } else if (s.won) {
     profile.wins++;
     profile.streak = profile.streak >= 0 ? profile.streak + 1 : 1;
@@ -1237,9 +1242,10 @@ function foldSeat(profile: Profile, game: RecordedGame, seat: Seat): void {
   }
 
   if (oppId) {
-    const h = profile.opponents[oppId] ?? { games: 0, wins: 0, losses: 0 };
+    const h = profile.opponents[oppId] ?? { games: 0, wins: 0, losses: 0, draws: 0 };
     h.games++;
-    if (game.finished && s.won) h.wins++;
+    if (isDraw(game)) h.draws++;
+    else if (game.finished && s.won) h.wins++;
     else if (game.finished) h.losses++;
     profile.opponents[oppId] = h;
   }
@@ -1361,7 +1367,7 @@ export interface PublicView {
   profile: Profile;
   topCards: { card: CardName; n: number }[];
   earned: number;
-  opponents: { id: string; username: string; games: number; wins: number; losses: number }[];
+  opponents: { id: string; username: string; games: number; wins: number; losses: number; draws: number }[];
   /** BL-17: the trust mark, if any — public, it is a badge */
   badge: AccountBadge | null;
   /** league seasons finished, with the honour each earned — public, they are trophies */
@@ -1379,7 +1385,7 @@ export interface FriendView {
   id: string; username: string; online: boolean; games: number; wins: number;
   favoriteElement: Element | null; lastPlayed: string | null;
   /** my record against them: games, and the ones that were decided */
-  vs: { games: number; wins: number; losses: number };
+  vs: { games: number; wins: number; losses: number; draws: number };
 }
 
 /** Everything the owner of an account may see about themselves. */
@@ -1538,7 +1544,7 @@ function friendView(me: Account, id: string, online: (id: string) => boolean): F
     games: a.profile.games, wins: a.profile.wins,
     favoriteElement: favoriteOf(a),
     lastPlayed: a.profile.lastPlayed,
-    vs: { games: h?.games ?? 0, wins: h?.wins ?? 0, losses: h?.losses ?? 0 },
+    vs: { games: h?.games ?? 0, wins: h?.wins ?? 0, losses: h?.losses ?? 0, draws: h?.draws ?? 0 },
   };
 }
 
@@ -1556,7 +1562,7 @@ export interface MatchRow {
   /** the collection deck this seat brought, if any — what the decks page
    * filters on to show "your games with this deck" */
   deckId: string | null;
-  finished: boolean; diverged: boolean; result: 'win' | 'loss' | 'unknown';
+  finished: boolean; diverged: boolean; result: 'win' | 'loss' | 'drawn' | 'unknown';
   opponent: string; opponentId: string | null;
   life: [number, number];
   unitsPlayed: number; spellsPlayed: number; damageDealt: number;
@@ -1629,7 +1635,7 @@ export function recentGames(userId: string, limit = 25): MatchRow[] {
         // list either, or the two surfaces disagree about the same game
         deckId: g.mode === 'constructed' ? (g.deckIds?.[seat] ?? null) : null,
         finished: g.finished, diverged: !!g.diverged,
-        result: (!g.finished ? 'unknown' : me.won ? 'win' : 'loss') as MatchRow['result'],
+        result: (!g.finished ? 'unknown' : isDraw(g) ? 'drawn' : me.won ? 'win' : 'loss') as MatchRow['result'],
         opponent: g.names[seat === 0 ? 1 : 0],
         opponentId: g.users[seat === 0 ? 1 : 0],
         life: [me.lifeLeft, them.lifeLeft],
