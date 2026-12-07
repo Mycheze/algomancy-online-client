@@ -24,8 +24,9 @@ export default {
       + '2026-11-08, answering the steward\'s BL-64 handoff). What is left is for a session on the dev laptop.',
   ],
   asks: [
-    'a session with a browser (the dev laptop) to run the checks below; the steward cannot (no Chrome on the '
-      + 'home box, and it is not to get one, see decided). Clear this once someone is at the laptop.',
+    'Only a session at the dev laptop (with Chrome) can finish this, and none has been booked since 2026-11-08. '
+      + 'Keep it, held off the night queue until a laptop session takes it, or drop it? (put to the owner '
+      + '2026-12-07, steward)',
   ],
   deps: [],
   touches: [
