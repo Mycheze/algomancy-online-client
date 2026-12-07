@@ -154,7 +154,7 @@ test('960 §3 Draft: rules, clock, elements, Alternate modes, More settings, Cre
   const labelsOf = (m: string): (string | undefined)[] => [...m.matchAll(/<div class="ui-setting-row__label">([^<]+)<\/div>/g)].map(x => x[1]);
   assert.deepEqual(labelsOf(main), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes']);
   const more = region(homeHtml(view({ draft: { ...view().draft, more: true } })), 'main');
-  assert.deepEqual(labelsOf(more), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
+  assert.deepEqual(labelsOf(more), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes', 'Sets', 'Cards', 'Banned', 'Game values']);
   // report #356: the rules set, on Draft too — Casual first and on, each option's tooltip says what it means
   assert.match(main, /data-btn="home-format" type="button" data-value="casual" aria-pressed="true" title="Casual: both players take the resource step, the haste step and deployment at the same time[^"]*" data-format="casual">Casual</);
   assert.match(main, /data-btn="home-format" type="button" data-value="competitive" aria-pressed="false" title="Competitive: the printed turn order\. The initiative player takes [^"]*" data-format="competitive">Competitive</);

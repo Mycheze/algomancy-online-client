@@ -75,7 +75,7 @@ import {
   ScenarioError, type Verdict,
 } from './scenarios.ts';
 import { engineVersion } from './engine-version.ts';
-import { METHOD_LABELS, methodBlurbs, TRIO_METHODS, type TrioHistoryRow } from './trio.ts';
+import { METHOD_LABELS, methodBlurbs, setElements, TRIO_METHODS, type TrioHistoryRow } from './trio.ts';
 // BL-43: a creator's custom rules are checked with the resolver the home screen previews them with
 import { checkCustomRules, fixedElements, rulesSummary, sanitizeCustomRules, type CustomRules } from '../ui/customrules.ts';
 import { accountRoutes } from './api-accounts.ts';
@@ -1480,6 +1480,7 @@ function startPregame(pg: Pregame, by: WebSocket): void {
   const els = live || isPooled(s.format) ? resolveElements({
     method: s.method, choices: here.map(p => p.choice), hostEls: s.hostEls, count: elementsFor(pg, here.length),
     history: trioHistoryRows(gameHistory(), here.map(p => p.user), here.map(p => p.name)), rng: randomInt(2 ** 31),
+    cardSet: s.cardSet,
   }) : undefined;
   if (isPooled(s.format)) {
     // docs/27 §17: the draft (or the pools), then the build, all in this room; the game is dealt after
@@ -1512,7 +1513,7 @@ function dealPregame(pg: Pregame, els: import('../engine/src/types.ts').Element[
   const pooled = isPooled(s.format);
   const draft = s.format === 'live';
   const mode = pooled ? 'constructed' : s.mode;
-  if (here.length === 2 && !settleReservation(pg.code, els)) {
+  if (here.length === 2 && !settleReservation(pg.code, els, draft ? s.cardSet : undefined)) {
     throw new IllegalAction('this room has expired — make a new one');
   }
   const players = closePregame(pg);
@@ -1615,6 +1616,7 @@ function tableMessage(ws: WebSocket, msg: ReturnType<typeof parseClientMsg> & { 
         mode: mode!, competitive: m.rules === 'competitive', clock: sanitizeClock((m as { clock?: unknown }).clock),
         ...(isRoomFormat(fmt) ? { format: fmt } : {}),
         ...(peek?.els ? { els: peek.els } : {}),
+        ...((m as { cardSet?: unknown }).cardSet === 'base' ? { cardSet: 'base' as const } : {}),
         ...(peek?.customCount !== undefined ? { custom: true, customCount: peek.customCount } : {}),
       });
       try {
@@ -2328,6 +2330,8 @@ function waitingInfo(room: Room, seat: Seat): {
     method: string;
     /** BL-43: how many elements this lobby is choosing — 3 unless custom */
     count: number;
+    /** a base-game room: the elements it chooses among (absent: all seven) */
+    elements?: string[];
     methods: { id: string; label: string; blurb: string }[];
     /** method 'chosen': the elements the room was made with */
     chosen?: string[];
@@ -2339,7 +2343,8 @@ function waitingInfo(room: Room, seat: Seat): {
   if (!roomWaiting(room)) return undefined;
   const lobby = roomLobby(room);
   const count = roomElementCount(room);
-  const blurbs = methodBlurbs(count);
+  const blurbs = methodBlurbs(count, room.cardSet);
+  const pool = setElements(room.cardSet, count);
   // only a match room asks the match store: every other room's lobby stands alone
   const mi = room.match ? matchLobbyInfo(room, seat) : undefined;
   return {
@@ -2360,6 +2365,7 @@ function waitingInfo(room: Room, seat: Seat): {
       trio: {
         method: lobby.method,
         count,
+        ...(room.cardSet ? { elements: [...pool] } : {}),
         // "run it back" only exists coming out of a game — offering it on a
         // fresh room would be a button with nothing behind it
         // a league room's lobby is fixed to its season's method (random, or ranked choice), and a
@@ -2370,7 +2376,8 @@ function waitingInfo(room: Room, seat: Seat): {
             id,
             label: id === 'again' && lobby.previousTrio
               ? `Run it back — ${lobby.previousTrio.join(' + ')}`
-              : id === 'chosen' ? `${METHOD_LABELS.chosen} — ${room.els.join(' + ')}` : METHOD_LABELS[id],
+              : id === 'chosen' ? `${METHOD_LABELS.chosen} — ${room.els.join(' + ')}`
+              : id === 'rank' && pool.length !== 7 ? `Rank all ${pool.length === 5 ? 'five' : pool.length}` : METHOD_LABELS[id],
             blurb: blurbs[id],
           })),
         ...(lobby.method === 'chosen' ? { chosen: [...room.els] } : {}),

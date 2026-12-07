@@ -113,7 +113,7 @@ const rowLabels = (h: string): string[] => [...h.matchAll(/<span class="rmlabel"
 
 test('§3 the room page', () => {
   const host = roomHtml(view(wire()));
-  assert.deepEqual(rowLabels(host), ['Game', 'Format', 'Colors', 'Grids', 'Turn clock', 'Build time', 'Rules', 'Clock', 'Elements']);
+  assert.deepEqual(rowLabels(host), ['Game', 'Format', 'Colors', 'Grids', 'Turn clock', 'Build time', 'Rules', 'Clock', 'Sets', 'Elements']);
   assert.match(host, /data-key="format" data-value="grid"|data-value="grid"[^>]*data-key="format"/);
   for (const f of ['live', 'winston', 'winchester', 'housman']) assert.match(host, new RegExp(`data-value="${f}"`), f);
   assert.doesNotMatch(host, /data-value="sealed"/, 'Sealed is a Constructed format');
@@ -125,7 +125,7 @@ test('§3 the room page', () => {
   assert.doesNotMatch(host, /rmnote2/, 'and no note under the settings');
 
   const sealed = roomHtml(view(wire({}, { mode: 'constructed', format: 'sealed', sealedCards: 60 })));
-  assert.deepEqual(rowLabels(sealed), ['Game', 'Format', 'Colors', 'Pool size', 'Build time', 'Rules', 'Clock', 'Elements']);
+  assert.deepEqual(rowLabels(sealed), ['Game', 'Format', 'Colors', 'Pool size', 'Build time', 'Rules', 'Clock', 'Sets', 'Elements']);
   const prebuilt = roomHtml(view(wire({}, { mode: 'constructed', format: 'prebuilt' })));
   assert.deepEqual(rowLabels(prebuilt), ['Game', 'Format', 'Rules', 'Clock', 'Best of'], 'Prebuilt is the constructed room it was');
 

@@ -36,7 +36,7 @@ import type { HeldFrame, SegmentClose } from '../../server/view.ts';
 import { foldRatings, START_RATING } from '../../server/rating.ts';
 import { foldCardLadder } from '../../server/cardladder.ts';
 import { concessionWeight, EARLY_K_SCALE, WALKOVER_PENALTY } from '../../server/concession.ts';
-import { METHOD_LABELS, methodBlurbs, TRIO_METHODS } from '../../server/trio.ts';
+import { METHOD_LABELS, methodBlurbs, setElements, TRIO_METHODS } from '../../server/trio.ts';
 import { dealScenario, isScenarioId, passiveMove, SANDBOX_ID, YOU } from '../../server/scenarios.ts';
 import { CONSTRUCT, fallbackMove } from '../../ui/bot.ts';
 import { TUTORIAL_DEAL } from '../../ui/learn.ts';
@@ -626,7 +626,7 @@ function mainFn<T>(names: string[], deps: Record<string, unknown>): T {
 }
 type Waiting = { have: [boolean, boolean]; single?: true; drawn?: { mine: string; theirs: string } } | undefined;
 const waitingInfo = mainFn<(room: Room, seat: Seat) => Waiting>(['waitingInfo'], {
-  roomWaiting, roomLobby, roomElementCount, methodBlurbs, TRIO_METHODS, METHOD_LABELS, other,
+  roomWaiting, roomLobby, roomElementCount, methodBlurbs, setElements, TRIO_METHODS, METHOD_LABELS, other,
   customInfo: () => { throw new Error('no custom rules in these rooms'); },
 });
 const thirty = (n: CardName): CardName[] => Array(30).fill(n);

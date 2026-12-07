@@ -40,11 +40,12 @@ import { sanitizeMatchLink } from './match-store.ts';
 // folds. Only the type and the sanitizer: the thresholds live in concession.ts alone.
 import { sanitizeConcession, type Concession } from './concession.ts';
 import {
-  resolveTrio, sanitizeMethod, sanitizeSubmission, submissionReady,
+  resolveTrio, sanitizeMethod, sanitizeSubmission, setElements, submissionReady,
   type TrioHistoryRow, type TrioMethod, type TrioResult, type TrioSubmission,
 } from './trio.ts';
 // custom rules on a live draft: the deal the engine takes, and what the creator chose
 import { sanitizeDraftDeal, type DraftDeal } from '../engine/src/draftdeal.ts';
+import type { CardSet } from '../shared/protocol.ts';
 import { sanitizeCustomRules, STANDARD_RULES, type CustomRules } from '../ui/customrules.ts';
 // the standing pass. ui/passrelease.ts, not ui/battle.ts: its imports are engine types only,
 // which is all the server may compile from ui/ (engine/test/282).
@@ -373,6 +374,9 @@ export interface Room {
   mode: GameMode;
   /** draft mode: the chosen trio (sanitized); ignored in 'shared' */
   els: Element[];
+  /** a draft played on the base game alone: its lobby, and every rematch's, offers no Light or
+   * Dark. Absent: every set. */
+  cardSet?: 'base';
   /** constructed mode: each seat's deck list (null = not brought yet). The
    * game does not really start until both are in — see roomWaiting(). */
   decks: [CardName[] | null, CardName[] | null];
@@ -1062,9 +1066,10 @@ export function setLobbyMethod(room: Room, method: unknown): boolean {
 export function setLobbySubmission(room: Room, seat: 0 | 1, raw: unknown, lock: boolean): boolean {
   const lobby = roomLobby(room);
   if (!lobby) return false;
-  const sub = sanitizeSubmission(raw, lobby.method);
+  const pool = setElements(room.cardSet, roomElementCount(room));
+  const sub = sanitizeSubmission(raw, lobby.method, pool);
   lobby.submissions[seat] = sub;
-  lobby.locked[seat] = lock && submissionReady(sub, lobby.method);
+  lobby.locked[seat] = lock && submissionReady(sub, lobby.method, pool);
   persist(room);
   return true;
 }
@@ -1131,6 +1136,7 @@ export function resolveLobby(room: Room, history: TrioHistoryRow[]): TrioResult 
     chosen: room.els,
     rng: room.seed,
     count: roomElementCount(room),
+    ...(room.cardSet ? { cardSet: room.cardSet } : {}),
   });
   lobby.result = result;
   room.els = sanitizeTrio(result.els, roomElementCount(room));
@@ -1652,7 +1658,7 @@ export function createRoom(code: string, seed: number, names: [string, string] =
  * (resolved and checked), and the elements the creator picked (the ones the rules were checked
  * against). A join creates the room from THIS, never from its own message, so the second player
  * cannot re-specify the rules. */
-interface Reservation { at: number; custom?: RoomCustom; els?: Element[]; dealNow?: true }
+interface Reservation { at: number; custom?: RoomCustom; els?: Element[]; dealNow?: true; cardSet?: 'base' }
 const reserved = new Map<string, Reservation>();
 /** a reservation nobody used is a dead code — do not honour it forever */
 const RESERVE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -1697,10 +1703,11 @@ export function peekReservation(code: string): { els?: Element[]; customCount?: 
 
 /** spec 27: a ready-up room settled its elements; the room its two players are
  * replayed into deals with them at once, with no second lobby */
-export function settleReservation(code: string, els: Element[] | undefined): boolean {
+export function settleReservation(code: string, els: Element[] | undefined, cardSet?: CardSet): boolean {
   const r = reserved.get(code);
   if (!r) return false;
   if (els) r.els = [...els];
+  if (cardSet === 'base') r.cardSet = 'base';
   r.dealNow = true;
   return true;
 }
@@ -1791,6 +1798,7 @@ export function joinableRoom(code: string, mode: GameMode = 'shared', els?: Elem
   // picked elements still wait in the lobby, so the room's code and invites are shown and
   // nobody sees a pack before the opponent is in
   if (picked && !reservation.dealNow) { room.lobby = freshLobby('chosen'); persist(room); }
+  if (mode === 'draft' && reservation.cardSet) { room.cardSet = reservation.cardSet; persist(room); }
   return room;
 }
 
@@ -2869,6 +2877,7 @@ export function createRematch(old: Room, code: string): Room {
     room.events = events;
   } else if (old.mode === 'draft') {
     room.lobby = freshLobby('pick-one', old.els);
+    if (old.cardSet) room.cardSet = old.cardSet;
   }
   // carry the seat↔account binding over, so the rematch is already countable
   // even before either client has re-joined
@@ -3025,6 +3034,7 @@ function persist(room: Room, keepDate = false, live = true): void {
       ...(room.concession ? { concession: room.concession } : {}),
       // the draft lobby: a room can restart mid-trio-choice
       ...(room.lobby ? { lobby: room.lobby } : {}),
+      ...(room.cardSet ? { cardSet: room.cardSet } : {}),
       // CR D8.4: the scenario is part of the DEAL, so it sits beside `seed`, not the log
       ...(room.scenario ? { scenario: room.scenario } : {}),
       // the custom rules and the deal they resolved to: the deal is what a restore re-deals from
@@ -3166,6 +3176,7 @@ export function restoreRooms(now = Date.now()): void {
         users?: [string | null, string | null];
         winner?: number | null;
         lobby?: Lobby;
+        cardSet?: unknown;
         decks?: [CardName[] | null, CardName[] | null];
         deckIds?: [string | null, string | null];
         forks?: Fork[];
@@ -3300,12 +3311,13 @@ export function restoreRooms(now = Date.now()): void {
       ];
       // a draft lobby that never resolved: keep the method and both
       // submissions, and make sure the placeholder is rebuilt, not replayed
+      const lobbyPool = setElements(raw.cardSet === 'base' ? 'base' : undefined, roomElementCount({ ...(custom ? { custom } : {}) }));
       const lobby: Lobby | null = raw.lobby
         ? {
             method: sanitizeMethod(raw.lobby.method),
             submissions: [
-              sanitizeSubmission(raw.lobby.submissions?.[0], sanitizeMethod(raw.lobby.method)),
-              sanitizeSubmission(raw.lobby.submissions?.[1], sanitizeMethod(raw.lobby.method)),
+              sanitizeSubmission(raw.lobby.submissions?.[0], sanitizeMethod(raw.lobby.method), lobbyPool),
+              sanitizeSubmission(raw.lobby.submissions?.[1], sanitizeMethod(raw.lobby.method), lobbyPool),
             ],
             locked: [!!raw.lobby.locked?.[0], !!raw.lobby.locked?.[1]],
             result: raw.lobby.result ?? null,
@@ -3342,6 +3354,7 @@ export function restoreRooms(now = Date.now()): void {
           ? { singleDraw: raw.singleDraw as [CardName, CardName] } : {}),
         // carried across the restart, or the queue's games would stop being rated at every deploy
         ...(raw.rated === true ? { rated: true } : {}),
+        ...(raw.cardSet === 'base' ? { cardSet: 'base' as const } : {}),
         // …and a league room stays one, or its result would never reach the league
         ...(league ? { league } : {}),
         // docs/22: and a CC game stays one — its rules re-dealt it just above

@@ -17,6 +17,7 @@
  */
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
 import type { TableConfig, TableFormat, TurnDraftView } from '../../server/cube-types.ts';
+import { inCardSet, type CardSet } from '../../shared/protocol.ts';
 import { button, icon, segmented, statusMessage } from '../components/index.ts';
 import { ICON_BASE } from '../assets.ts';
 import { esc } from '../util.ts';
@@ -36,6 +37,8 @@ export interface RoomWire {
     method: 'pick' | 'rank' | 'host' | 'random' | 'new'; bestOf: 1 | 3; hostEls: string[];
     /** absent from a server before the formats: the live draft, or a deck brought */
     format?: RoomFormat; table?: TableConfig; sealedCards?: number; buildMin?: number; poolColors?: number;
+    /** the sets the elements come from (absent from an older server: all) */
+    cardSet?: CardSet;
   };
   /** absent: the lobby */
   stage?: RoomStage;
@@ -226,6 +229,7 @@ function settingsHtml(v: RoomView): string {
       draft ? 'Draft' : 'Constructed', ...(pooled ? formatChips(s) : []), cap(s.rules),
       ...(n <= 2 ? [s.clock ? `${Math.round(s.clock / 60_000)}m clock` : 'No clock'] : []),
       ...(els ? [METHODS.find(m => m.value === s.method)!.chip] : []),
+      ...(els && s.cardSet === 'base' ? ['Base game'] : []),
       ...(!draft && !pooled && n <= 2 ? [`Best of ${s.bestOf}`] : []),
       ...(r.custom ? ['Custom rules'] : []),
     ];
@@ -245,6 +249,8 @@ function settingsHtml(v: RoomView): string {
     ${FORMAT_NUMBERS[f].map(nr => row(nr.label, nr.key, nr.values.map(x => ({ value: String(x), label: nr.word(x), on: nr.get(s) === x })))).join('')}
     ${row('Rules', 'rules', [{ value: 'casual', label: 'Casual', on: s.rules === 'casual' }, { value: 'competitive', label: 'Competitive', on: s.rules === 'competitive' }])}
     ${n <= 2 ? row('Clock', 'clock', CLOCKS.map(c => ({ value: String(c.ms ?? 0), label: c.label, on: c.ms === s.clock }))) : ''}
+    ${els ? row('Sets', 'cardSet', [{ value: 'all', label: 'With Light & Dark', on: s.cardSet !== 'base' },
+    { value: 'base', label: 'Base game', on: s.cardSet === 'base', title: 'only the base game\'s five elements: no Light or Dark' }]) : ''}
     ${els ? row('Elements', 'method', METHODS.map(m => ({ value: m.value, label: m.label, on: m.value === s.method })), true) : ''}
     ${!draft && !pooled && n <= 2 ? row('Best of', 'bestOf', [1, 3].map(b => ({ value: String(b), label: String(b), on: s.bestOf === b }))) : ''}
     ${r.custom ? '<div class="rmrow"><span class="rmlabel">Cards</span><span class="rmvalue">Custom rules</span></div>' : ''}`;
@@ -268,7 +274,7 @@ function choiceHtml(v: RoomView): string {
       <p class="rmdrawn">${s.method === 'new' ? 'Ones this table has not played lately' : 'Drawn at random'}</p>`;
   }
   const top = v.room.mine.choice.top ?? [];
-  const shown = hostMode && !r.host ? ALL_ELEMENTS.filter(e => s.hostEls.includes(e)) : ALL_ELEMENTS;
+  const shown = hostMode && !r.host ? ALL_ELEMENTS.filter(e => s.hostEls.includes(e)) : ALL_ELEMENTS.filter(e => inCardSet(s.cardSet, e));
   const tiles = shown.map(el => {
     const rank = top.indexOf(el);
     const on = s.method === 'pick' ? v.room.mine.choice.pick === el : hostMode ? s.hostEls.includes(el) : rank >= 0;

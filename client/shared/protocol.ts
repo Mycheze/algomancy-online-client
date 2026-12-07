@@ -15,6 +15,12 @@ import type { Action, AmendEdit, CardName, EngineEvent, EntityId, GameState, Pha
 type Pair<T> = [T, T];
 type Open = { [k: string]: unknown };
 
+/** which sets a draft's elements come from: every card, or the base game alone. Every Light & Dark
+ * card has the light or dark faction, so the base game is the elements other than those two. */
+export type CardSet = 'all' | 'base';
+export const isCardSet = (v: unknown): v is CardSet => v === 'all' || v === 'base';
+export const inCardSet = (set: CardSet | undefined, el: string): boolean => set !== 'base' || (el !== 'light' && el !== 'dark');
+
 /** a formation the other seat is still building: columns by attacker column,
  * the counterattack list and, CR 606.4a, its LEFT side-blocks */
 export type Building = { cols: EntityId[][]; send: EntityId[]; left?: EntityId[][] };
@@ -33,6 +39,8 @@ export type ClientMsg =
     pick?: true;
     /** read only by the join that creates the room (`format`: docs/27 §17, where the decks come from) */
     mode?: string; format?: string; els?: string[]; rules?: 'competitive'; clock?: string; cc?: { bestOf: 1 | 3; casual?: true };
+    /** the sets a draft's elements come from (absent: all) */
+    cardSet?: CardSet;
     /** full control and the report dialog's hold, re-asserted on every join */
     on: boolean; hold?: true;
     deck?: CardName[]; deckId?: string; single?: CardName;

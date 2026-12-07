@@ -24,6 +24,8 @@ export interface TrioLobby {
   method: string;
   /** BL-43: how many elements are being chosen (absent from an older server: 3) */
   count?: number;
+  /** the elements chosen among: five for a base-game draft (absent: all seven) */
+  elements?: string[];
   methods: TrioMethodInfo[];
   /** method 'chosen': the elements the room was made with */
   chosen?: string[];
@@ -45,6 +47,10 @@ export interface CustomRulesInfo { summary: string[]; excluded: number }
  * with a stale copy (the string type fits the server's untyped submissions) */
 const ELEMENTS: readonly string[] = ALL_ELEMENTS;
 
+/** the elements this lobby chooses among, in the engine's order */
+export const lobbyElements = (lobby: Pick<TrioLobby, 'elements'>): readonly string[] =>
+  lobby.elements ? ELEMENTS.filter(e => lobby.elements!.includes(e)) : ELEMENTS;
+
 // ── local, un-submitted state ─────────────────────────────────────────
 //
 // Kept here rather than on the connection: it is what you are still fiddling
@@ -62,7 +68,7 @@ function syncLocals(lobby: TrioLobby): void {
   if (localFor === lobby.method) return;
   localFor = lobby.method;
   pick = typeof lobby.mine.element === 'string' ? lobby.mine.element : null;
-  ranking = Array.isArray(lobby.mine.ranking) ? lobby.mine.ranking.filter(e => ELEMENTS.includes(e)) : [];
+  ranking = Array.isArray(lobby.mine.ranking) ? lobby.mine.ranking.filter(e => lobbyElements(lobby).includes(e)) : [];
 }
 
 /** what we would send right now */
@@ -73,9 +79,10 @@ function submission(method: string): { element?: string; ranking?: string[] } {
 }
 
 /** is it complete enough to lock in? */
-function ready(method: string): boolean {
+function ready(lobby: TrioLobby): boolean {
+  const method = lobby.method;
   if (method === 'pick-one') return !!pick;
-  if (method === 'rank') return ranking.length === ELEMENTS.length;
+  if (method === 'rank') return ranking.length === lobbyElements(lobby).length;
   return true;
 }
 
@@ -85,7 +92,7 @@ function ready(method: string): boolean {
  * first (syncLocals): what pages/lobby.ts's view reads. */
 export function lobbyLocals(lobby: TrioLobby): { pick: string | null; ranking: readonly string[]; ready: boolean } {
   syncLocals(lobby);
-  return { pick, ranking: [...ranking], ready: ready(lobby.method) };
+  return { pick, ranking: [...ranking], ready: ready(lobby) };
 }
 
 // ── clicks ────────────────────────────────────────────────────────────
@@ -135,12 +142,12 @@ export function handleLobbyButton(btn: HTMLElement, a: LobbyActions): boolean {
     case 'lobby-rank-fill':
       // "I care about my top few and not the rest" is a real preference, and
       // making people rank all seven to express it is busywork
-      ranking = [...ranking, ...ELEMENTS.filter(e => !ranking.includes(e))];
+      ranking = [...ranking, ...lobbyElements(a.lobby).filter(e => !ranking.includes(e))];
       a.rerender();
       return true;
 
     case 'lobby-lock':
-      if (!ready(a.lobby.method)) return true;
+      if (!ready(a.lobby)) return true;
       a.send({ t: 'lobby', submission: submission(a.lobby.method), lock: true });
       return true;
 

@@ -31,6 +31,7 @@ import {
 } from './cube-turns.ts';
 import { dealSealed, sealedCube } from './cube-sealed.ts';
 import { rng as seeded } from './league.ts';
+import { inCardSet, isCardSet, type CardSet } from '../shared/protocol.ts';
 
 /** a deck's least (engine/src/apply.ts checkDeck) */
 const DECK_MIN = 30;
@@ -41,6 +42,8 @@ import {
 } from './elements.ts';
 
 export const PREGAME_MAX = 4;
+/** the base game's elements: a room on it chooses no more than this many */
+const BASE_COUNT = 5;
 /** absent players are remembered (a reload takes the seat back) up to this many in all */
 const REMEMBERED_MAX = 12;
 const OPEN = 1;   // WebSocket.OPEN
@@ -100,6 +103,8 @@ export interface RoomSettings {
   buildMin: number;
   /** a pool format: how many elements its cube is made of */
   poolColors: number;
+  /** the sets the elements are drawn from: every one, or the base game alone (no Light or Dark) */
+  cardSet: CardSet;
 }
 
 export interface Pregame {
@@ -145,10 +150,13 @@ export interface PregameOpen {
   els?: Element[];
   custom?: boolean;
   customCount?: number;
+  /** the sets chosen on the home page (absent: all) */
+  cardSet?: CardSet;
 }
 
 export function openPregame(code: string, o: PregameOpen): Pregame {
-  const fixed = o.els?.filter(isElement) ?? [];
+  const cardSet: CardSet = o.cardSet === 'base' && (o.customCount ?? 0) <= BASE_COUNT ? 'base' : 'all';
+  const fixed = o.els?.filter(e => isElement(e) && inCardSet(cardSet, e)) ?? [];
   const format: RoomFormat = o.format && isRoomFormat(o.format) && modeOf(o.format) === o.mode ? o.format : o.mode === 'draft' ? 'live' : 'prebuilt';
   const pooled = isPooled(format);
   const pg: Pregame = {
@@ -157,6 +165,7 @@ export function openPregame(code: string, o: PregameOpen): Pregame {
       mode: o.mode, rules: o.competitive ? 'competitive' : 'casual', clock: o.clock,
       method: fixed.length && !pooled ? 'host' : 'pick', bestOf: 1, hostEls: pooled ? [] : fixed,
       format, table: { ...TABLE_DEFAULTS }, sealedCards: SEALED_ROOM.def, buildMin: BUILD_MIN.def, poolColors: POOL_COLORS.def,
+      cardSet,
     },
     // custom rules are a live draft's
     custom: !!o.custom && !pooled, customCount: pooled ? null : o.customCount ?? null, players: [], host: null, removed: new Set(),
@@ -278,6 +287,12 @@ function asHost(ws: WebSocket): { pg: Pregame; p: PregamePlayer } {
   return at;
 }
 
+/** a choice with the elements outside the room's sets taken out */
+const inSet = (c: ElementChoice, set: CardSet): ElementChoice => ({
+  ...(c.pick && inCardSet(set, c.pick) ? { pick: c.pick } : {}),
+  ...(c.top ? { top: c.top.filter(e => inCardSet(set, e)) } : {}),
+});
+
 const unreadyAll = (pg: Pregame): void => { for (const p of pg.players) p.ready = false; };
 
 /** is this player's own part done: their element choice, or their deck */
@@ -328,6 +343,12 @@ export function setSetting(ws: WebSocket, key: unknown, value: unknown): Pregame
     s.poolColors = num(POOL_COLORS.min, POOL_COLORS.max);
     if (s.hostEls.length > s.poolColors) s.hostEls = s.hostEls.slice(0, s.poolColors);
   }
+  else if (key === 'cardSet' && isCardSet(value)) {
+    if (value === 'base' && (pg.customCount ?? 0) > BASE_COUNT) throw new IllegalAction('the base game has only five elements');
+    s.cardSet = value;
+    s.hostEls = s.hostEls.filter(e => inCardSet(value, e));
+    for (const p of pg.players) p.choice = inSet(p.choice, value);
+  }
   else if (key === 'rules' && (value === 'casual' || value === 'competitive')) s.rules = value;
   else if (key === 'clock') s.clock = typeof value === 'number' && value > 0 ? value : null;
   else if (key === 'bestOf' && (value === 1 || value === 3)) {
@@ -350,7 +371,7 @@ export function setSetting(ws: WebSocket, key: unknown, value: unknown): Pregame
 export function setHostElements(ws: WebSocket, els: unknown): Pregame {
   const { pg } = asHost(ws);
   if (pg.stage !== 'lobby') throw new IllegalAction('the room has started');
-  const list = Array.isArray(els) ? [...new Set(els.filter(isElement))].slice(0, 7) : [];
+  const list = Array.isArray(els) ? [...new Set(els.filter(isElement))].filter(e => inCardSet(pg.settings.cardSet, e)).slice(0, 7) : [];
   pg.settings.hostEls = list;
   unreadyAll(pg);
   return pg;
@@ -361,7 +382,7 @@ export function setChoice(ws: WebSocket, raw: unknown): Pregame {
   const { pg, p } = me(ws);
   if (pg.stage !== 'lobby') throw new IllegalAction('the room has started');
   if (p.ready && hostOf(pg) !== p) throw new IllegalAction('you are ready: unready to change your pick');
-  p.choice = cleanChoice(raw);
+  p.choice = inSet(cleanChoice(raw), pg.settings.cardSet);
   return pg;
 }
 

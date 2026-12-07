@@ -80,6 +80,7 @@ import { singleCardPickerHtml, singleCardPickerView } from './singlecard.ts';
 import { ccDeckSelectHtml, competitiveCardView, yourMatchesHtml, yourMatchesView, type CompetitiveCardView } from './match.ts';
 import { queueGlanceHtml, queueStripView } from './queue.ts';
 import { identityBarView, type IdentityBarView } from './signin.ts';
+import { inCardSet, type CardSet } from '../../shared/protocol.ts';
 
 const elIcon = (name: string): string => elIconOf(name, name);
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -211,6 +212,9 @@ let homeEls: string[] = savedEls();
 let homeFixedTrio = false;
 const saveEls = (): void => localStorage.setItem(ELS_KEY, JSON.stringify(homeEls));
 
+/** the Draft tab's Sets: every card, or the base game alone. Module state, not remembered */
+let homeCardSet: CardSet = 'all';
+
 /** the Draft tab's More settings is open (Cards, Banned, Game values). Module
  * state, not remembered: every visit starts with it shut. */
 let homeMore = false;
@@ -326,6 +330,8 @@ export interface HomeView {
     format?: DraftFormat;
     /** the Format row shows every format (absent: Live Draft alone, and More formats) */
     formatsOpen?: boolean;
+    /** Sets: the base game alone, or with Light & Dark (absent: with) */
+    cardSet?: CardSet;
   };
   /** the clock picker for the tab that is showing — Competitive's is the
    * match clock (`mode: 'competitive'`, its own setting) */
@@ -413,6 +419,7 @@ export function homeView(st: HomeState): HomeView {
       k, els: st.els, fixedOpen: st.fixedOpen, setCount: crp.setCount(),
       fixedError: fixedVerdict.error, customError: customVerdict.error, custom: !!customVerdict.rules,
       rules: rulesView, more: homeMore, cube: homeCube, format: homeDraftFormat, formatsOpen: homeFormatsOpen,
+      cardSet: homeCardSet,
     },
     consFormat: homeConsFormat, consFormatsOpen: homeConsFormatsOpen,
     clock: clockPickView(mode === 'constructed' && homeIsMatch({ format: homeFormat(), competitive: ccView }) ? 'competitive' : mode),
@@ -479,7 +486,7 @@ function accountHtml(a: IdentityBarView): string {
 
 /** the element chips and the die, for "Pick now" */
 function elementPickHtml(d: HomeView['draft']): string {
-  return `<div class="elrow homeels">${ALL_ELEMENTS.map(el =>
+  return `<div class="elrow homeels">${ALL_ELEMENTS.filter(el => inCardSet(d.cardSet, el)).map(el =>
     `<button class="elchip ${el}${d.els.includes(el) ? ' on' : ''}" aria-pressed="${d.els.includes(el)}" data-btn="eltoggle" data-el="${el}">${elIcon(el)}${el}</button>`).join('')}
     ${button({ label: '🎲', variant: 'icon', title: `pick at random — any of the ${d.setCount}`, dataBtn: 'elrandom' })}
   </div>`;
@@ -518,19 +525,29 @@ export function moreChanged(r: CustomRulesView): number {
   return (r.rules.simpleOnly ? 1 : 0) + (r.rules.query ? 1 : 0) + (r.rules.bans.length ? 1 : 0) + r.values.length;
 }
 
-/** More settings: the disclosure, and under it, when open, Cards, Banned and Game values */
+/** More settings: the disclosure, and under it, when open, Sets, Cards, Banned and Game values.
+ * The base game alone counts as a change, so it is never hidden either. */
 function moreHtml(d: HomeView['draft']): string {
-  const r = d.rules, open = !!d.more, n = moreChanged(r);
+  const r = d.rules, open = !!d.more, base = d.cardSet === 'base', n = moreChanged(r) + (base ? 1 : 0);
+  const said = [...(base ? ['Base game only'] : []), ...r.summary];
   const toggle = button({
     labelHtml: `<span>More settings</span>${icon(open ? 'chevron-down' : 'chevron-right')}${n > 0
       ? chip({ label: `${n} changed`, tone: 'accent', shape: 'pill', className: 'homemorecount' }) : ''}`,
     variant: 'link', className: 'homemore', dataBtn: 'home-more',
     attrs: { 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'home-more-rows' },
-    title: n > 0 && r.summary.length ? r.summary.join(' · ') : undefined,
+    title: n > 0 && said.length ? said.join(' · ') : undefined,
   });
   // one group, a little tighter than the rows around it: what opens reads as the toggle's
   if (!open) return `<div class="homemoregroup"><div class="homemorerow">${toggle}</div></div>`;
   return `<div class="homemoregroup"><div class="homemorerow">${toggle}</div><div class="homemorerows" id="home-more-rows">`
+    + row('Sets', segmented({
+      ariaLabel: 'Sets', size: 'sm',
+      options: [
+        { label: 'With Light & Dark', value: 'all', on: !base, dataBtn: 'home-sets', attrs: { 'data-v': 'all' } },
+        { label: 'Base game', value: 'base', on: base, dataBtn: 'home-sets', attrs: { 'data-v': 'base' },
+          title: 'only the base game\'s five elements: no Light or Dark' },
+      ],
+    }))
     + row('Cards', cardsHtml(r))
     + row('Banned', bansHtml(r))
     // the numbers alone live in a sheet (owner: the modal is "only reserved
@@ -578,6 +595,7 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
   const d = v.draft, k = d.k, r = d.rules;
   const picked = d.els.length === k;
   const rules = v.format === 'competitive' ? { 'data-rules': 'competitive' } : {};
+  const sets = d.cardSet === 'base' ? { 'data-sets': 'base' } : {};
   // Cube draft: the rest is greyed out and inert, not hidden — a disabled
   // fieldset disables every control inside it (buttons, the ban box, the chips).
   // Two of them, because Alternate modes sits between Elements and More settings
@@ -600,15 +618,15 @@ function draftRowsHtml(v: HomeView): { rows: string; go: string } {
   }
   if (fmt !== 'live') {
     // a turn draft's room: its cube's colors are chosen in the room; the custom rules are a live draft's
-    return { rows, go: create('Create room', { dataBtn: 'newgame', attrs: { 'data-mode': 'draft', 'data-format': fmt, ...rules } }) };
+    return { rows, go: create('Create room', { dataBtn: 'newgame', attrs: { 'data-mode': 'draft', 'data-format': fmt, ...rules, ...sets } }) };
   }
   const custom = d.custom ? 'Create custom room' : 'Create room';
   const go = d.fixedOpen
     ? create(picked ? `${custom} · ${d.els.map(cap).join(' + ')}` : `Pick ${k} elements (${d.els.length}/${k})`, {
-      dataBtn: 'newgame', attrs: { 'data-mode': 'draft', 'data-els': '1', ...rules },
+      dataBtn: 'newgame', attrs: { 'data-mode': 'draft', 'data-els': '1', ...rules, ...sets },
       disabled: !picked || !!d.fixedError, title: picked && d.fixedError ? d.fixedError : undefined,
     })
-    : create(custom, { dataBtn: 'newgame', attrs: { 'data-mode': 'draft', ...rules }, disabled: !!d.customError, title: d.customError });
+    : create(custom, { dataBtn: 'newgame', attrs: { 'data-mode': 'draft', ...rules, ...sets }, disabled: !!d.customError, title: d.customError });
   return { rows, go };
 }
 
@@ -1073,13 +1091,21 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
     renderHome();
     return true;
   }
+  if (b === 'home-sets') {
+    homeCardSet = btn.dataset['v'] === 'base' ? 'base' : 'all';
+    const kept = homeEls.filter(el => inCardSet(homeCardSet, el));
+    if (kept.length !== homeEls.length) { homeEls = kept; saveEls(); }
+    renderHome();
+    return true;
+  }
   if (b === 'elrandom') {
     homeFixedTrio = true;
-    // every element the ENGINE knows about, so the die reaches all C(n,3)
+    // every element the ENGINE knows about in the chosen sets, so the die reaches all C(n,3)
     // trios — 35 of them with Light & Dark in
+    const pool = ALL_ELEMENTS.filter(el => inCardSet(homeCardSet, el));
     homeEls = [];
-    while (homeEls.length < crp.elementCount()) {
-      const pick = ALL_ELEMENTS[Math.floor(Math.random() * ALL_ELEMENTS.length)]!;
+    while (homeEls.length < Math.min(crp.elementCount(), pool.length)) {
+      const pick = pool[Math.floor(Math.random() * pool.length)]!;
       if (!homeEls.includes(pick)) homeEls.push(pick);
     }
     saveEls();
@@ -1141,7 +1167,8 @@ export function handleHomeButton(b: string | undefined, btn: HTMLElement, host: 
       // report #356: a Competitive draft says so on the creating link
       const rules = (mode === 'draft' || pooled) && btn.dataset['rules'] === 'competitive' ? '&rules=competitive' : '';
       const fmtArg = pooled ? `&format=${format}` : '';
-      location.search = `?ws=1&room=${encodeURIComponent(j.code)}&seat=0&mode=${mode}${fmtArg}${single ? '&single=1' : ''}${els}${clock}${rules}`;
+      const sets = mode === 'draft' && btn.dataset['sets'] === 'base' ? '&sets=base' : '';
+      location.search = `?ws=1&room=${encodeURIComponent(j.code)}&seat=0&mode=${mode}${fmtArg}${single ? '&single=1' : ''}${els}${clock}${rules}${sets}`;
     }).catch(() => { host.setError('could not reach the server'); renderHome(); });
     return true;
   }

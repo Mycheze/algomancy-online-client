@@ -20,6 +20,7 @@
 import type { Element } from '../engine/src/types.ts';
 import { ALL_ELEMENTS } from '../engine/src/apply.ts';
 import { rngShuffle } from '../engine/src/rng.ts';
+import { inCardSet, type CardSet } from '../shared/protocol.ts';
 
 /** 'random' is the LEAGUE's method (docs/20-league.md §5): a league room's
  * lobby is fixed to it, and it is never offered anywhere else — it is not in
@@ -58,6 +59,13 @@ export interface TrioResult {
 
 const isElement = (v: unknown): v is Element => ALL_ELEMENTS.includes(v as Element);
 
+/** the elements a game of `count` draws from under `set`: every one, or the base game's — and
+ * every one when the base game has too few for the count */
+export function setElements(set: CardSet | undefined, count = 3): Element[] {
+  const els = ALL_ELEMENTS.filter(e => inCardSet(set, e));
+  return els.length >= count ? els : [...ALL_ELEMENTS];
+}
+
 /** Canonical order (ALL_ELEMENTS order), so a trio always reads the same way
  * however it was assembled. */
 export const inOrder = (els: Element[]): Element[] =>
@@ -73,28 +81,29 @@ const countWord = (count: number): string => COUNT_WORDS[count] ?? String(count)
 
 /** Clean a submission: unknown elements dropped, ranking completed with
  * whatever is missing so a half-filled form still resolves. */
-export function sanitizeSubmission(raw: unknown, method: TrioMethod): TrioSubmission {
+export function sanitizeSubmission(raw: unknown, method: TrioMethod, pool: readonly Element[] = ALL_ELEMENTS): TrioSubmission {
   const sub = (raw ?? {}) as TrioSubmission;
+  const ok = (v: unknown): v is Element => isElement(v) && pool.includes(v);
   if (method === 'pick-one') {
-    return isElement(sub.element) ? { element: sub.element } : {};
+    return ok(sub.element) ? { element: sub.element } : {};
   }
   if (method === 'rank') {
     const seen = new Set<Element>();
     const ranking: Element[] = [];
     for (const e of Array.isArray(sub.ranking) ? sub.ranking : []) {
-      if (isElement(e) && !seen.has(e)) { seen.add(e); ranking.push(e); }
+      if (ok(e) && !seen.has(e)) { seen.add(e); ranking.push(e); }
     }
     // a partial ranking is fine: the rest keep ALL_ELEMENTS order behind it
-    for (const e of ALL_ELEMENTS) if (!seen.has(e)) ranking.push(e);
+    for (const e of pool) if (!seen.has(e)) ranking.push(e);
     return { ranking };
   }
   return {};
 }
 
 /** Is this submission complete enough to lock in? */
-export function submissionReady(sub: TrioSubmission, method: TrioMethod): boolean {
-  if (method === 'pick-one') return isElement(sub.element);
-  if (method === 'rank') return (sub.ranking?.length ?? 0) === ALL_ELEMENTS.length;
+export function submissionReady(sub: TrioSubmission, method: TrioMethod, pool: readonly Element[] = ALL_ELEMENTS): boolean {
+  if (method === 'pick-one') return isElement(sub.element) && pool.includes(sub.element);
+  if (method === 'rank') return (sub.ranking?.length ?? 0) === pool.length;
   return true;   // 'fresh', 'again', 'random' and 'chosen' ask nothing of you but your presence
 }
 
@@ -115,13 +124,13 @@ const list = (els: Element[]): string => els.join(' + ');
  * declaration into a counter-pick, and the point is that you each get to
  * bring something you want to play.
  */
-function pickOne(subs: [TrioSubmission, TrioSubmission], names: [string, string], rng: number, count: number): [TrioResult, number] {
+function pickOne(subs: [TrioSubmission, TrioSubmission], names: [string, string], rng: number, count: number, pool: readonly Element[]): [TrioResult, number] {
   const a = subs[0].element, b = subs[1].element;
   const chosen = inOrder([...new Set([a, b].filter(isElement))] as Element[]);
   const detail: string[] = [];
   if (a) detail.push(`${names[0]} chose ${a}.`);
   if (b) detail.push(`${names[1]} chose ${b}${a && a === b ? ' — the same one!' : ''}.`);
-  const rest = ALL_ELEMENTS.filter(e => !chosen.includes(e));
+  const rest = pool.filter(e => !chosen.includes(e));
   const [drawn, next] = draw(rest, Math.max(0, count - chosen.length), rng);
   detail.push(drawn.length === 0
     ? `Nothing was left to draw: your picks are the ${setWord(count)}.`
@@ -133,12 +142,13 @@ function pickOne(subs: [TrioSubmission, TrioSubmission], names: [string, string]
 
 // ── method 2: something you have not played ───────────────────────────
 
-/** every set of `count` elements, in canonical order — C(7,3) = 35 trios */
-export function allSets(count: number): Element[][] {
+/** every set of `count` elements of `pool`, in canonical order — C(7,3) = 35 trios */
+export function allSets(count: number, pool: readonly Element[] = ALL_ELEMENTS): Element[][] {
   const out: Element[][] = [];
+  const els = inOrder([...pool]);
   const walk = (from: number, picked: Element[]): void => {
     if (picked.length === count) { out.push(picked); return; }
-    for (let i = from; i < ALL_ELEMENTS.length; i++) walk(i + 1, [...picked, ALL_ELEMENTS[i]!]);
+    for (let i = from; i < els.length; i++) walk(i + 1, [...picked, els[i]!]);
   };
   walk(0, []);
   return out;
@@ -157,7 +167,7 @@ const trioKey = (els: Element[]): string => inOrder(els).join('+');
  * and eight games played the "never played" set is enormous and picking the
  * first one alphabetically would mean fire+water+earth every time.
  */
-function freshest(history: TrioHistoryRow[], rng: number, count: number): [TrioResult, number] {
+function freshest(history: TrioHistoryRow[], rng: number, count: number, from: readonly Element[]): [TrioResult, number] {
   const lastPlayed = new Map<string, string>();
   for (const row of history) {
     const els = row.els.filter(isElement);
@@ -166,7 +176,7 @@ function freshest(history: TrioHistoryRow[], rng: number, count: number): [TrioR
     const prev = lastPlayed.get(key);
     if (!prev || row.playedAt > prev) lastPlayed.set(key, row.playedAt);
   }
-  const trios = allSets(count);
+  const trios = allSets(count, from);
   const unplayed = trios.filter(t => !lastPlayed.has(trioKey(t)));
   const detail: string[] = [];
   let pool: Element[][];
@@ -202,7 +212,7 @@ function freshest(history: TrioHistoryRow[], rng: number, count: number): [TrioR
  * of you loved and the other put last — which is the outcome two people
  * actually want out of a shared draft.
  */
-function ranked(subs: [TrioSubmission, TrioSubmission], names: [string, string], rng: number, count: number): [TrioResult, number] {
+function ranked(subs: [TrioSubmission, TrioSubmission], names: [string, string], rng: number, count: number, pool: readonly Element[]): [TrioResult, number] {
   const rankOf = (ranking: Element[] | undefined) => (el: Element): number => {
     const i = ranking?.indexOf(el) ?? -1;
     return i < 0 ? ALL_ELEMENTS.length : i + 1;
@@ -210,11 +220,11 @@ function ranked(subs: [TrioSubmission, TrioSubmission], names: [string, string],
   const rankA = rankOf(subs[0].ranking), rankB = rankOf(subs[1].ranking);
   const combined = (el: Element): number => rankA(el) + rankB(el);
   // a seeded shuffle first, so the stable sort leaves tied elements in a random order
-  const [shuffled, next] = rngShuffle(ALL_ELEMENTS, rng);
+  const [shuffled, next] = rngShuffle(pool, rng);
   const order = shuffled.sort((x, y) => combined(x) - combined(y));
   const picked = order.slice(0, count);
 
-  const table = [...ALL_ELEMENTS]
+  const table = [...pool]
     .sort((x, y) => combined(x) - combined(y))
     .map(el => `${el} ${combined(el)}`)
     .join(' · ');
@@ -249,11 +259,14 @@ export interface ResolveInput {
   rng: number;
   /** BL-43: how many elements the game is played with (default 3) */
   count?: number;
+  /** the sets the elements come from (default all) */
+  cardSet?: CardSet;
 }
 
 export function resolveTrio(input: ResolveInput): TrioResult {
   const { method, submissions, names, history, previousTrio, rng } = input;
   const count = input.count ?? 3;
+  const pool = setElements(input.cardSet, count);
   // 'again' is offered only on a rematch; without a previous trio to run back
   // it is meaningless, so fall through to the ordinary blind pick
   if (method === 'again' && previousTrio?.length === count) {
@@ -271,16 +284,16 @@ export function resolveTrio(input: ResolveInput): TrioResult {
     };
   }
   if (method === 'random') {
-    const [els] = draw(ALL_ELEMENTS, count, rng);
+    const [els] = draw(pool, count, rng);
     return {
       els: inOrder(els),
       how: `a ${setWord(count)} drawn at random`,
       detail: [`A league match: ${list(inOrder(els))} were drawn at random.`],
     };
   }
-  const [result] = method === 'rank' ? ranked(submissions, names, rng, count)
-    : method === 'fresh' ? freshest(history, rng, count)
-    : pickOne(submissions, names, rng, count);
+  const [result] = method === 'rank' ? ranked(submissions, names, rng, count, pool)
+    : method === 'fresh' ? freshest(history, rng, count, pool)
+    : pickOne(submissions, names, rng, count, pool);
   return result;
 }
 
@@ -295,7 +308,8 @@ export const METHOD_LABELS: Record<TrioMethod, string> = {
 };
 
 /** The lobby's explanation of each method, for a game of `count` elements. */
-export function methodBlurbs(count = 3): Record<TrioMethod, string> {
+export function methodBlurbs(count = 3, set?: CardSet): Record<TrioMethod, string> {
+  const all = countWord(setElements(set, count).length);
   const word = setWord(count);
   return {
     again: `Play the same ${countWord(count)} elements you just played.`,
@@ -305,7 +319,7 @@ export function methodBlurbs(count = 3): Record<TrioMethod, string> {
         ? 'You each name one element without seeing the other. If you name the same one, the second is drawn at random.'
         : 'You each name one element without seeing the other. The rest are drawn at random.',
     fresh: `The server picks a ${word} the two of you have never played — or have not played in the longest.`,
-    rank: `You each put all seven in order. The ${word} is the ${countWord(count)} you ranked highest together; a tie is broken at random.`,
+    rank: `You each put all ${all} in order. The ${word} is the ${countWord(count)} you ranked highest together; a tie is broken at random.`,
     random: `A league match: the ${word} is drawn at random once you are both ready.`,
     chosen: `The ${word} was picked when the room was made. It is dealt once you are both ready.`,
   };

@@ -13,7 +13,7 @@
  */
 import { ALL_ELEMENTS } from '../../engine/src/apply.ts';
 import { button, statusMessage } from '../components/index.ts';
-import { lobbyLocals, type CustomRulesInfo, type TrioLobby, type TrioReveal } from '../lobby.ts';
+import { lobbyElements, lobbyLocals, type CustomRulesInfo, type TrioLobby, type TrioReveal } from '../lobby.ts';
 import { clickOrTap, elIcon as icon, esc, shareBar } from '../util.ts';
 import { frameChromeView, frameHtml, type FrameChrome } from './frame.ts';
 
@@ -109,15 +109,15 @@ function methodPickerHtml(lobby: TrioLobby, iAmLocked: boolean): string {
   </div>`;
 }
 
-function pickOneHtml(pick: string | null, iAmLocked: boolean): string {
-  return `<div class="elrow lobbyels">${ELEMENTS.map(el =>
+function pickOneHtml(els: readonly string[], pick: string | null, iAmLocked: boolean): string {
+  return `<div class="elrow lobbyels">${els.map(el =>
     `<button class="elchip ${el} ${pick === el ? 'on' : ''}" aria-pressed="${pick === el}" data-btn="lobby-pick" data-el="${el}"
       ${iAmLocked ? 'disabled' : ''}>${icon(el)}${el}</button>`).join('')}</div>
   <p class="hint">${pick ? `You named <b>${esc(pick)}</b>. ` : 'Name one. '}Hidden until you are both locked in.</p>`;
 }
 
-function rankHtml(ranking: readonly string[], iAmLocked: boolean): string {
-  const rest = ELEMENTS.filter(e => !ranking.includes(e));
+function rankHtml(els: readonly string[], ranking: readonly string[], iAmLocked: boolean): string {
+  const rest = els.filter(e => !ranking.includes(e));
   return `<div class="ranklist">
     ${ranking.map((el, i) => `<button class="elchip ${el} on ranked" aria-pressed="true" data-btn="lobby-unrank" data-el="${el}"
       ${iAmLocked ? 'disabled' : ''} title="click to take it back out">
@@ -131,7 +131,7 @@ function rankHtml(ranking: readonly string[], iAmLocked: boolean): string {
     ${button({ label: 'Start over', dataBtn: 'lobby-rank-clear', disabled: iAmLocked || !ranking.length })}
     ${button({ label: 'Fill the rest in any order', dataBtn: 'lobby-rank-fill', disabled: iAmLocked || !rest.length })}
   </div>
-  <p class="hint">${ranking.length}/${ELEMENTS.length} ranked. Shared top picks are more likely, never certain.</p>`;
+  <p class="hint">${ranking.length}/${els.length} ranked. Shared top picks are more likely, never certain.</p>`;
 }
 
 /** the heading over the right-hand panel — what this method wants FROM you */
@@ -175,8 +175,9 @@ export function lobbyHtml(v: LobbyView): string {
   const count = lobby.count ?? 3;
   const word = count === 3 ? 'trio' : count === 2 ? 'pair' : 'set of elements';
 
-  const body = lobby.method === 'pick-one' ? pickOneHtml(v.pick, iAmLocked)
-    : lobby.method === 'rank' ? rankHtml(v.ranking, iAmLocked)
+  const els = lobbyElements(lobby);
+  const body = lobby.method === 'pick-one' ? pickOneHtml(els, v.pick, iAmLocked)
+    : lobby.method === 'rank' ? rankHtml(els, v.ranking, iAmLocked)
     : lobby.method === 'again'
       ? '<p class="hint">Say you are ready and you will play it again.</p>'
       // the room was made with its elements (server/trio.ts 'chosen'): nothing to choose
@@ -189,7 +190,8 @@ export function lobbyHtml(v: LobbyView): string {
 
   return roomFrameHtml({
     page: 'lobbypage',
-    kind: v.custom ? 'Custom live draft' : lobby.method === 'random' ? 'League match' : 'Live draft',
+    kind: (v.custom ? 'Custom live draft' : lobby.method === 'random' ? 'League match' : 'Live draft')
+      + (els.includes('light') ? '' : ' · base game'),
     room, chrome: v.chrome,
     cardHtml: roomSection(theyAreHere || lobby.method === 'random' ? ''
       : shareBar('Send your opponent the room code', room, link))

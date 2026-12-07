@@ -73,7 +73,7 @@ test('1370 §2 More settings: shut hides its rows, open draws them in place', ()
   assert.match(shut, /<div id="cr-pool" class="crpool"><!--SLOT:pool--><\/div>/, 'the pool verdict is never behind it');
   const open = homeHtml(view({}, { more: true }));
   assert.match(moreBtn(open), /aria-expanded="true" aria-controls="home-more-rows"/);
-  assert.deepEqual(labels(open), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes', 'Cards', 'Banned', 'Game values']);
+  assert.deepEqual(labels(open), ['Format', 'Rules', 'Clock', 'Elements', 'Alternate modes', 'Sets', 'Cards', 'Banned', 'Game values']);
   assert.match(open, /<div class="homemorerows" id="home-more-rows">/);
   for (const re of [/data-btn="cr-simple"/, /data-btn="cr-advanced"/, /<input id="cr-ban" /, /data-btn="home-sheet"[^>]*data-sheet="rules"[^>]*>Change…</])
     assert.match(open, re);

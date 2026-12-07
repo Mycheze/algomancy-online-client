@@ -8,7 +8,8 @@
 import type { Element } from '../engine/src/types.ts';
 import { ALL_ELEMENTS } from '../engine/src/apply.ts';
 import { rngShuffle } from '../engine/src/rng.ts';
-import { inOrder, type TrioHistoryRow } from './trio.ts';
+import { inOrder, setElements, type TrioHistoryRow } from './trio.ts';
+import type { CardSet } from '../shared/protocol.ts';
 
 export type ElementMethod = 'pick' | 'rank' | 'host' | 'random' | 'new';
 export const ELEMENT_METHODS: readonly ElementMethod[] = ['pick', 'rank', 'host', 'random', 'new'];
@@ -48,6 +49,8 @@ export interface ResolveElements {
   history: readonly TrioHistoryRow[];
   count: number;
   rng: number;
+  /** the sets the elements come from (absent: all) */
+  cardSet?: CardSet;
 }
 
 /** draw `n` of `pool` at random */
@@ -57,31 +60,33 @@ function draw(pool: readonly Element[], n: number, rng: number): [Element[], num
 }
 
 /** the `count` best of a score (higher wins), ties broken at random */
-function best(score: (e: Element) => number, count: number, rng: number): Element[] {
-  const [shuffled] = rngShuffle(ALL_ELEMENTS, rng);
+function best(pool: readonly Element[], score: (e: Element) => number, count: number, rng: number): Element[] {
+  const [shuffled] = rngShuffle(pool, rng);
   return shuffled.sort((a, b) => score(b) - score(a)).slice(0, count);
 }
 
 export function resolveElements(input: ResolveElements): Element[] {
   const { method, choices, count, rng } = input;
-  if (method === 'host' && input.hostEls.length === count && input.hostEls.every(isElement)) return inOrder(input.hostEls);
+  const pool = setElements(input.cardSet, count);
+  const ok = (v: unknown): v is Element => isElement(v) && pool.includes(v);
+  if (method === 'host' && input.hostEls.length === count && input.hostEls.every(ok)) return inOrder(input.hostEls);
   if (method === 'pick') {
-    const picked = [...new Set(choices.map(c => c.pick).filter(isElement))].slice(0, count);
-    const [drawn] = draw(ALL_ELEMENTS.filter(e => !picked.includes(e)), count - picked.length, rng);
+    const picked = [...new Set(choices.map(c => c.pick).filter(ok))].slice(0, count);
+    const [drawn] = draw(pool.filter(e => !picked.includes(e)), count - picked.length, rng);
     return inOrder([...picked, ...drawn]);
   }
   if (method === 'rank') {
     // a Borda count over the top three: first 3, second 2, third 1, the other four 0
     const points = new Map<Element, number>();
     for (const c of choices) (c.top ?? []).forEach((e, i) => points.set(e, (points.get(e) ?? 0) + TOP_N - i));
-    return inOrder(best(e => points.get(e) ?? 0, count, rng));
+    return inOrder(best(pool, e => points.get(e) ?? 0, count, rng));
   }
   if (method === 'new') {
     // the elements this table has played least lately
     const recent = [...input.history].sort((a, b) => b.playedAt.localeCompare(a.playedAt)).slice(0, NEW_WINDOW);
     const plays = new Map<Element, number>();
     for (const row of recent) for (const e of row.els) if (isElement(e)) plays.set(e, (plays.get(e) ?? 0) + 1);
-    return inOrder(best(e => -(plays.get(e) ?? 0), count, rng));
+    return inOrder(best(pool, e => -(plays.get(e) ?? 0), count, rng));
   }
-  return inOrder(draw(ALL_ELEMENTS, count, rng)[0]);
+  return inOrder(draw(pool, count, rng)[0]);
 }

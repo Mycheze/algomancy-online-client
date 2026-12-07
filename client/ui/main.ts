@@ -312,6 +312,8 @@ class NetBackend implements Backend {
   private linkRules: string | null = new URLSearchParams(location.search).get('rules');
   /** docs/27 §17: the creating link's format (a pool format: the decks are made in the room) */
   private format: string | null = new URLSearchParams(location.search).get('format');
+  /** the creating link's sets: `base` is a draft on the base game alone */
+  private baseGame = new URLSearchParams(location.search).get('sets') === 'base';
   /** CR D4.6: the server says this seat can undo now (a CC step, before Done) */
   ccUndo = false;
   /** the match this room is a game of, as the last push described it */
@@ -503,6 +505,7 @@ class NetBackend implements Backend {
       mode: this.mode, els: this.els,
       // docs/27 §17: where the room's decks come from, read by the join that opens the room
       ...(this.format ? { format: this.format } : {}),
+      ...(this.baseGame ? { cardSet: 'base' as const } : {}),
       ...(this.linkRules === 'competitive' && (this.mode === 'draft' || this.format) ? { rules: 'competitive' } : {}),
       // BL-26: rides the join exactly as `mode` and `els` do, and is ignored
       // for a room that already exists (server/rooms.ts joinableRoom)
