@@ -2443,12 +2443,15 @@ function act(a: Action): void {
 /** Everything a seat sends that is not a PLAY: ending a step, passing,
  * answering a question somebody else's card asked, conceding, the sandbox's
  * own levers. What is left — a card, a mod, a prophecy, an ability, a
- * resource — is "doing something" for the idle-Done confirm below. */
+ * resource — is "doing something", and marks the seat as having acted. */
 const NOT_A_PLAY: ReadonlySet<Action['type']> = new Set<Action['type']>([
   'doneDeploying', 'doneHaste', 'donePlanning', 'passPriority', 'decide', 'concede',
   'sandboxAdvance', 'sandboxLife', 'sandboxResources', 'sandboxSpawn',
 ]);
 const isPlay = (a: Action): boolean => !NOT_A_PLAY.has(a.type);
+/** what the idle-Done confirm counts as "could have played": a play, but never
+ * an activated ability — one that is always on offer would ask at every Done */
+const couldPlay = (a: Action): boolean => isPlay(a) && a.type !== 'activateAbility';
 
 /** the step a play belongs to: deployment, the haste step and the resource
  * step are each once a turn */
@@ -2464,14 +2467,14 @@ function stepKey(): string {
  * pressed three times out of three over a legal haste play.)
  *
  * "Could have" is the legal list itself — any play the engine offers this seat
- * besides the Done — never a hand-kept list of cards. "Has not acted" is this
+ * besides the Done and its activated abilities — never a hand-kept list of cards. "Has not acted" is this
  * screen's own mark (`ui.acted`), so a page reloaded mid-step asks once more
  * than it strictly needs to, and never once less.
  */
 function idleWithPlays(seat: Seat): boolean {
   const m = ui.acted[seat];
   if (m && m.step === stepKey() && h.state.actionCount > m.count) return false;
-  return legalFor(seat).some(isPlay);
+  return legalFor(seat).some(couldPlay);
 }
 
 /** Done deploying needs a second click: a playable cached card (which the bar

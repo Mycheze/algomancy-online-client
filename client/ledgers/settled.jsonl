@@ -1853,3 +1853,5 @@
 {"id":"#460","on":"2026-12-08","as":"ticket","to":["BL-93"],"note":"The owner (owner:true): the Done-deploying confirm fired with only an activated ability on offer. Replayed TESD on master: Scavenging Sentry's augment ability was legal at every one of seat 0's Done-deploying presses, turns 2-6, and ui/main.ts idleWithPlays counts activateAbility as a play. Real; filed BL-93."}
 {"id":"BL-92","on":"2026-12-08","as":"done"}
 {"id":"#459","on":"2026-12-08","as":"fixed","to":["BL-92"]}
+{"id":"BL-93","on":"2026-12-08","as":"done"}
+{"id":"#460","on":"2026-12-08","as":"fixed","to":["BL-93"]}

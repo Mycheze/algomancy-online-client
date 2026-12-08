@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-08', kind: 'fix', text: 'Done deploying no longer asks "are you sure?" when the only thing you could still do is use an ability. It still asks when a card is left to play.' },
   { date: '2026-12-08', kind: 'change', text: 'The room before a game fits the window: its settings show as a short line, as the home already chose them, and the host changes them with Change, which opens them over the table.' },
   { date: '2026-12-08', kind: 'change', text: 'Less extra text on the board: several hover notes are cut to what they name, and the stack no longer says X on a card that prints none. Dropslime reads "Deal 3 damage to Gember (so far)".' },
   { date: '2026-12-07', kind: 'fix', text: 'A drawn game now counts as a draw in your profile, your deck records and your match history, instead of a game with no result. A draw leaves your win streak as it was.' },

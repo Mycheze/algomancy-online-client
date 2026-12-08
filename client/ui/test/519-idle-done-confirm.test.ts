@@ -22,7 +22,7 @@ import { client } from './ui-driver.ts';
 import { Harness } from '../../engine/src/harness.ts';
 import { legalActions } from '../../engine/src/apply.ts';
 import { viewFor } from '../../server/view.ts';
-import { giveResources, toDeployment } from '../../engine/test/util.ts';
+import { giveResources, spawn, toDeployment } from '../../engine/test/util.ts';
 import type { Action, Seat } from '../../engine/src/types.ts';
 
 const ui = await client();
@@ -191,4 +191,30 @@ test('deployment: the cache question and the idle one are one bar, and the cache
   ui.click({ btn: 'donedeploy', p: A });
   assert.deepEqual(ui.actions(), [], 'the cache still asks after a play');
   assert.match(ui.html(), /from your cache/);
+});
+
+test('deployment: an activated ability alone is not something left undone, a castable card beside it still is #460 BL-93', () => {
+  const board = (hand: string[], seed: number): Harness => {
+    const h = deploy(hand, seed);
+    spawn(h, A, 'Scavenging Sentry');   // [Augment] Sacrifice another unit: +1/+1 counter — always on offer
+    spawn(h, A, 'Unit Token');
+    assert.ok(legal(h, A).some(a => a.type === 'activateAbility'), 'the premise: the ability is on offer');
+    return h;
+  };
+
+  const h = board([], 51902);
+  assert.deepEqual(plays(h).map(a => a.type).filter(t => t !== 'activateAbility'), [],
+    'the premise: the ability is the only play');
+  show(h);
+  ui.sent();
+  ui.click({ btn: 'donedeploy', p: A });
+  assert.deepEqual(ui.actions(), [{ type: 'doneDeploying', seat: A }], 'Done went straight out');
+  assert.equal(ui.has({ btn: 'deployconfirm' }), false, 'and no confirm was raised');
+
+  const h2 = board([HASTE_CARD], 51903);
+  show(h2);
+  ui.sent();
+  ui.click({ btn: 'donedeploy', p: A });
+  assert.deepEqual(ui.actions(), [], 'a castable card still asks');
+  assert.ok(ui.has({ btn: 'deployconfirm' }));
 });
