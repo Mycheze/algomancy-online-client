@@ -24,10 +24,10 @@ export default {
   ],
   decided: [
     'Removed 2026-11-03; old decks that still carry `swaps` load and lose the field at their next write (812 section 2).',
+    'Later, not now: "No, mark this has \"later\". This was just an idea, but no one needs it yet" (the owner in #steward, 2026-12-08, '
+    + 'answering the plan in the BL-53 handoff of 2026-12-07; held in steward/hold.txt). The plan posted in that #steward thread is the starting point when it comes back.',
   ],
-  asks: [
-    'Where should a swap be made and applied, and what should it look like? (the owner: "we should plan it better")',
-  ],
+  asks: [],
   deps: [],
   touches: [
     'client/ui/pages/match.ts',
