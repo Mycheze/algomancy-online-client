@@ -92,7 +92,7 @@ test('§1 outside planning the activations are not shown', () => {
 });
 
 /* ── §2 the window ──────────────────────────────────────────────────── */
-test('§2 the window: a line per kind and what dormant means — not the mana, which the line already says', () => {
+test('§2 the window: a line per kind — not the mana, which the line already says, nor what dormant means', () => {
   const h = game();
   const html = resSumHtml(resourceSummary(new E(h.state), 0));
   // board round 8 (owner, 2026-10-27): "drop the N mana open line"
@@ -100,7 +100,7 @@ test('§2 the window: a line per kind and what dormant means — not the mana, w
   assert.match(html, /<tr class="rs-fire"><th>[^]*?Fire<\/th><td class="rsnil">–<\/td><td class="rsnil">–<\/td><td>2<\/td><td class="rsnil">–<\/td><\/tr>/,
     'fire: none open, none expended, two dormant, no affinity');
   assert.match(html, /<tr class="rs-shard"><th>Shard<\/th>/);
-  assert.match(html, /Dormant: no mana or affinity/);
+  assert.doesNotMatch(html, /Dormant: no mana or affinity/, 'the owner cut the footer: the tile says it');
   assert.doesNotMatch(html, /data-/, 'nothing in the window can be found as an anchor or take a click');
   assert.match(resSumHtml({ mana: 0, activations: null, rows: [], anyDormant: false }), /No resources yet/);
 });

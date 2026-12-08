@@ -45,6 +45,7 @@ const KIND_LABEL: Record<UpdateKind, string> = { new: 'New', fix: 'Fix', change:
 
 /** NEWEST FIRST. Add the next push's line at the top. */
 export const UPDATES: readonly Update[] = [
+  { date: '2026-12-08', kind: 'change', text: 'Less extra text on the board: several hover notes are cut to what they name, and the stack no longer says X on a card that prints none. Dropslime reads "Deal 3 damage to Gember (so far)".' },
   { date: '2026-12-07', kind: 'fix', text: 'A drawn game now counts as a draw in your profile, your deck records and your match history, instead of a game with no result. A draw leaves your win streak as it was.' },
   { date: '2026-12-07', kind: 'new', text: 'Draft on the base game alone: set Sets to Base game under More settings on the Draft tab, or in the room. No Light or Dark element is offered or drawn, rematches keep it, and the game counts toward your stats like any other.' },
   { date: '2026-12-07', kind: 'change', text: 'Weekly Challenges from 13 December: your draw step keeps 2 of the cards it draws and puts back only the rest, so a lean deck no longer needs filler. Draw 3 and you put back 1; draw 2 or fewer and you keep them all.' },

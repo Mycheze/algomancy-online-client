@@ -34,6 +34,8 @@
  *                      single paid X value." So a FIXED amount prints as its
  *                      number; a LIVE one prints "X" and the sentence ends
  *                      "(currently 4)"; an amount with no value yet is "X".
+ *                      A card that prints no X never shows one: its live
+ *                      amount prints as the number, ending "(so far)".
  *   {mode:a=…|b=…}     words by the mode chosen at cast (part.mode); the
  *                      words may hold one slot of their own
  * A sentence with a slot that has nothing to name (an optional target left
@@ -52,6 +54,7 @@ import type { EffectPart, Entity, EntityId, GameState, Seat, StackItem, TargetRe
 import { effectByKey, eventAmountOf, getCard, type EffectDef } from '../engine/src/cards/dsl.ts';
 import { eventCardCost } from '../engine/src/cards/sets/helpers.ts';
 import { E } from '../engine/src/engine.ts';
+import { printsX } from './livecount.ts';
 
 export const DOES: Readonly<Record<string, string>> = doesJson as Record<string, string>;
 
@@ -211,6 +214,7 @@ function fillTemplate(tpl: string, c: SlotContext, held: string[]): string | nul
   const sentences = tpl.split(/(?<=\.)\s+/).map(raw => {
     let missing = false;
     let live = false;
+    let soFar = false;
     // CT-194: a {Powerful} item deals double (CR 802.10d) — say the number it
     // will really deal, and why, rather than the printed one
     // CT-370: …and the additive modifiers before it (Conduit of Pain), and a
@@ -281,7 +285,7 @@ function fillTemplate(tpl: string, c: SlotContext, held: string[]): string | nul
       else if (m[3] === 'opponent') v = held1(c.opponent);
       else if (m[3] === 'spell') v = held1(c.spell ?? null);
       else if (m[3] === 'X') {
-        if (c.amount && !c.amount.live) v = String(xNow());
+        if (c.amount && (!c.amount.live || c.amount.noX)) { v = String(xNow()); soFar = !!c.amount.noX && c.amount.live; }
         else { v = 'X'; live = !!c.amount; }
       }
       else if (m[4] !== undefined) {
@@ -299,6 +303,7 @@ function fillTemplate(tpl: string, c: SlotContext, held: string[]): string | nul
     const cur = live ? xNow() : 0;
     const said = why.length ? hold(why.join(', ')) : '';
     const now = live ? ` (currently ${cur}${said ? `, ${said}` : ''})`
+      : soFar ? ` (so far${said ? `, ${said}` : ''})`
       : said ? ` (${said})` : '';
     return out + c.text(tail.replace(/\.$/, '')) + now + (tail.endsWith('.') ? '.' : '');
   }).filter((s): s is string => s !== null && s.trim() !== '');
@@ -354,7 +359,8 @@ function priceAmounts(sentence: string, price: AmountPricer, count: number, xFre
   return { sentence, why, priceX };
 }
 
-export interface Amount { x: number; live: boolean }
+/** `noX`: the card prints no X, so a live amount reads as its number, "(so far)" */
+export interface Amount { x: number; live: boolean; noX?: boolean }
 
 const eventData = (item: StackItem): Record<string, unknown> =>
   (item.event?.data as Record<string, unknown> | undefined) ?? {};
@@ -479,6 +485,13 @@ export function amountOf(item: StackItem, part: EffectPart, state: GameState): A
   } catch { return undefined; }
 }
 
+/** CR D6.9c: a card that prints no X never shows one — its live amount is
+ * the number it would be now */
+function noXAmount(a: Amount | undefined, effectKey: string): Amount | undefined {
+  const card = effectKey.slice(effectKey.indexOf(':') + 1).split('#')[0]!;
+  return a?.live && !printsX(card) ? { ...a, noX: true } : a;
+}
+
 /**
  * LAST KNOWN NAMES (#189, room QJAF). An erased unit leaves `state.entities`
  * outright and a negated item leaves `state.stack`, so once the thing a
@@ -570,7 +583,7 @@ export function doesLine(item: StackItem, state: GameState, label: (t: TargetRef
       controllerOf: i => { const s = seatOrKnown(p.targets[i]); return s === null ? null : names[s] ?? null; },
       me: me ? text(me) : null, you: you ? text(you) : null, opponent: opp ? text(opp) : null,
       spell: spell ? text(spell) : null,
-      amount: amountOf(item, p, state), mode: p.mode, text,
+      amount: noXAmount(amountOf(item, p, state), p.effectKey), mode: p.mode, text,
       damage: damagePricer(item, p, state, label, text),
       amounts: amountPricer(item, p, state, label, text),
     };

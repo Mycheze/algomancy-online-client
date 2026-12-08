@@ -53,14 +53,14 @@ const cell = (n: number | null): string => `<td${n ? '' : ' class="rsnil"'}>${n 
 const rowHtml = (r: ResourceSummaryRow): string =>
   `<tr class="rs-${r.kind}"><th>${kindLabel(r.kind)}</th>${cell(r.open)}${cell(r.expended)}${cell(r.dormant)}${cell(r.affinity)}</tr>`;
 
-/** the window's content. Pure: test/324 reads it. */
+/** the window's content. Pure: test/324 reads it. What dormant means is the
+ * tile's own hover (resources.ts), not a footer here. */
 export function resSumHtml(s: ResourceSummary): string {
   // board round 8 (owner, 2026-10-27): no "N mana open" head — the info line
   // the window opens beside already says it, and the activations with it
   if (!s.rows.length) return `<div class="rsfoot">No resources yet.</div>`;
   return `<table class="rstab"><thead><tr><th><span class="srname">resource</span></th><th>open</th><th>expended</th><th>dormant</th><th>affinity</th></tr></thead>
-    <tbody>${s.rows.map(rowHtml).join('')}</tbody></table>${
-    s.anyDormant ? '<div class="rsfoot">Dormant: no mana or affinity until activated in planning.</div>' : ''}`;
+    <tbody>${s.rows.map(rowHtml).join('')}</tbody></table>`;
 }
 
 /** the info block's resource row a hover target is in, or null — only over

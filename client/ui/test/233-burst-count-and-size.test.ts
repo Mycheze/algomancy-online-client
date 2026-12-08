@@ -140,14 +140,13 @@ interface Row { name: string; n: number; sizes: string; mixed: boolean; burst: b
 function tallyRows(html: string): Row[] {
   const out: Row[] = [];
   const re = /<tr class="tallyrow([^"]*)"><th class="tallyname">([^<]*)<\/th><td class="tallyn">×(\d+)<\/td><td class="tallyx">([^<]*)<\/td><\/tr>/g;
-  // the verb is a mouse/finger pair (util.ts clickOrTap): read the mouse's words
-  const why = [...html.matchAll(/<div class="tipfoot tokwhy">([\s\S]*?)<\/div>/g)]
-    .map(m => m[1]!.replace(/<span class="touchonly">[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ''));
+  const why = [...html.matchAll(/<div class="tipfoot tokwhy" data-tok="([^"]*)">([\s\S]*?)<\/div>/g)]
+    .map(m => ({ name: m[1]!, text: m[2]!.replace(/<[^>]+>/g, '') }));
   for (const m of html.matchAll(re)) {
     const name = m[2]!;
     out.push({
       burst: m[1]!.includes('burst'), mixed: m[1]!.includes('mixed'),
-      title: why.find(w => w.includes(`a ${name} `) || w.startsWith(`Each ${name} `)) ?? '',
+      title: why.find(w => w.name === name)?.text ?? '',
       name, n: Number(m[3]), sizes: m[4]!,
     });
   }

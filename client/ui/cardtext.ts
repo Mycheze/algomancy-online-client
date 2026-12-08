@@ -774,9 +774,8 @@ export function statBreakdown(e: E, u: Entity): StatBreakdown {
  * common one: a modded card is Unstable, so the moment you slide a mod under a
  * unit it stops going to a bin, and the box said nothing about it.
  *
- * It used to ride in `state`, beside "token — erased when it leaves play",
- * which is the same class of fact: what happens to this card when it leaves
- * play.
+ * It used to ride in `state`, beside "token", which is the same class of
+ * fact: what happens to this card when it leaves play.
  *
  * The reason is worth printing because there are FOUR ways in and they expire
  * differently — a mod can be removed, an until-regroup stamp (CR 803.8d) lapses at regroup, a printed
@@ -1229,7 +1228,7 @@ export function entityTextBox(e: E, u: Entity): CardTextBox {
   // second statement of one fact; on a token whose text never mentions X it is
   // the only one, and it stays.
   if (u.x !== undefined && !xShown) state.push(`X = ${u.x}`);
-  if (u.token) state.push('token — erased when it leaves play');
+  if (u.token) state.push('token');
   // a remembered PUBLIC choice is shown on the card (Prediction Prophet) — CR D6.9 family
   const predicted = predictionOf(u, e.s.turn);
   if (predicted !== undefined) state.push(`Predicted life: ${predicted}`);

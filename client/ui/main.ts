@@ -4039,13 +4039,12 @@ function tokenTipHtml(tokens: readonly Entity[]): string {
   return `<div class="tiphead">Spell tokens · ${tokens.length}</div><table class="tiptab toktab"><tbody>${
     rows.map(t => `<tr class="tallyrow${t.burst && t.n > 1 ? ' burst' : ''}${t.burst && t.sizes.length > 1 ? ' mixed' : ''}"><th class="tallyname">${
       esc(t.name)}</th><td class="tallyn">×${t.n}</td><td class="tallyx">${esc(sizes(t))}</td></tr>`).join('')
-  }</tbody></table>${rows.map(t => {
-    // only what a click does that is NOT the default (owner 2026-11-03:
-    // superfluous popup text goes — the non-burst token's line restating the default went)
-    const why = t.burst && t.n > 1
-      ? `Burst: ${clickOrTap('clicking')} a ${esc(t.name)} casts all ${t.n} at once, as one chain${t.sizes.length > 1 ? ', of different sizes' : ''}.`
-      : '';
-    return why ? `<div class="tipfoot tokwhy">${why}</div>` : '';
+  }</tbody></table>${rows.map((t, _i, all) => {
+    // only what a click does that is NOT the default; the name leads only when
+    // two burst groups would otherwise read alike
+    if (!(t.burst && t.n > 1)) return '';
+    const named = all.filter(r => r.burst && r.n > 1).length > 1 ? `${esc(t.name)} · ` : '';
+    return `<div class="tipfoot tokwhy" data-tok="${esc(t.name)}">${named}Burst: Cast all ${t.n} at once.</div>`;
   }).join('')}`;
 }
 
@@ -4366,7 +4365,7 @@ function regionParts(p: Seat, opts: { omitHand?: boolean } = {}): RegionParts {
   const incoming = Object.values(s.entities).filter(en =>
     (en.kind === 'unit' || en.kind === 'spellToken') && en.controller !== p && en.absent);
   const sentStrip = incoming.length
-    ? `<div class="sentstrip" style="--sentcols:${sentCols(incoming.length)}" title="sent to counterattack — they arrive next round and cannot be touched until then">
+    ? `<div class="sentstrip" style="--sentcols:${sentCols(incoming.length)}" title="sent to counterattack">
         <div class="zonelabel">${txtIcon('battle', '[battle]')} incoming — ${esc(s.players[incoming[0]!.controller]!.name)}</div>
         <div class="zone sentzone">${incoming.map(en => en.kind === 'spellToken'
           ? cardHtml(en.card, { die: en.x })
@@ -4483,7 +4482,7 @@ function regionParts(p: Seat, opts: { omitHand?: boolean } = {}): RegionParts {
   // words, no pictograph (report #221; test/494).
   const rot = e.rot(p), debt = e.debt(p);
   const counters =
-    (rot ? `<span class="pcount rot" title="${rot} damage at the start of every deployment. Rot never decreases on its own.">rot ${rot}</span>` : '') +
+    (rot ? `<span class="pcount rot" title="${rot} damage at the start of every deployment.">rot ${rot}</span>` : '') +
     (debt ? `<span class="pcount debt" title="pay 1 mana per debt (${debt}) at the end of your next resource step; what you cannot pay carries over.">debt ${debt}</span>` : '');
 
   return {
@@ -5202,7 +5201,7 @@ function regionCacheHtml(p: Seat): string {
     : `cache · ${spent} spent`;
   return `<div class="regioncache${hot ? ' hasplay' : ''}${liveIdx.length ? '' : ' onlyspent'}" data-btn="cacheopen" data-p="${p}"
       data-animzone="cache:${p}"
-      title="the cache: both players see it. Click to open${playNow.size ? ', or click a glowing card to play it' : ''}">
+      title="the cache. Click to open${playNow.size ? ', or click a glowing card to play it' : ''}">
     <div class="zonelabel">${label}</div>
     ${liveIdx.length ? `<div class="cthumbs">${thumbs}${folded ? `<span class="cmore">+${folded}</span>` : ''}</div>` : ''}
   </div>`;
@@ -7248,7 +7247,6 @@ function previewStackHtml(id: number, opts: { noFace?: boolean } = {}): string {
     .map(r => `<div class="xnow">${esc(r.key === 'stat' ? 'Doubling' : 'Mode')}: ${
       esc(r.label)}${r.source ? ` <span class="hint">— ${esc(r.source)}</span>` : ''}</div>`).join('');
   const targets = it.parts.flatMap(p => p.targets).map(tgtLabel).join(', ');
-  const composed = it.parts.filter(p => !p.spent).length > 1;
   // {Modular}: mods applied as the card was PLAYED ride on the stack with it
   // (Caleb 2025-02-07). The label names them, but the label is one line of
   // text — the chips make them the separate, hoverable cards they are.
@@ -7273,7 +7271,7 @@ function previewStackHtml(id: number, opts: { noFace?: boolean } = {}): string {
   return `${opts.noFace ? '' : `${face}
     ${modStripsHtml(mods)}`}
     <div class="abilitybox">
-      <div class="abhead">${esc(STACK_KIND[it.kind] ?? it.kind)}${composed ? ' — resolves as ONE composed ability' : ''}</div>
+      <div class="abhead">${esc(STACK_KIND[it.kind] ?? it.kind)}</div>
       ${fx?.from ? `<div class="hint">${esc(fx.from)}</div>` : ''}
       ${xRows}${soonX}${modeRows}
       ${rows || `<div class="hint">${iconizeText(it.label)}</div>`}
@@ -7786,7 +7784,7 @@ function toolTipHtml(kind: string): string | null {
     const s = h.state;
     return `${s.mode === 'draft' ? line(`live draft: ${s.elements.map(el => `${elIcon(el)} ${esc(el)}`).join(' · ')}`, 'wrap') : ''}${
       s.draftDeal ? line(`⚙ custom rules: ${esc(NET.custom?.summary.join(' · ') ?? `packs of ${s.draftDeal.packSize}`)}`, 'wrap') : ''}${
-      NET.single ? line('1× Single Card Duel: thirty copies of one card each. Rates the cards, not you.', 'wrap') : ''}` || null;
+      NET.single ? line('1× Single Card Duel') : ''}` || null;
   }
   if (kind === 'clocks') {
     if (!clockSnap) return null;
