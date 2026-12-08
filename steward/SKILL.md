@@ -174,8 +174,8 @@ open ticket and the next free ids.
   regresses carries the id in its title — `test('CT-564: The Everywhere played
   off Insidious Invitation names a card', …)` or `#399` — and a `done`/`fixed`
   row with no title carrying its tag is red (a `{todo:true}` test does not
-  count). Nothing in the ledgers names a test: renaming a test is safe, dropping
-  its tag is not.
+  count). Nothing in the ledgers names a test, but the CR binds titles (§7): tag an old
+  title at its end, and never drop a tag.
 - Tickets closed before this shape are rows marked `legacy`. Their prose is in
   git: `git show refs/archive/ledgers-2026-11:client/ledgers/card-todo-closed.ts
   | grep -n -A30 'id: 254,'` (also `backlog-closed.ts`,
@@ -498,7 +498,13 @@ notes before editing. Then:
   title** keeps every `CT-n`, `BL-n` and `#N` it carried: that tag is what
   claims the fix, and `client/ledgers` `npm test` goes red without it
   (2026-11-10, Iyngstra: report #203's guards named two titles the run
-  renamed; repair run).
+  renamed; repair run). **The CR binds ~2,600 test titles by substring**
+  (`"test": "<file>::<title text>"` in `data/comprehensive-rules/rules/`), so
+  a tag added to an existing title goes at its END, `… at all (BL-62)`, never
+  in the middle; and after touching ANY test title run
+  `npm --prefix client run cr:check` (5 s; it names the broken binding).
+  (2026-12-07, BL-62: `BL-26 BL-62 §4 …` split a bound title; the run grepped
+  the test dirs, not the rules. Red gate, a repair run.)
 - **The censuses** — tests that scan the whole repo, so no targeted run finds
   them. They turned most red gates of 2026-11-07/08 red (33 minutes each, plus
   a repair run). Run the one your change feeds:
@@ -724,7 +730,7 @@ each has one. For each new row (data, rule 9): read it, find the room/page, chec
 for duplicates and already-fixed, and append its row (shapes in "The ledgers"):
 
 - **already fixed** on master: `fixed`, `to` the ticket that fixed it, and a test
-  whose title carries `#N` (tag the existing guard's title if none does);
+  whose title carries `#N` (tag the existing guard's title at its end if none does — §7, then `cr:check`);
 - **by design**: `by-design`, the source quoted in `note` (§5: what does not count).
   Never on a judge's report (`by.judge` 2 or 3): that is a `ticket` (§5, "Who
   outranks whom");
