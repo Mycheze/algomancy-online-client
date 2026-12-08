@@ -107,7 +107,7 @@ const wire = (over: Partial<RoomWire> = {}, settings: Partial<RoomWire['settings
 });
 const view = (w: RoomWire): RoomView => ({
   room: w, chrome: { signedIn: false, alerts: 0 }, friendsHtml: '', signedIn: false, inviteOpen: false,
-  menuFor: null, decks: null, deckKey: null, error: '',
+  menuFor: null, decks: null, deckKey: null, error: '', settingsOpen: true,
 });
 const rowLabels = (h: string): string[] => [...h.matchAll(/<span class="rmlabel">([^<]+)<\/span>/g)].map(m => m[1]!);
 

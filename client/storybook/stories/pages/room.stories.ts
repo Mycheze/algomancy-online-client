@@ -40,6 +40,7 @@ export const Guest = {
     mine: { choice: {}, deckId: null, deckName: null },
   }))),
 };
+export const Settings = { name: 'Host, changing the settings', render: () => page(roomHtml(view({ settingsOpen: true }))) };
 export const Inviting = { name: 'Host, inviting a friend', render: () => page(roomHtml(view({ inviteOpen: true, friendsHtml: FRIENDS }))) };
 export const SeatMenu = { name: 'Host, a seat\'s menu', render: () => page(roomHtml(view({ menuFor: 1 }))) };
 export const Ranking = {

@@ -72,7 +72,8 @@ test('BL-89 §2 every region of the room that scrolls by itself carries a data-s
   const css = readStyles();
   const scrolls = [...css.matchAll(/\.roompage \.(rm[\w-]+)\s*\{[^}]*overflow(?:-y)?:\s*auto/g)].map(m => m[1]!);
   assert.ok(scrolls.includes('rmdecks'), `non-vacuous: the deck list scrolls (${scrolls.join(', ')})`);
-  const html = roomHtml({ ...roomView(wire, ''), signedIn: true, inviteOpen: true, friendsHtml: '<p>friends</p>' });
+  const html = roomHtml({ ...roomView(wire, ''), signedIn: true, inviteOpen: true, friendsHtml: '<p>friends</p>' })
+    + roomHtml({ ...roomView(wire, ''), room: { ...wire, host: true }, settingsOpen: true });
   for (const cls of scrolls) {
     assert.match(html, new RegExp(`class="${cls}"[^>]*data-scroll="|data-scroll="[^"]+"[^>]*class="${cls}"`), `.${cls} scrolls, so a repaint must carry it: give it a data-scroll key`);
   }

@@ -1,6 +1,6 @@
 /* The ready-up room (ui/pages/room.ts, spec 27 §15): the table on the left,
-   the settings, your choice and the one button on the right. No page scroll:
-   only the deck list scrolls. Each player is ringed in their seat's colour,
+   the settings as chips, your choice and the one button on the right. No page
+   scroll, and the side column fits: only the deck list scrolls. Each player is ringed in their seat's colour,
    the board's --rgn0..3. */
 /* a room of three or more opens with the beta warning over the table */
 .roompage .rmwrap { height: 100%; min-height: 0; display: flex; flex-direction: column; }
@@ -94,14 +94,16 @@
 
 .roompage .rmtools { position: absolute; left: 0; bottom: 0; }
 
-/* the invite popover */
-.roompage .rminvite {
+/* the invite popover, and the host's settings (Change) over the table */
+.roompage .rminvite, .roompage .rmsetdlg {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 340px; z-index: var(--z-popover); box-sizing: border-box;
   background: var(--color-surface-raised); border: 1px solid var(--color-border-strong); border-radius: 16px;
   padding: var(--space-6); box-shadow: var(--shadow-2); display: flex; flex-direction: column; gap: var(--space-4);
 }
 .roompage .rminvitehead { display: flex; align-items: center; justify-content: space-between; }
 .roompage .rminvitehead h2 { margin: 0; font-size: var(--text-16); }
+.roompage .rmsetdlg { width: min(580px, 100%); max-height: 100%; overflow-y: auto; scrollbar-width: thin; }
+.roompage .rmsetfoot { display: flex; justify-content: flex-end; padding-top: var(--space-2); }
 .roompage .rmfriends { max-height: 260px; overflow-y: auto; }
 .roompage .rmfriends .roomfriend { display: flex; align-items: center; gap: var(--space-4); min-height: 48px; }
 .roompage .rmfriends .rfname { flex: 1; font-weight: 600; }
@@ -115,8 +117,8 @@
 }
 .roompage .rmchoice { flex: 1; min-height: 0; }
 .roompage .rmchoice:not(.rmchoice--els) { min-height: 220px; }
-/* the side column scrolls as one when a format's numbers make it tall; the panels keep their height,
-   a deck list keeps enough to scroll in, and the one button stays at the column's foot (below) */
+/* the panels keep their height, a deck list keeps enough to scroll in, and the one button stays at
+   the column's foot (below); a window too short for even that scrolls the column as one */
 .roompage .rmsettings, .roompage .rmchoice--els { flex: none; }
 .roompage .rmstage { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
 .roompage .rmstageline { display: flex; justify-content: space-between; gap: var(--space-4); }

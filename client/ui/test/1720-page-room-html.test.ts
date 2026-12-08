@@ -23,7 +23,7 @@ const view = (r: Partial<RoomWire> = {}, over: Partial<RoomView> = {}): RoomView
 const btns = (html: string): string[] => [...html.matchAll(/data-btn="([^"]+)"/g)].map(m => m[1]!);
 
 test('spec 27: the host sets the room; a guest sees what was set and cannot change it', () => {
-  const host = roomHtml(view());
+  const host = roomHtml(view({}, { settingsOpen: true }));
   assert.ok(btns(host).includes('room-set'), 'the host has the settings');
   assert.ok(btns(host).includes('tstart') && !btns(host).includes('tready'), 'the host starts, and does not ready');
   const guest = roomHtml(view({ host: false, players: [P('Ana', { host: true }), P('Bo', { you: true }), P('Cy')] }));
@@ -33,7 +33,7 @@ test('spec 27: the host sets the room; a guest sees what was set and cannot chan
 });
 
 test('spec 27: five element methods; each asks for its own choice', () => {
-  const host = roomHtml(view());
+  const host = roomHtml(view({}, { settingsOpen: true }));
   for (const m of ['pick', 'rank', 'host', 'random', 'new']) assert.match(host, new RegExp(`data-key="method"[^>]*data-value="${m}"|data-value="${m}"[^>]*data-key="method"`));
   assert.equal((roomHtml(view({ settings: { ...wire().settings, method: 'pick' } })).match(/data-btn="room-el"/g) ?? []).length, 7);
   const ranked = roomHtml(view({ host: false, players: [P('Ana', { host: true }), P('Bo', { you: true })],
