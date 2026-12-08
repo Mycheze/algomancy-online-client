@@ -1,6 +1,6 @@
 /* The ready-up room's state and clicks (spec 27 §15). The drawing is
  * pages/room.ts; this keeps what only this browser knows (the invite
- * popover, the open seat menu), turns a click into the message the server
+ * popover, the open seat menu, the host's settings dialog), turns a click into the message the server
  * takes, and lets the host drag a player to another seat. */
 import * as acct from './account.ts';
 import { showToast } from './components/index.ts';
@@ -18,6 +18,7 @@ export function isRoom(w: unknown): w is RoomWire {
 
 let inviteOpen = false;
 let menuFor: number | null = null;
+let settingsOpen = false;
 
 /** the decks this player may bring: their saved collection, or the bundled ones signed out (as the picker) */
 function deckList(): (ChosenDeck & { key: string })[] | null {
@@ -36,6 +37,7 @@ export function roomView(w: RoomWire, error: string): RoomView {
   return {
     room: w, chrome: frameChromeView(), friendsHtml: inviteOpen ? roomFriendsBody() : '', signedIn: !!acct.token(),
     inviteOpen: inviteOpen && w.players.length < w.capacity, menuFor: w.host ? menuFor : null,
+    settingsOpen: settingsOpen && w.host,
     decks: decks?.map((d): RoomDeck => ({ key: d.key, name: d.name, author: d.author })) ?? null,
     deckKey: mine?.key ?? null, error,
   };
@@ -67,8 +69,10 @@ export function handleRoomButton(btn: HTMLElement, w: RoomWire, send: (m: Client
     case 'room-copy':
       void navigator.clipboard?.writeText(link(w.code)).then(() => showToast('Link copied'), () => showToast(link(w.code), { tone: 'info' }));
       return true;
-    case 'room-invite': inviteOpen = true; menuFor = null; return true;
+    case 'room-invite': inviteOpen = true; menuFor = null; settingsOpen = false; return true;
     case 'room-invite-close': inviteOpen = false; return true;
+    case 'room-settings': settingsOpen = !settingsOpen; inviteOpen = false; menuFor = null; return true;
+    case 'room-settings-close': settingsOpen = false; return true;
     case 'room-menu': menuFor = menuFor === seat ? null : seat; return true;
     case 'room-makehost': menuFor = null; send({ t: 'table', op: 'makehost', seat }); return true;
     case 'room-remove': menuFor = null; send({ t: 'table', op: 'remove', seat }); return true;

@@ -763,7 +763,9 @@ The design went through a canvas the owner approved the same day (the Artifact "
 - **Who decides.** The host (the room's creator) owns the settings: Format (Draft | Constructed), Rules
   (Casual | Competitive), Clock (duels only: tables have no clock yet), Elements (draft), Best of
   (constructed duels), and the home page's custom rules, shown and not editable here. A guest sees what was
-  chosen as chips. Any change by the host unreadies everyone, so nobody starts on settings they did not
+  chosen as chips, and so does the host: the home's Play card has already set the room, so the host's
+  Change opens the full settings over the table, as a tweak, and the side column fits the window with
+  no scrolling (owner, report #459). Any change by the host unreadies everyone, so nobody starts on settings they did not
   see. The host's Start is their ready; the others press Ready, which locks their choice until they press
   it again.
 - **The elements.** Three for two or three players, four for four (§10), unless custom rules say

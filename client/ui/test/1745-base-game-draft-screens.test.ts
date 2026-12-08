@@ -66,7 +66,7 @@ const room = (settings: Partial<RoomWire['settings']>, host = true): string => r
     mine: { choice: {}, deckId: null, deckName: null }, named: false,
   },
   chrome: { signedIn: false, alerts: 0 }, friendsHtml: '', signedIn: false, inviteOpen: false,
-  menuFor: null, decks: null, deckKey: null, error: '',
+  menuFor: null, decks: null, deckKey: null, error: '', settingsOpen: true,
 } as RoomView);
 
 test('BL-54: the ready-up room\'s host sets Sets; on the base game nobody is offered Light or Dark', () => {

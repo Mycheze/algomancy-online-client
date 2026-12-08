@@ -4,8 +4,8 @@
  * right, each player makes their own choice under it and readies; the host
  * starts.
  *
- *   ┌ the table ──────────────────────────────┬ Settings (host: controls;  ┐
- *   │        (seat)        ← next clockwise    │   guests: what was chosen) │
+ *   ┌ the table ──────────────────────────────┬ Settings, as chips (the    ┐
+ *   │        (seat)        ← next clockwise    │   host's Change opens them)│
  *   │ (seat)  ( table )  (+ Invite)            ├ Your element / top 3 /     │
  *   │         ( code / format, elements )      │   deck                     │
  *   │        (you, always at the bottom)       ├ [ Ready ] or [ Start ] n/m │
@@ -71,6 +71,8 @@ export interface RoomView {
   inviteOpen: boolean;
   /** the seat whose host menu is open */
   menuFor: number | null;
+  /** the host's full settings are open over the table (Change) */
+  settingsOpen?: boolean;
   /** constructed: the decks this player may bring, or null while they load */
   decks: RoomDeck[] | null;
   /** the key of the deck this player has in */
@@ -218,24 +220,40 @@ function inviteHtml(v: RoomView): string {
     ${body}${code}</div>`;
 }
 
+/** the room's settings as one line of chips: what a guest sees, and the host before Change */
+function settingChips(r: RoomWire): string[] {
+  const s = r.settings, n = r.players.length;
+  const draft = s.mode === 'draft';
+  const pooled = isPooled(formatOf(s)), els = choosesElements(s);
+  return [
+    draft ? 'Draft' : 'Constructed', ...(pooled ? formatChips(s) : []), cap(s.rules),
+    ...(n <= 2 ? [s.clock ? `${Math.round(s.clock / 60_000)}m clock` : 'No clock'] : []),
+    ...(els ? [METHODS.find(m => m.value === s.method)!.chip] : []),
+    ...(els && s.cardSet === 'base' ? ['Base game'] : []),
+    ...(!draft && !pooled && n <= 2 ? [`Best of ${s.bestOf}`] : []),
+    ...(r.custom ? ['Custom rules'] : []),
+  ];
+}
+
+/* the home's Play card has already set the room, so the side column shows the settings as chips;
+   the host's Change opens the full rows over the table, and the column never needs to scroll */
 function settingsHtml(v: RoomView): string {
+  const r = v.room;
+  const host = r.players.find(p => p.host);
+  const chips = `<div class="rmchips">${settingChips(r).map(c => `<span class="rmchip">${esc(c)}</span>`).join('')}</div>`;
+  const side = r.host
+    ? button({ variant: 'link', label: 'Change', dataBtn: 'room-settings', attrs: { 'aria-expanded': String(!!v.settingsOpen) } })
+    : host ? `<span class="rmhost">${icon('crown', { title: 'Host' })}${esc(host.name)}</span>` : '';
+  return `<div class="rmhead"><h2>Settings</h2>${side}</div>${chips}`;
+}
+
+/** the host's settings, every one the room may change, in a dialog over the table */
+function settingsDialogHtml(v: RoomView): string {
   const r = v.room, s = r.settings, n = r.players.length;
+  if (!r.host || !v.settingsOpen) return '';
   const draft = s.mode === 'draft';
   const f = formatOf(s), pooled = isPooled(f);
   const els = choosesElements(s);
-  if (!r.host) {
-    const host = r.players.find(p => p.host);
-    const chips = [
-      draft ? 'Draft' : 'Constructed', ...(pooled ? formatChips(s) : []), cap(s.rules),
-      ...(n <= 2 ? [s.clock ? `${Math.round(s.clock / 60_000)}m clock` : 'No clock'] : []),
-      ...(els ? [METHODS.find(m => m.value === s.method)!.chip] : []),
-      ...(els && s.cardSet === 'base' ? ['Base game'] : []),
-      ...(!draft && !pooled && n <= 2 ? [`Best of ${s.bestOf}`] : []),
-      ...(r.custom ? ['Custom rules'] : []),
-    ];
-    return `<div class="rmhead"><h2>Settings</h2>${host ? `<span class="rmhost">${icon('crown', { title: 'Host' })}${esc(host.name)}</span>` : ''}</div>
-      <div class="rmchips">${chips.map(c => `<span class="rmchip">${esc(c)}</span>`).join('')}</div>`;
-  }
   // a wrapped row's options sit in one line when they are short enough (--cols), else three a line
   const cols = (opts: { label: string }[]): number => (opts.every(o => o.label.length <= 10) ? Math.min(5, opts.length) : 3);
   const row = (label: string, key: string, opts: { value: string; label: string; on: boolean; title?: string }[], wrap = false): string =>
@@ -243,7 +261,9 @@ function settingsHtml(v: RoomView): string {
       ariaLabel: label, full: true,
       options: opts.map(o => ({ ...o, dataBtn: 'room-set', attrs: { 'data-key': key } })),
     })}</div>`;
-  return `<div class="rmhead"><h2>Settings</h2></div>
+  return `<div class="rmsetdlg" role="dialog" aria-label="Room settings" data-scroll="room-settings">
+    <div class="rminvitehead"><h2>Room settings</h2>
+      ${button({ variant: 'icon', title: 'Close', labelHtml: icon('close'), dataBtn: 'room-settings-close' })}</div>
     ${row('Game', 'mode', [{ value: 'draft', label: 'Draft', on: draft }, { value: 'constructed', label: 'Constructed', on: !draft }])}
     ${row('Format', 'format', (draft ? DRAFT_FORMATS : CONSTRUCTED_FORMATS).map(x => ({ value: x, label: FORMAT_LABELS[x], on: x === f, title: FORMAT_TIPS[x] })), draft)}
     ${FORMAT_NUMBERS[f].map(nr => row(nr.label, nr.key, nr.values.map(x => ({ value: String(x), label: nr.word(x), on: nr.get(s) === x })))).join('')}
@@ -253,7 +273,9 @@ function settingsHtml(v: RoomView): string {
     { value: 'base', label: 'Base game', on: s.cardSet === 'base', title: 'only the base game\'s five elements: no Light or Dark' }]) : ''}
     ${els ? row('Elements', 'method', METHODS.map(m => ({ value: m.value, label: m.label, on: m.value === s.method })), true) : ''}
     ${!draft && !pooled && n <= 2 ? row('Best of', 'bestOf', [1, 3].map(b => ({ value: String(b), label: String(b), on: s.bestOf === b }))) : ''}
-    ${r.custom ? '<div class="rmrow"><span class="rmlabel">Cards</span><span class="rmvalue">Custom rules</span></div>' : ''}`;
+    ${r.custom ? '<div class="rmrow"><span class="rmlabel">Cards</span><span class="rmvalue">Custom rules</span></div>' : ''}
+    <div class="rmsetfoot">${button({ variant: 'primary', label: 'Done', dataBtn: 'room-settings-close' })}</div>
+  </div>`;
 }
 
 function choiceHtml(v: RoomView): string {
@@ -346,6 +368,7 @@ export function roomHtml(v: RoomView): string {
       ${seats}
       ${r.host && r.players.length > 2 ? `<div class="rmtools">${button({ variant: 'ghost', labelHtml: `${icon('shuffle')} Shuffle seats`, dataBtn: 'room-shuffle' })}</div>` : ''}
       ${inviteHtml(v)}
+      ${settingsDialogHtml(v)}
     </section>
     <section class="rmside" aria-label="Your setup" data-scroll="room-side">
       <div class="rmpanel rmsettings">${settingsHtml(v)}</div>
