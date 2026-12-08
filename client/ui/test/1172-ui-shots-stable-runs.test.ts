@@ -34,7 +34,7 @@ const fn = (name: string): string => {
   return SHOTS.slice(at, end);
 };
 
-test('1172 §1 one page origin on every port: the host maps to the port, the origin carries none', () => {
+test('1172 §1 BL-64: one page origin on every port: the host maps to the port, the origin carries none', () => {
   assert.equal(new URL(SHOTS_ORIGIN).port, '', 'the origin has no port in it');
   assert.equal(new URL(SHOTS_ORIGIN).hostname, SHOTS_HOST);
   const [a, b] = [originFlags(5182), originFlags(5183)];
