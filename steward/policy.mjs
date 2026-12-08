@@ -56,7 +56,17 @@ const PROTECTED = [/^steward\//, /^\.claude\//, /^deploy\//, /^client\/ui\/scrip
 // 2026-11-08 (Claude Code write-protects .claude/ whatever the settings allow, so the agent could
 // never edit it there); .claude/skills/steward/SKILL.md is a symlink to it and stays protected.
 const SKILL = /^steward\/SKILL\.md$/;
-const prot = rows.map(r => r.path).filter(p => PROTECTED.some(re => re.test(p)) && !SKILL.test(p));
+// …and the owner's "later": a hold line only makes the steward do less, so lines ADDED for a ticket
+// ship without asking him to approve what he just said. A removed or edited line lifts a hold: his.
+const HOLD = 'steward/hold.txt';
+const holdAddsOnly = (() => {
+  const r = rows.find(r => r.path === HOLD), s = status.find(s => s.at(-1) === HOLD);
+  if (!r || r.del || !s || s[0] !== 'M') return false;
+  const added = git('diff', '-U0', `${base}...${head}`, '--', HOLD).split('\n')
+    .filter(l => l.startsWith('+') && !l.startsWith('+++')).map(l => l.slice(1));
+  return added.every(l => /^\s*(#.*)?$/.test(l) || /^(CT|BL)-\d+\s+\S/.test(l));
+})();
+const prot = rows.map(r => r.path).filter(p => PROTECTED.some(re => re.test(p)) && !SKILL.test(p) && !(p === HOLD && holdAddsOnly));
 if (prot.length) reasons.push(`touches protected files (${prot.join(', ')})`);
 if (links.length) reasons.push(`adds or changes a symlink (${links.join(', ')})`);
 // What an approval must name ("approve protected"): the steward's harness, the deploy, the agent's
@@ -64,7 +74,7 @@ if (links.length) reasons.push(`adds or changes a symlink (${links.join(', ')})`
 // branch that touches one only on that phrase. Both sides of a rename count.
 const LEASH = [/^steward\//, /^deploy\//, /^\.claude\//, /^client\/ui\/scripts\//, /^client\/engine\/scripts\/(paths|fetch-reports)\.mjs$/, /^client\/engine\/scripts\/cr\/[^/]+\.mjs$/, /(^|\/)package(-lock)?\.json$/, /(^|\/)(npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/,
   /(^|\/)requirements[^/]*\.txt$/, /^\.env\.example$/];
-const leash = [...new Set([...rows.map(r => r.path), ...status.flatMap(s => s.slice(1))])].filter(p => LEASH.some(re => re.test(p))).sort();
+const leash = [...new Set([...rows.map(r => r.path), ...status.flatMap(s => s.slice(1))])].filter(p => LEASH.some(re => re.test(p)) && !(p === HOLD && holdAddsOnly)).sort();
 const skillLines = rows.filter(r => SKILL.test(r.path)).reduce((n, r) => n + r.add + r.del, 0);
 if (skillLines > 150) reasons.push(`${skillLines} changed lines in the steward's own skill (over 150) — a rewrite of how it works, the owner's call`);
 

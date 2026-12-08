@@ -147,7 +147,8 @@ open ticket and the next free ids.
     it goes in `decided`, never in `asks` (2026-12-07, the owner: "you ignored
     it". BL-82, 85 and 86 had each sat 8–10 days on an ask that answered itself,
     parked where nothing ever posted it). A "later" from the owner is a line in
-    `steward/hold.txt`, not an ask.
+    `steward/hold.txt`, not an ask — `<id>  owner: later — "<his words>" (<date>)`. A line ADDED
+    there for a CT or BL ships; removing or editing one is his (the policy stages it).
 - **Everything settled is one line in `settled.jsonl`**, appended at the end,
   never edited or deleted (the policy stages a branch that removes a line). The
   last row for an id wins, so a change of mind is a new row:
